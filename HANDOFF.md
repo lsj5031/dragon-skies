@@ -2,6 +2,36 @@
 
 _Last updated: 2026-10-30_
 
+## Cycle 5: active egg grabs and evidence closure
+
+- Latest user correction **replaces automatic egg collection**: G deliberately
+  grabs one nearest eligible egg within the unchanged 42m / ±85m window.
+  A carried stone drops first, without collecting on that press; otherwise
+  eggs take priority over stone pickup. Eggs count directly, not as cargo.
+  Repeated keydown is ignored. Update, flight crossings, travel and teleport
+  never collect. Nearby distance/height and G-to-grab guidance remain.
+- All ten safe direct destinations, native button Space, input ownership,
+  stone fallback and FIFO/counters remain protected. Updated egg/carry tests
+  retain their unrelated travel, focus, terrain and action assertions.
+- Two independent Chrome processes at 6.45s have identical 39,499-byte cloud
+  transforms, uniforms and raw geometry state. No cloud code fix was needed.
+- Reproduced renderer216→234: ten prebuilt rock BufferGeometries and eight
+  prebuilt surf PlaneGeometries lazily upload. All 235 scene geometry IDs stay
+  fixed; four equivalent flight/action/perch/travel workloads retain exactly
+  234 uploaded IDs, one texture and25 programs. This is bounded, not infinite
+  leak freedom. Full ID/owner records are in the cycle5 artifacts.
+- **Unresolved:** `node tools/foldtest.mjs OUT --expanded` exposes a mid-takeoff
+  fan/arm crossing missed by the original five phases. Three attempted
+  geometry fixes failed and were removed. The original gate and all strict
+  thresholds remain unchanged; expanded failure is not reported as passed.
+  `--diagnose` isolates lag/bow without changing production geometry.
+- Current hero/head/rear/perch and ordered motion were actually inspected.
+  Anatomy, materials, shaders and geometry hot paths are unchanged in this
+  commit. Cycle4's 180s and cycle3's BFCache remain valid; human listening,
+  Blender/glTF, pitch invert and unmeasured full-rig pooling remain deferred.
+- Evidence, failures, commands and Chinese crosswalk/result:
+  `/Users/liu/Code/.task-runs/wingsoffire-cycle5-20261030`.
+
 ## Direct travel and easier eggs, 2026-10-30
 
 - New user contract supersedes the old discovered-only150m atlas approach.
@@ -13,12 +43,10 @@ _Last updated: 2026-10-30_
   heading is retained, tour ends, fire/roar and old pose/motion reset, membrane
   lag and cinematic camera snap to the new location. Normal1.6s neutral grace
   prevents immediate wander. A carried rock stays attached.
-- Eggs auto-collect within42m horizontal / ±85m home-height, no G timing.
-  A nearby180m hint shows distance and needed ascent/descent. Continuous
-  segment/cylinder checks prevent skipped crossings; direct travel and test
-  teleport reset the segment so remote eggs cannot be swept up. Counts and
-  readable notifications still have one HUD writer/FIFO.
-- G remains boulder grab/drop, now named explicitly in help. Native button
+- The initial automatic egg rule in this historical round was superseded
+  by cycle5's deliberate G grab. The forgiving bounds and nearby180m hint
+  remain; counts and readable notifications still have one HUD writer/FIFO.
+- G now uses the priority documented above. Native button
   Space activates the button, not wing burst; normal flight letters/arrows
   continue working when a closed atlas returns focus to its opener.
 - Headless actual-browser clicks, keys and emulated touch passed all10 places,

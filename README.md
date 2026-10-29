@@ -30,7 +30,7 @@ npm run build && npm run preview
 | `F` | fire breath (hold) |
 | `R` | roar |
 | `E` | land / take off |
-| `G` | grab / drop a boulder |
+| `G` | grab an egg; otherwise grab a stone / drop a carried stone |
 | `C` | swap the cinematic chase camera for free orbit (drag / wheel) |
 | `H` | close-up head camera that orbits the skull while it flies |
 | `N` | re-roll its mood so it flies a different sequence |
@@ -102,8 +102,9 @@ the flattest patch of ground — landing on a scree slope leaves the dragon
 standing in the hillside — then descends, flares and folds its wings into a
 perched pose on its legs. `E` again takes off with a burst.
 
-**Grab** (`G`) picks up the nearest boulder within 19 m and hangs it under the
-chest; `G` again drops it and it falls to the terrain.
+**Grab** (`G`) first drops a carried stone. Otherwise it collects the nearest
+eligible egg, or, if none is in range, picks up a boulder within 19 m and hangs
+it under the chest. One press grabs at most one egg; holding G does not repeat.
 
 ![fire](shots/fire.png)
 
@@ -111,10 +112,9 @@ chest; `G` again drops it and it falls to the terrain.
 
 Seven glowing eggs, one per kingdom, each marked by a thin column of light and a
 dot on the minimap. Fly within 42 m horizontally and 85 m above or below its
-home height to collect automatically, without pressing `G`. Nearby eggs show
-distance and any needed climb/descent within 180 m. Continuous flight segments
-are checked so a fast crossing cannot skip a pickup; travel resets that segment,
-so it cannot collect along a teleport path. Each egg counts once; the counter
+home height, then press `G` to collect. Nearby eggs show distance and any needed
+climb/descent within 180 m, and **G to grab** when in range. Flying past, waiting,
+travel and teleport never collect eggs. Each egg counts once; the counter
 sits under the map. Ten landmarks and seven kingdoms are discovered by arriving in
 them: a place names itself in the toast before its kingdom does, and discovered
 regions get labels on the minimap. When all seven eggs are found the toast says
@@ -630,9 +630,11 @@ node tools/compare.mjs --time 20 --views side --upright --dist 14      # ignore 
 node tools/wingmap.mjs 0 0                                           # ASCII wing planform + tip table
 node tools/parts.mjs --time 20 --view back --only membrane,finger      # isolate a piece
 node tools/worldtest.mjs                                               # actions + map checks
-node tools/eggtest.mjs                                                 # pickup boundaries, continuous crossing, teleport reset
-node tools/traveleggtest.mjs /absolute/output/path                     # real destination UI, small screens, seven cruise pickups
-node tools/travelcarrytest.mjs /absolute/output/path                   # Space/G, carry through travel/pickup, far pass rejection
+node tools/eggtest.mjs                                                 # active grab bounds, nearest/tie, no auto crossing
+node tools/egggrabtest.mjs /absolute/output/path                       # trusted G, no-G flyover, repeat/atlas/travel guards
+node tools/traveleggtest.mjs /absolute/output/path                     # real destination UI, small screens, seven cruise G grabs
+node tools/travelcarrytest.mjs /absolute/output/path                   # Space/G, carry travel, drop/egg/stone priority
+node tools/worldstatetest.mjs /absolute/output/path                    # independent cloud byte parity, geometry IDs/lifecycle
 node tools/partstest.mjs                                               # membrane paint/motion regression
 node tools/arttest.mjs                                                 # folded footprint, tail, joint continuity
 node tools/artpass.mjs http://127.0.0.1:5175/?q=high shots/artpass        # matched full-geometry art views
@@ -645,6 +647,15 @@ node tools/flytest.mjs                                                 # keyboar
 node tools/bench.mjs 200 high                                          # frame cost
 node tools/dbg.mjs "window.__world.eggs.collected"                      # poke the page
 ```
+
+`node tools/foldtest.mjs /absolute/output/path` retains the original strict
+five-phase sheet-intersection gate. `--expanded` adds early approach, rest and
+denser takeoff samples; it currently reproduces an unresolved mid-unfold
+fan/arm crossing. `--diagnose` additionally separates lag and geometric bow.
+These extra failures are recorded, not relaxed into a passing threshold.
+`node tools/rafcheck.mjs /absolute/output/path` is a bounded 30s normal-RAF
+headed comparison with lock/focus checks, not a replacement for the existing
+180s foreground evidence.
 
 `--view` takes `side side2 front back top three threeBack hero hero2 head wing`,
 plus `face fhSide fhTop fh3` which frame the head, and `wingTop wingSide` which

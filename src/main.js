@@ -253,7 +253,7 @@ function step(dt) {
     actions?.update(dt, simTime);
     audio.update(dragon.instance.flight, dragon.instance.controls,
       map.heightAt(dragon.state.position.x, dragon.state.position.z));
-    eggs?.update(dt, dragon.state.position);
+    eggs?.update(dt);
     hud?.checkDiscovery(dragon.state.position, eggs?.collected ?? 0);
     hud?.update(dt, dragon.state.position, dragon.state.heading);
   } else {
@@ -328,7 +328,12 @@ addEventListener('keydown', (e) => {
   if (k === 'f') actions?.press('fire');
   if (k === 'r') actions?.press('roar');
   if (k === 'e') { tour?.stop(); actions?.press('land'); }
-  if (k === 'g') actions?.press('grab');
+  if (k === 'g') {
+    if (!actions?.state.carrying && eggs?.grab(dragon.state.position)) {
+      hud?.checkDiscovery(dragon.state.position, eggs.collected);
+      hud?.update(1 / 15, dragon.state.position, dragon.state.heading);
+    } else actions?.press('grab');
+  }
 });
 addEventListener('keyup', (e) => {
   if (e.key.toLowerCase() === 'f') actions?.release('fire');
@@ -369,9 +374,7 @@ function travelTo(place) {
   f.arrive(new THREE.Vector3(x, high + 62, z), heading);
   dragon.instance.repose(0);
   actions?.update(0, simTime);
-  eggs?.resetTrail();
-  // No intermediate world steps: only the actual arrival can discover/pick up.
-  eggs?.update(0, f.position);
+  // Travel may discover the destination, but never grabs an egg.
   const discovered = hud?.checkDiscovery(f.position, eggs?.collected ?? 0);
   if (!discovered) hud?.toast(place.name);
   hud?.update(1 / 15, f.position, heading);
@@ -443,7 +446,6 @@ window.__teleport = (x, y, z, heading) => {
   f.speed = Math.max(f.speed, 16);
   f.perched = false;
   f.landing = null;
-  eggs?.resetTrail();
   dragon.update(1 / 120);
   actions?.update(1 / 120, simTime);
   snapCamera();

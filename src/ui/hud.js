@@ -144,7 +144,7 @@ export function createHud({ map, regions, places, eggs, onTravel = null, onAtlas
   atlasEl.querySelector('#close-atlas').addEventListener('click', () => setAtlas(false));
   const eggHint = document.querySelector('#egg-hint');
   document.querySelector('#egg-help').textContent =
-    `Eggs auto-collect: within ${PICKUP_RADIUS}m, height ±${PICKUP_HEIGHT}m · no G needed`;
+    `G grab egg: within ${PICKUP_RADIUS}m, height ±${PICKUP_HEIGHT}m · carrying stone? G drops it first`;
 
   const canvas = wrap.querySelector('#minimap');
   const ctx = canvas.getContext('2d');
@@ -484,7 +484,8 @@ export function createHud({ map, regions, places, eggs, onTravel = null, onAtlas
       if (nearby) {
         const excess = Math.ceil(Math.max(0, Math.abs(nearby.heightDelta) - PICKUP_HEIGHT));
         eggHint.textContent = `Egg ${Math.ceil(nearby.distance)}m away · ${excess
-          ? `${nearby.heightDelta > 0 ? 'descend' : 'climb'} ${excess}m` : 'height ready'}`;
+          ? `${nearby.heightDelta > 0 ? 'descend' : 'climb'} ${excess}m`
+          : nearby.distance <= PICKUP_RADIUS ? 'G to grab' : 'height ready · move closer'}`;
       } else eggHint.textContent = '';
 
       ctx.clearRect(0, 0, PAD, PAD);

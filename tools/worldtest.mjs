@@ -159,6 +159,7 @@ try {
   });
   await at(egg[0], egg[1], egg[2], 0);
   await stepTo(0.4);
+  await key('g', true); await key('g', false);
   const collected = await snap();
   check('collects an egg', collected.eggs === 1, `${collected.eggs} collected`);
   const eggNotice = await waitToast(/Egg found/);
@@ -297,6 +298,7 @@ try {
   });
   await at(eggSpot.x + 18, eggSpot.y + 10, eggSpot.z, 0);
   await stepTo(0.4);
+  await key('g', true); await key('g', false);
   const eggsAfter = await ev(() => window.__world.eggs.collected);
   check('egg pickup is forgiving', eggsAfter === eggsBefore + 1,
     `${eggsBefore} -> ${eggsAfter}, grabbed 18 m out and 10 m above`);

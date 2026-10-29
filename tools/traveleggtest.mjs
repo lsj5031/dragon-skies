@@ -183,7 +183,7 @@ try {
   const frame = async name => { await p.evaluate(() => window.__view('three', 24)); await shot(p, name); };
   await setup(3, 115, 80); await step(.05);
   check('nearby egg gives useful height advice', await p.$eval('#egg-hint', e => /descend/.test(e.textContent)));
-  await frame('08-egg-height-hint'); await step(4);
+  await frame('08-egg-height-hint'); await p.keyboard.press('g'); await step(4);
   check('high normal flight does not collect', await p.evaluate(() => !window.__world.eggs.eggs[3].collected));
   await frame('09-high-pass-rejected');
   const order = [3, 0, 1, 2, 4, 5, 6];
@@ -193,6 +193,7 @@ try {
     let closest = Infinity;
     for (let j = 0; j < 34; j++) {
       await step(.1);
+      if (j === 15) await p.keyboard.press('g');
       closest = Math.min(closest, await p.evaluate(index => {
         const e = window.__world.eggs.eggs[index], f = window.__dragon.instance.flight;
         return Math.hypot(f.position.x - e.x, f.position.z - e.z);
@@ -202,12 +203,12 @@ try {
       const e = window.__world.eggs.eggs[index];
       return { collected: e.collected, total: window.__world.eggs.collected, counter: document.querySelector('#eggcount').textContent };
     }, index);
-    check(`real cruise pickup egg ${index}`, pickup.collected && pickup.total === i + 1 &&
+    check(`real cruise G grab egg ${index}`, pickup.collected && pickup.total === i + 1 &&
       pickup.counter.includes(`${i + 1}/7`), { closest, ...pickup });
     if (!i) {
       for (let n = 0; n < 30 && !(await p.$eval('#toast', e => /Egg found/.test(e.textContent))); n++) await step(.1);
       await frame('11-egg-collected');
-      await setup(index, 64, 0); await step(.2);
+      await setup(index, 64, 0); await step(.2); await p.keyboard.press('g');
       check('repeat pickup leaves counter unchanged', await p.evaluate(() => window.__world.eggs.collected === 1));
     }
   }

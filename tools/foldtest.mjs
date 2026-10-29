@@ -1,4 +1,4 @@
-/** Actual fan/arm sheet intersections through a real land/takeoff sequence. */
+/** Actual fan/arm intersections. --expanded reproduces an unresolved mid-unfold crossing. */
 import puppeteer from 'puppeteer-core';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
@@ -12,11 +12,16 @@ const browser = await puppeteer.launch({
 const rows = [];
 try {
   const page = await browser.newPage();
-  await page.goto('http://127.0.0.1:5175/?q=high', { waitUntil: 'domcontentloaded' });
+  await page.goto(`http://127.0.0.1:5175/?q=high${process.argv.includes('--diagnose') ? '#diagnose' : ''}`, { waitUntil: 'domcontentloaded' });
   await page.waitForFunction('window.__ready');
   await page.evaluate(() => { window.__pause(true); window.__teleport(120, 70, 400, Math.PI); window.__key('e'); });
-  for (const [name, dt] of [['approach', 5.5], ['perch', 14.5], ['takeoff-1', .15], ['takeoff-2', .35], ['takeoff-3', .7]]) {
-    if (name === 'takeoff-1') await page.evaluate(() => window.__key('e'));
+  const expanded = process.argv.includes('--expanded') || process.argv.includes('--diagnose');
+  const phases = expanded ? [['approach-early', 1.5], ['approach-mid', 1.5], ['approach', 2.5],
+    ['perch', 14.5], ['rest', 2], ['takeoff-start', .05], ['takeoff-1', .10],
+    ['takeoff-mid', .15], ['takeoff-2', .20], ['takeoff-late', .30], ['takeoff-3', .40], ['flight', .80]]
+    : [['approach', 5.5], ['perch', 14.5], ['takeoff-1', .15], ['takeoff-2', .35], ['takeoff-3', .7]];
+  for (const [name, dt] of phases) {
+    if (name === (expanded ? 'takeoff-start' : 'takeoff-1')) await page.evaluate(() => window.__key('e'));
     const row = await page.evaluate(({ name, dt }) => {
       window.__setTime(window.__setTime(0) + dt);
       const d = window.__dragon.instance, T = window.__three.THREE;
@@ -43,7 +48,7 @@ try {
         }
         return false;
       };
-      const intersections = d.wings.map(w => {
+      const intersect = () => d.wings.map(w => {
         const fan = triangles(w.mem), arm = triangles(w.memArm);
         let count = 0;
         const panels = {};
@@ -62,8 +67,20 @@ try {
         }
         return { count, panels, maxHingeDistance };
       });
+      const intersections = intersect();
+      let diagnostic;
+      if (name === 'takeoff-mid' && location.hash === '#diagnose') {
+        d.repose(0);
+        const noLag = intersect();
+        for (const w of d.wings) for (const mem of [w.mem, w.memArm]) {
+          const update = mem.update;
+          mem.update = function (ribs, o) { return update.call(this, ribs, { ...o, sag: 0, ripple: 0, scallop: 0 }, 0); };
+        }
+        d.repose(0);
+        diagnostic = { noLag, flat: intersect() };
+      }
       window.__view('three', 14);
-      return { name, fold: d.controls.wingFold, intersections };
+      return { name, fold: d.controls.wingFold, intersections, diagnostic };
     }, { name, dt });
     rows.push(row);
     console.log(JSON.stringify(row));

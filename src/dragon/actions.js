@@ -158,7 +158,7 @@ export function createActions({ dragon, scene, camera, ground, onToast = null })
       if (dist2 < bestD) { best = g; bestD = dist2; }
     }
     if (!best) {
-      if (onToast) onToast('No boulder nearby — eggs collect automatically on close flyovers');
+      if (onToast) onToast('Nothing to grab — move closer to an egg or boulder');
       return;
     }
     carried = best;

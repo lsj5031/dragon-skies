@@ -1,4 +1,4 @@
-/** Native DOM Space/G input: travel with a rock, auto-collect, then drop. */
+/** Trusted Space/G: carry through travel, drop before egg grab, stone fallback. */
 import puppeteer from 'puppeteer-core';
 import assert from 'node:assert/strict';
 import { mkdirSync, writeFileSync } from 'node:fs';
@@ -49,16 +49,20 @@ try {
     d.flight.arrive(d.flight.position.clone(), Math.PI);
     d.flight.speed = 20; d.flight.input.held = 0; d.repose(0);
   });
+  await step(1);
+  assert.equal(await p.evaluate(() => window.__world.eggs.collected), 0, 'no-G flyover while carrying cannot collect');
+  await p.keyboard.press('g'); await step(.1);
+  const dropped = await snapshot('03-drop-before-egg');
+  assert(!dropped.carrying && dropped.eggs === 0, 'first G only drops the carried stone, even within egg range');
+  await p.keyboard.press('g');
   for (let i = 0; i < 100; i++) {
     if (await p.evaluate(() => window.__world.eggs.collected === 1 &&
       document.querySelector('#toast').classList.contains('show') && /Egg found/.test(document.querySelector('#toast').textContent))) break;
     await step(.1);
   }
-  const collected = await snapshot('03-egg-success-while-carrying');
-  assert(collected.eggs === 1 && collected.carrying && collected.toastVisible && /Egg found/.test(collected.toast),
-    'egg feedback stays readable and collection does not consume or drop the rock');
-  await p.keyboard.press('g'); await step(.1);
-  assert(!(await snapshot('04-dropped')).carrying, 'G still drops after travel and collection');
+  const collected = await snapshot('04-egg-success-after-drop');
+  assert(collected.eggs === 1 && !collected.carrying && collected.toastVisible && /Egg found/.test(collected.toast),
+    'later G collects the egg directly and FIFO success stays readable');
   await p.evaluate(() => {
     const e = window.__world.eggs.eggs[0], d = window.__dragon.instance;
     window.__teleport(e.x + 90, e.homeY + 64, e.z + 55, Math.PI);
@@ -68,7 +72,20 @@ try {
   });
   assert(await p.evaluate(() => !window.__world.eggs.eggs[0].collected && window.__world.eggs.collected === 1),
     'a normal-height but horizontally distant flight cannot collect');
-  console.log('PASS Space destination, no burst, carry through travel and pickup, readable FIFO success, G drop, far pass rejected');
+  await p.evaluate(() => {
+    const w = window.__world, rock = w.actions.state.grabbables[1].mesh.position;
+    window.__teleport(rock.x, window.__ground(rock.x, rock.z) + 9, rock.z, 0);
+    const pos = window.__dragon.instance.flight.position;
+    Object.assign(w.eggs.eggs[4], { x: pos.x, z: pos.z, homeY: pos.y });
+  });
+  await p.keyboard.press('g');
+  assert(await p.evaluate(() => window.__world.eggs.collected === 2 && !window.__world.actions.state.carrying),
+    'eligible egg has priority over a nearby stone');
+  await p.keyboard.press('g');
+  assert(await p.evaluate(() => window.__world.actions.state.carrying), 'without eligible egg G falls back to stone grab');
+  await p.keyboard.press('g');
+  assert(!(await snapshot('05-fallback-stone-dropped')).carrying, 'G still drops fallback stone');
+  console.log('PASS Space destination, no burst, carry through travel, G drop priority, later egg grab, FIFO, egg priority, stone fallback, far rejection');
 } finally {
   writeFileSync(`${out}/results.json`, JSON.stringify(rows, null, 2));
   await browser.close();
