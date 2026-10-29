@@ -65,6 +65,9 @@ function makeWing() {
     shoulder: new THREE.Vector3(),
     elbow: new THREE.Vector3(),
     wrist: new THREE.Vector3(),
+    hingeAxis: new THREE.Vector3(),
+    hingeNormal: new THREE.Vector3(),
+    hingeTangent: new THREE.Vector3(),
     // finger[i] = [wrist, p1, p2, tip]  (only as many as the finger has joints)
     fingers: [finger(), finger(), finger(), finger(), finger()],
     ribPoints: [0, 1, 2, 3, 4, 5].map(() => new Array(22).fill(0).map(() => new THREE.Vector3())),
@@ -346,6 +349,39 @@ export class DragonRig {
     const ribs = w.ribPoints;
     const spans = ribs[0].length;
     const wristQ = arm.quat[2];
+    const prof = this.prof;
+    const flankAt = (ri) => j.body[ri].clone()
+      .addScaledVector(j.bodySide[ri], side * (prof ? prof.radii[ri] : 0.3) * 0.96)
+      .addScaledVector(j.bodyUp[ri], -(prof ? prof.radiiY[ri] : 0.3) * 0.30);
+    const shoulderRing = this.rings - this.NECK_N - 1;
+    const hipFlankPt = flankAt(hipRing);
+    const flankPath = [flankAt(shoulderRing), flankAt(shoulderRing - 4), flankAt(shoulderRing - 8), hipFlankPt];
+    // One material domain on each side of the wrist→hip hinge. Independent
+    // elbow/tip target blends can otherwise exchange sides midway through
+    // folding, even with perfectly flat cloth. Constrain the bones first.
+    const axis = w.hingeAxis.subVectors(hipFlankPt, w.wrist).normalize();
+    const normal = w.hingeNormal.set(side, 0, 0).applyQuaternion(bodyQ);
+    normal.addScaledVector(axis, -normal.dot(axis)).normalize();
+    w.hingeTangent.crossVectors(axis, normal);
+    // Support the actual curved flank, not a radius-free torso estimate.
+    // In this perpendicular basis each attachment gives x + y*tan(theta) ≤ 0.
+    // Intersect those angular bounds and take the closest outward plane.
+    let low = -Infinity, high = Infinity;
+    for (const p of [w.shoulder, ...flankPath.slice(0, -1)]) {
+      const x = (p.x - w.wrist.x) * normal.x + (p.y - w.wrist.y) * normal.y + (p.z - w.wrist.z) * normal.z;
+      const y = (p.x - w.wrist.x) * w.hingeTangent.x + (p.y - w.wrist.y) * w.hingeTangent.y + (p.z - w.wrist.z) * w.hingeTangent.z;
+      if (y > 0) high = Math.min(high, -x / y);
+      else if (y < 0) low = Math.max(low, -x / y);
+    }
+    normal.addScaledVector(w.hingeTangent, clamp(0, low, high)).normalize();
+    w.hingeTangent.crossVectors(axis, normal);
+    const keepSide = (p, sign) => {
+      const d = (p.x - w.wrist.x) * normal.x + (p.y - w.wrist.y) * normal.y + (p.z - w.wrist.z) * normal.z;
+      // Rounded contact (2cm at the plane), not a time/staging threshold.
+      const safe = (d + sign * Math.hypot(d, 0.04)) * 0.5;
+      p.addScaledVector(normal, safe - d);
+    };
+    keepSide(w.elbow, -1);
 
     const hipPt = hipAttach.clone().addScaledVector(_v2.set(side * 0.30, -0.16, -0.16).normalize(), 0.06);
     const spanDir = _v1.subVectors(w.wrist, w.shoulder).normalize();
@@ -402,10 +438,13 @@ export class DragonRig {
       // Stack the hand below the folded forearm sheet, not inside its plane.
       tip.lerp(new THREE.Vector3(side * (0.55 + f * 0.045), -0.44 - f * 0.035, -2.4 + f * 0.14)
         .applyQuaternion(bodyQ).add(shoulderBase), folded);
+      keepSide(tip, 1);
       w.fingers[f][0].copy(w.wrist);
       w.fingers[f][1].copy(w.wrist).lerp(tip, 0.36).addScaledVector(chordDir, 0.055).add(bow);
       w.fingers[f][2].copy(w.wrist).lerp(tip, 0.72).addScaledVector(chordDir, 0.030);
       w.fingers[f][3].copy(tip);
+      keepSide(w.fingers[f][1], 1);
+      keepSide(w.fingers[f][2], 1);
     }
 
     // wrist claw (the little thumb hook the reference shows at the wing bend)
@@ -428,16 +467,10 @@ export class DragonRig {
     // and hid the whole torso from behind.
     // the silhouette tables live in dragon.js and are handed over to the rig
     // so it can find the skin it is attaching to
-    const prof = this.prof;
-    const flankAt = (ri) => j.body[ri].clone()
-      .addScaledVector(j.bodySide[ri], side * (prof ? prof.radii[ri] : 0.3) * 0.96)
-      .addScaledVector(j.bodyUp[ri], -(prof ? prof.radiiY[ri] : 0.3) * 0.30);
-    const shoulderRing = this.rings - this.NECK_N - 1;
     // One straight-ish edge from the wrist to the hip, bowed a little outward.
     // It is the *shared* edge with the arm patch; when it detoured up to the
     // flank instead, the fan's last panel and the arm patch overlapped and the
     // two surfaces met at a hard V halfway across the wing.
-    const hipFlankPt = flankAt(hipRing);
     // Straight, because the arm sheet's outer edge has to be this same line:
     // the seam is the boundary the two patches share.
     const bodyRib = resample([w.wrist, hipFlankPt], spans);
@@ -451,9 +484,7 @@ export class DragonRig {
     // patch collapsed into a twisted triangle there — which is what put the
     // hard bright wedge at the wrist in every three-quarter view.
     const armLead = resample([w.shoulder, w.elbow, w.wrist], spans);
-    const armFlank = resample([
-      flankAt(shoulderRing), flankAt(shoulderRing - 4), flankAt(shoulderRing - 8), hipFlankPt,
-    ], spans);
+    const armFlank = resample(flankPath, spans);
     for (let i = 0; i < spans; i++) {
       w.armRibs[0][i].copy(armLead[i]);
       w.armRibs[1][i].copy(armFlank[i]);

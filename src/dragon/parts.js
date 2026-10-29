@@ -281,6 +281,11 @@ export class Membrane {
     this._cur = new Float32Array(vertCount * 3);
     this._tmp = new THREE.Vector3();
     this._dir = new THREE.Vector3();
+    this._lagOrigin = new THREE.Vector3();
+    this._lagNormal = new THREE.Vector3();
+    this._lagAxis = new THREE.Vector3();
+    this._lagTangent = new THREE.Vector3();
+    this._hingeReady = false;
     this._palette = Array.from({ length: 5 }, () => new THREE.Color(-1, -1, -1));
     this._lagShape = Float32Array.from({ length: vertCount }, (_, i) => {
       const c = Math.floor(i / spans), v = (i % spans) / (spans - 1);
@@ -290,7 +295,7 @@ export class Membrane {
 
   /**
    * @param {THREE.Vector3[][]} ribPoints  ribPoints[rib][span]
-   * @param {object} o  { wrist, scallop, lag, sag, cNear, cFar, cEdge, edgeT }
+   * @param {object} o  { wrist, scallop, sag, billow, hinge, hingeSide, cNear, cFar, cEdge, edgeT }
    */
   update(ribPoints, o, dt) {
     const { spans, cols, totalCols, ribs } = this;
@@ -332,11 +337,9 @@ export class Membrane {
             tmp.addScaledVector(dir, amt);
           }
         }
-        // Sag: the sheet bows out of the bone plane. The profile is smooth over
-        // the whole fan — keying it to the position *inside* a panel (as the
-        // first version did) corrugates the wing into per-panel ridges instead
-        // of one continuous sheet. `billow` is the wing's own down-normal, so
-        // the bow travels with the sheet when the wing rolls up on edge.
+        // Keep the authored camber/ripple amplitude, but reflect any inward
+        // excursion at the material hinge. Both full sheets remain present.
+        let bow = 0;
         if (o.sag) {
           // Billow *per panel*, peaking halfway between two digits and zero on
           // the bones. A single dome across the whole fan (keyed to ribF) left
@@ -346,10 +349,8 @@ export class Membrane {
           // zero *on* the bones: any bow at the rib pushes the sheet past the
           // finger tube and hides it from the far side
           const panelShape = Math.sin(Math.PI * t);
-          // the bow sits forward of mid-chord, so the wing reads as an aerofoil
-          // rather than a hammock
           const chordShape = Math.sin(Math.PI * Math.pow(v, 0.68));
-          tmp.addScaledVector(o.billow ?? ZERO, o.sag * spanShape * panelShape * chordShape);
+          bow += o.sag * spanShape * panelShape * chordShape;
         }
         // Soft spanwise wrinkles. The plagiopatagium is one patch of sheet
         // stretched between the arm and the flank, and with only a single dome
@@ -363,7 +364,13 @@ export class Membrane {
           // Zero slope at the shared edge as well as zero displacement.
           // The old fractional power made an infinite-slope crease there.
           const ends = Math.pow(Math.max(0, Math.sin(Math.PI * v)), 2);
-          tmp.addScaledVector(o.billow ?? ZERO, o.ripple * rip * ends * Math.sin(Math.PI * t));
+          bow += o.ripple * rip * ends * Math.sin(Math.PI * t);
+        }
+        const billow = o.billow ?? ZERO;
+        tmp.addScaledVector(billow, bow);
+        if (o.hinge) {
+          const inward = billow.dot(o.hinge.hingeNormal) * bow;
+          if (inward * o.hingeSide < 0) tmp.addScaledVector(o.hinge.hingeNormal, -2 * inward);
         }
         const idx = (c * spans + k) * 3;
         this._cur[idx] = tmp.x;
@@ -393,11 +400,33 @@ export class Membrane {
         // approach the same rigid motion on both independently meshed sides.
         const lag = Math.max(0.05, (o.lagFrac ? o.lagFrac[i / 3] : 0.3) * this._lagShape[vertex]);
         const w = pinned ? 1 : 1 - Math.exp(-(lambda / lag) * dt);
+        if (o.hinge && this._hingeReady && !pinned) {
+          // Lag in material coordinates, not stale model-space coordinates:
+          // transport last frame's cloth with the hinge before damping it.
+          // Convex damping then preserves each sheet's signed halfspace.
+          const h = o.hinge;
+          const x = this._prev[i] - this._lagOrigin.x;
+          const y = this._prev[i + 1] - this._lagOrigin.y;
+          const z = this._prev[i + 2] - this._lagOrigin.z;
+          const n = x * this._lagNormal.x + y * this._lagNormal.y + z * this._lagNormal.z;
+          const a = x * this._lagAxis.x + y * this._lagAxis.y + z * this._lagAxis.z;
+          const t = x * this._lagTangent.x + y * this._lagTangent.y + z * this._lagTangent.z;
+          this._prev[i] = h.wrist.x + h.hingeNormal.x * n + h.hingeAxis.x * a + h.hingeTangent.x * t;
+          this._prev[i + 1] = h.wrist.y + h.hingeNormal.y * n + h.hingeAxis.y * a + h.hingeTangent.y * t;
+          this._prev[i + 2] = h.wrist.z + h.hingeNormal.z * n + h.hingeAxis.z * a + h.hingeTangent.z * t;
+        }
         this._prev[i] += (this._cur[i + 0] - this._prev[i]) * w;
         this._prev[i + 1] += (this._cur[i + 1] - this._prev[i + 1]) * w;
         this._prev[i + 2] += (this._cur[i + 2] - this._prev[i + 2]) * w;
       }
       pos.set(this._prev);
+    }
+    this._hingeReady = !!o.hinge;
+    if (o.hinge) {
+      this._lagOrigin.copy(o.hinge.wrist);
+      this._lagNormal.copy(o.hinge.hingeNormal);
+      this._lagAxis.copy(o.hinge.hingeAxis);
+      this._lagTangent.copy(o.hinge.hingeTangent);
     }
 
     // Colour. The reference sheet is bleached cream along the leading edge and

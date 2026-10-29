@@ -11,6 +11,11 @@ let previous = null, maxJointStep = 0;
 function step() {
   flight.update(1 / 120);
   const j = rig.pose(flight.controls, flight.t);
+  for (const w of j.wings) {
+    const signed = p => p.clone().sub(w.wrist).dot(w.hingeNormal);
+    assert(w.armRibs.flat().every(p => signed(p) < 1e-8), 'arm boundary remains inboard of the shared hinge');
+    assert(w.ribPoints.flat().every(p => signed(p) > -1e-8), 'finger fan remains outboard of the shared hinge');
+  }
   const points = [...j.body, ...j.wings.flatMap(w => [w.elbow, w.wrist, ...w.fingers.map(f => f[3])])];
   if (previous) points.forEach((p, i) => { maxJointStep = Math.max(maxJointStep, p.distanceTo(previous[i])); });
   previous = points.map(p => p.clone());

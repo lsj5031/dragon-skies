@@ -1662,6 +1662,8 @@ export class Dragon {
       // membrane
       const o = this._memOpts;
       o.wrist = jw.wrist;
+      o.hinge = jw;
+      o.hingeSide = 1;
       // a permanent bow in the sheet, deepened as the wing drives down. It acts
       // along the wing's own down-normal so the bow travels with the sheet.
       o.billow = this._down.copy(nrm).multiplyScalar(-1);
@@ -1691,6 +1693,8 @@ export class Dragon {
         lagFrac: null,
       };
       oa.wrist = jw.wrist;
+      oa.hinge = jw;
+      oa.hingeSide = -1;
       oa.billow = o.billow;
       oa.sag = o.sag * 0.90;
       oa.ripple = 0.13 * (1 - 0.96 * folded);
