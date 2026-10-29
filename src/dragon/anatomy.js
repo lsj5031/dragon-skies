@@ -345,6 +345,10 @@ export class DragonRig {
     const hipPt = hipAttach.clone().addScaledVector(_v2.set(side * 0.30, -0.16, -0.16).normalize(), 0.06);
     const spanDir = _v1.subVectors(w.wrist, w.shoulder).normalize();
     const chordDir = _v2.subVectors(hipPt, w.wrist);
+    // Near full fold the wrist passes the hip, so its geometric chord reverses.
+    // Anchor the folded hand aft instead of allowing a cross-spine fan.
+    chordDir.normalize().lerp(new THREE.Vector3(side * 0.12, -0.28, -0.95).normalize(),
+      smoothstep(0.35, 0.85, c.wingFold));
     chordDir.addScaledVector(spanDir, -chordDir.dot(spanDir));
     if (chordDir.lengthSq() < 1e-8) chordDir.set(0, 0, -1);
     chordDir.normalize();

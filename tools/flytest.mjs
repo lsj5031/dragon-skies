@@ -2,7 +2,7 @@
 import { spawn } from 'node:child_process';
 import puppeteer from 'puppeteer-core';
 const CHROME = '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
-const port = 5193;
+const port = Number(process.env.PORT ?? 5193);
 const ping = async () => { try { return (await fetch(`http://127.0.0.1:${port}/`)).ok; } catch { return false; } };
 let server = null;
 if (!(await ping())) {

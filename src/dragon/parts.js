@@ -279,6 +279,9 @@ export class Membrane {
     this.name = name;
     this._prev = null;   // lagged positions for the billow
     this._cur = new Float32Array(vertCount * 3);
+    this._tmp = new THREE.Vector3();
+    this._dir = new THREE.Vector3();
+    this._palette = Array.from({ length: 5 }, () => new THREE.Color(-1, -1, -1));
   }
 
   /**
@@ -287,8 +290,8 @@ export class Membrane {
    */
   update(ribPoints, o, dt) {
     const { spans, cols, totalCols, ribs } = this;
-    const tmp = new THREE.Vector3();
-    const dirTmp = new THREE.Vector3();
+    const tmp = this._tmp;
+    const dirTmp = this._dir;
     const wrist = o.wrist;
 
     for (let c = 0; c < totalCols; c++) {
@@ -396,77 +399,83 @@ export class Membrane {
     const cc = o.cEdge ?? new THREE.Color('#a3622b');   // rim shade
     const vein = o.cVein ?? new THREE.Color('#c07f43');
     const cd = o.cDeep ?? new THREE.Color('#d69a55');   // where it folds on the body
-    for (let c = 0; c < totalCols; c++) {
-      const ribF = c / (totalCols - 1);
-      // which panel of the wing we are in, and where inside it
-      const panelT = (c % cols) / cols;
-      for (let k = 0; k < spans; k++) {
-        const v = k / (spans - 1);
-        const i = (c * spans + k) * 3;
+    // These washes depend on the palette and the fixed grid, never the pose.
+    // Compare values as callers may mutate a Color in place.
+    const palette = [ca, cb, cc, vein, cd];
+    if (palette.some((color, i) => !color.equals(this._palette[i]))) {
+      palette.forEach((color, i) => this._palette[i].copy(color));
+      for (let c = 0; c < totalCols; c++) {
+        const ribF = c / (totalCols - 1);
+        // which panel of the wing we are in, and where inside it
+        const panelT = (c % cols) / cols;
+        for (let k = 0; k < spans; k++) {
+          const v = k / (spans - 1);
+          const i = (c * spans + k) * 3;
 
-        // base wash
-        // The chord-wise gradient is what the eye actually reads on a wing:
-        // bleached along the leading edge, warming all the way back to the
-        // trailing margin. Keyed to ribF (lead -> body) it starts at the arm,
-        // not at 62% of the way back, so the whole inner sheet carries it.
-        // 0.85 of the way to the warm root, not 0.55: on the painting the
-        // plagiopatagium — the panel between the arm and the flank — is
-        // distinctly *orange*, and only the digit fan is bleached cream. At
-        // 0.55 the whole sheet read as one pale colour with a faint wash at
-        // the far edge.
-        const kRoot = smoothstep(0.06, 0.92, ribF) * 0.85;
-        let r = ca.r + (cd.r - ca.r) * kRoot;
-        let g = ca.g + (cd.g - ca.g) * kRoot;
-        let b = ca.b + (cd.b - ca.b) * kRoot;
-        // The sheet warms where it folds into the arm and the body and bleaches
-        // out along the outer web. The old gradient ran the other way, so the
-        // tips were tan and the wrist was paper.
-        const tail = smoothstep(0.62, 0.02, v) * 0.24;
-        r += (cb.r - r) * tail; g += (cb.g - g) * tail; b += (cb.b - b) * tail;
+          // base wash
+          // The chord-wise gradient is what the eye actually reads on a wing:
+          // bleached along the leading edge, warming all the way back to the
+          // trailing margin. Keyed to ribF (lead -> body) it starts at the arm,
+          // not at 62% of the way back, so the whole inner sheet carries it.
+          // 0.85 of the way to the warm root, not 0.55: on the painting the
+          // plagiopatagium — the panel between the arm and the flank — is
+          // distinctly *orange*, and only the digit fan is bleached cream. At
+          // 0.55 the whole sheet read as one pale colour with a faint wash at
+          // the far edge.
+          const kRoot = smoothstep(0.06, 0.92, ribF) * 0.85;
+          let r = ca.r + (cd.r - ca.r) * kRoot;
+          let g = ca.g + (cd.g - ca.g) * kRoot;
+          let b = ca.b + (cd.b - ca.b) * kRoot;
+          // The sheet warms where it folds into the arm and the body and bleaches
+          // out along the outer web. The old gradient ran the other way, so the
+          // tips were tan and the wrist was paper.
+          const tail = smoothstep(0.62, 0.02, v) * 0.24;
+          r += (cb.r - r) * tail; g += (cb.g - g) * tail; b += (cb.b - b) * tail;
 
-        // veins: soft darkening along the bones, plus fine streaking running
-        // outward from the wrist like a real blood supply
-        const bone = Math.pow(1 - Math.sin(Math.PI * Math.min(1, panelT * 1.02)), 2.6);
-        // A thin rim, not a wash: the painting's outer panels are the palest
-        // thing on the animal, and holding a brown gradient over the last 40%
-        // of every rib turned the digit fan salmon.
-        const edge = smoothstep(0.80, 1.0, v);
-        // a few soft rays, not a 44-cycle comb — the fine version aliased into
-        // a starburst of hard lines across the sheet
-        const streak = Math.pow(Math.abs(Math.sin(v * 9.0 + ribF * 4.0)), 6) * (0.25 + 0.75 * v);
-        // The reference sheet is pale almost everywhere: the bones are dark
-        // lines *on* cream, not a brown wash over it. Weighting the vein this
-        // heavily (it used to be 0.72/0.62) turned the whole wing the colour of
-        // the bones.
-        const mixv = clamp(bone * 0.66 + edge * 0.24 + streak * 0.10, 0, 1);
-        r += (vein.r - r) * mixv;
-        g += (vein.g - g) * mixv;
-        b += (vein.b - b) * mixv;
+          // veins: soft darkening along the bones, plus fine streaking running
+          // outward from the wrist like a real blood supply
+          const bone = Math.pow(1 - Math.sin(Math.PI * Math.min(1, panelT * 1.02)), 2.6);
+          // A thin rim, not a wash: the painting's outer panels are the palest
+          // thing on the animal, and holding a brown gradient over the last 40%
+          // of every rib turned the digit fan salmon.
+          const edge = smoothstep(0.80, 1.0, v);
+          // a few soft rays, not a 44-cycle comb — the fine version aliased into
+          // a starburst of hard lines across the sheet
+          const streak = Math.pow(Math.abs(Math.sin(v * 9.0 + ribF * 4.0)), 6) * (0.25 + 0.75 * v);
+          // The reference sheet is pale almost everywhere: the bones are dark
+          // lines *on* cream, not a brown wash over it. Weighting the vein this
+          // heavily (it used to be 0.72/0.62) turned the whole wing the colour of
+          // the bones.
+          const mixv = clamp(bone * 0.66 + edge * 0.24 + streak * 0.10, 0, 1);
+          r += (vein.r - r) * mixv;
+          g += (vein.g - g) * mixv;
+          b += (vein.b - b) * mixv;
 
-        // Thin hide lights from the inside: a soft bloom in the middle of each
-        // panel, away from the bones, following the panel rather than the
-        // sheet. That is what keeps the big pale areas from reading as paper.
-        const glow = Math.sin(Math.PI * panelT) * Math.sin(Math.PI * Math.min(1, v * 1.12));
-        r += 0.060 * glow; g += 0.048 * glow; b += 0.034 * glow;
+          // Thin hide lights from the inside: a soft bloom in the middle of each
+          // panel, away from the bones, following the panel rather than the
+          // sheet. That is what keeps the big pale areas from reading as paper.
+          const glow = Math.sin(Math.PI * panelT) * Math.sin(Math.PI * Math.min(1, v * 1.12));
+          r += 0.060 * glow; g += 0.048 * glow; b += 0.034 * glow;
 
-        // the very outer edge shade, so the silhouette reads defined — a thin
-        // rim, not a wash: at 0.62 over the last 14% it painted a brown border
-        // round every panel
-        const rim = smoothstep(0.93, 1.0, v) * 0.38;
-        r += (cc.r - r) * rim; g += (cc.g - g) * rim; b += (cc.b - b) * rim;
+          // the very outer edge shade, so the silhouette reads defined — a thin
+          // rim, not a wash: at 0.62 over the last 14% it painted a brown border
+          // round every panel
+          const rim = smoothstep(0.93, 1.0, v) * 0.38;
+          r += (cc.r - r) * rim; g += (cc.g - g) * rim; b += (cc.b - b) * rim;
 
-        // mottling so the big sheet never reads as one flat colour swatch. The
-        // first term is deliberately low-frequency: on a six-unit wing the fine
-        // terms are sub-pixel and did nothing at chase distance, which is where
-        // the sheet read as a single flat peach silhouette.
-        const m = 1 + 0.060 * Math.sin(ribF * 6.3 + v * 4.1)
-          + 0.035 * Math.sin(ribF * 17.0 + v * 23.0) + 0.02 * Math.sin(v * 61.0);
-        col[i] = r * m; col[i + 1] = g * m; col[i + 2] = b * m;
+          // mottling so the big sheet never reads as one flat colour swatch. The
+          // first term is deliberately low-frequency: on a six-unit wing the fine
+          // terms are sub-pixel and did nothing at chase distance, which is where
+          // the sheet read as a single flat peach silhouette.
+          const m = 1 + 0.060 * Math.sin(ribF * 6.3 + v * 4.1)
+            + 0.035 * Math.sin(ribF * 17.0 + v * 23.0) + 0.02 * Math.sin(v * 61.0);
+          col[i] = r * m; col[i + 1] = g * m; col[i + 2] = b * m;
+        }
       }
+      this.geo.attributes.color.needsUpdate = true;
     }
 
     this.geo.attributes.position.needsUpdate = true;
-    this.geo.attributes.color.needsUpdate = true;
     this.geo.computeVertexNormals();
     this.geo.computeBoundingSphere();
   }

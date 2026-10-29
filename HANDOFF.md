@@ -2,6 +2,41 @@
 
 _Last updated: 2026-10-29_
 
+## Quality refinement, 2026-10-29
+
+This section supersedes the historical baseline notes below.
+
+- Fixed world-space fire/roar direction, release course hold, atlas input
+  ownership, tour-to-land handoff and queued discovery notifications.
+- Atlas approaches sample terrain at 1m intervals and avoid unrelated discovery
+  footprints, retaining unavoidable overlap at the delta/den destination.
+- Stabilized the folded wing basis and reduced perched tail curl. The folded
+  wing still reads as a small triangular fan, and the perched tail remains
+  raised, but the chase view's back/head are clearer.
+- Sustained level manual turns now hold roughly 15m/s. Cloud drift uses
+  simulation time; distant dragon count now honors the caller.
+- `?slice=coastal` flies a continuous 180s coast/reef route through normal
+  flight intent, not rails or teleports. Camera framing passed 13/13 samples.
+- Brow, nose pad and keel now deform the skull instead of adding overlapping
+  capped tubes. Teeth are slightly larger; matte scale relief fades at the
+  neck. Close-ups retain some angular plates and a visible neck collar.
+  No Blender asset or optional glTF bridge was added.
+- `src/audio.js`: trusted-gesture WebAudio, eight fixed sources, `U`/button
+  mute, pause/atlas/visibility suspension and page-lifecycle restoration.
+  Headed trusted-input tests passed; no human listening or full navigation
+  BFCache validation was performed.
+- Profiling justified membrane paint caching and two local scratch vectors,
+  not a whole-rig pooling rewrite. Headed RAF measured mean8.33/p9510.3ms over
+  180 foreground intervals. Synchronous submission/forced-sync timings are
+  explicitly not display FPS. See README for exact measurements.
+- Checks: retained world coverage 23/23, keyboard flight harness, planform,
+  wingmap, build, new quality/audio/membrane regression harnesses. The two
+  original immediate-toast checks now wait for the required FIFO and also
+  require a one-second readable hold; neither notification check was removed.
+- The existing lockfile reports nine high advisories in the Puppeteer
+  development-tool dependency chain. Reported fix requires a major upgrade;
+  no dependency upgrade was included. Vite still reports its large-chunk warning.
+
 ## What this is
 
 A single-page three.js dragon flight sandbox built around a painted reference

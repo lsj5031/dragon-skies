@@ -14,6 +14,7 @@ import { REGIONS, PLACES } from './world/places.js';
 import { createInput } from './dragon/input.js';
 import { createTour } from './tour.js';
 import { MODE } from './dragon/flight.js';
+import { createAudio } from './audio.js';
 
 const params = new URLSearchParams(location.search);
 const QUALITY = params.get('q') ?? 'high';
@@ -117,16 +118,17 @@ function updateCamera(dt, dragon) {
     const inst = dragon?.instance;
     if (!inst) return;
     orbit.enabled = false;
-    const gq = inst.group.quaternion;
-    const hp = inst.headGroup.position.clone().applyQuaternion(gq).add(inst.group.position);
+    inst.group.updateMatrixWorld(true);
+    const gq = inst.headGroup.getWorldQuaternion(new THREE.Quaternion());
+    const hp = inst.headGroup.getWorldPosition(new THREE.Vector3());
     const fwd = new THREE.Vector3(0, 0, 1).applyQuaternion(gq);
     const right = new THREE.Vector3(1, 0, 0).applyQuaternion(gq);
     // aim at the middle of the skull, not the joint, or the neck takes the frame
     const aim = hp.clone().addScaledVector(fwd, 0.45).add(new THREE.Vector3(0, 0.12, 0));
     const sweep = Math.sin(cam.t * 0.5);
     const desired = hp.clone()
-      .addScaledVector(fwd, 2.35)
-      .addScaledVector(right, sweep * 1.75)
+      .addScaledVector(fwd, 3.8)
+      .addScaledVector(right, sweep * 2.2)
       .add(new THREE.Vector3(0, 0.85 + Math.cos(cam.t * 0.31) * 0.16, 0));
     // Rigid, not sprung: a close rig that lags a 17 m/s animal by even a
     // tenth of a second ends up behind its own subject. The head is already
@@ -156,6 +158,9 @@ function updateCamera(dt, dragon) {
   const q = new THREE.Quaternion();
   if (dragon) q.setFromAxisAngle(Y_AXIS, dragon.state.heading ?? 0);
   const speed = dragon ? dragon.state.speed : 18;
+  const fov = 35 + THREE.MathUtils.clamp(speed - 16, -3, 8) * 0.25;
+  camera.fov += (fov - camera.fov) * (1 - Math.exp(-2.5 * dt));
+  camera.updateProjectionMatrix();
 
   const drift = Math.sin(cam.t * 0.11) * 0.5 + Math.sin(cam.t * 0.043 + 2.0) * 0.5;
   const high = Math.sin(cam.t * 0.077 + 1.1) * 0.5 + 0.5;
@@ -178,7 +183,8 @@ function updateCamera(dt, dragon) {
   const camFloor = Math.max(6, map.heightAt(cam.pos.x, cam.pos.z) + 3.2);
   if (cam.pos.y < camFloor) { cam.pos.y = camFloor; cam.vel.y = Math.max(0, cam.vel.y); }
 
-  const ahead = focus.clone().add(new THREE.Vector3(0, 1.6, 2.4).applyQuaternion(q));
+  const ahead = focus.clone().add(new THREE.Vector3(
+    (dragon?.state.roll ?? 0) * 1.4, 1.6, 2.4).applyQuaternion(q));
   const acc2 = ahead.clone().sub(cam.look).multiplyScalar(9).addScaledVector(cam.lookVel, -6);
   cam.lookVel.addScaledVector(acc2, dt);
   cam.look.addScaledVector(cam.lookVel, dt);
@@ -211,6 +217,7 @@ let eggs = null;
 
 let input = null;
 let tour = null;
+const audio = createAudio({ button: document.getElementById('audio-state') });
 
 function step(dt) {
   simTime += dt;
@@ -226,6 +233,8 @@ function step(dt) {
   if (dragon) {
     dragon.update(dt);
     actions?.update(dt, simTime);
+    audio.update(dragon.instance.flight, dragon.instance.controls,
+      map.heightAt(dragon.state.position.x, dragon.state.position.z));
     eggs?.update(dt, dragon.state.position);
     hud?.checkDiscovery(dragon.state.position, eggs?.collected ?? 0);
     hud?.update(dt, dragon.state.position, dragon.state.heading);
@@ -258,6 +267,7 @@ const fpsEl = document.getElementById('fps');
 const modeEl = document.getElementById('mode');
 
 function frame(now) {
+  audio.setPaused(paused || !!hud?.atlasOpen);
   const dt = Math.min(0.05, (now - last) / 1000);
   last = now;
   advance(dt);
@@ -281,21 +291,23 @@ addEventListener('resize', () => {
 addEventListener('keydown', (e) => {
   const k = e.key.toLowerCase();
   if (e.repeat) return;
-  if (k === 'c') camRig.mode = camRig.mode === 'cinematic' ? 'orbit' : 'cinematic';
-  if (k === 'h') camRig.mode = camRig.mode === 'head' ? 'cinematic' : 'head';
-  if (k === 'm') hud?.toggleAtlas();
-  if (k === 't' && !hud?.atlasOpen) {
-    if (tour?.active) tour.stop('Free flight');
-    else if (tour?.start()) { camRig.mode = 'cinematic'; snapCamera(); }
-  }
+  if (k === 'm') { input?.reset(); actions?.release('fire'); hud?.toggleAtlas(); return; }
   if (k === 'escape') {
     if (hud?.atlasOpen) hud.setAtlas(false);
     else if (tour?.active) tour.stop('Free flight');
+    return;
+  }
+  if (hud?.atlasOpen) return;
+  if (k === 'c') camRig.mode = camRig.mode === 'cinematic' ? 'orbit' : 'cinematic';
+  if (k === 'h') camRig.mode = camRig.mode === 'head' ? 'cinematic' : 'head';
+  if (k === 't') {
+    if (tour?.active) tour.stop('Free flight');
+    else if (tour?.start(params.get('slice') === 'coastal' ? 'coastal' : 'landmarks')) { camRig.mode = 'cinematic'; snapCamera(); }
   }
   if (k === 'n' && dragon) dragon.newMood();
   if (k === 'f') actions?.press('fire');
   if (k === 'r') actions?.press('roar');
-  if (k === 'e') actions?.press('land');
+  if (k === 'e') { tour?.stop(); actions?.press('land'); }
   if (k === 'g') actions?.press('grab');
 });
 addEventListener('keyup', (e) => {
@@ -311,9 +323,27 @@ function travelTo(place) {
   tour?.stop();
   const f = dragon.instance.flight;
   const back = 150;
-  const x = place.x - Math.sin(f.heading) * back;
-  const z = place.z - Math.cos(f.heading) * back;
-  const y = Math.max(map.heightAt(x, z), map.heightAt(place.x, place.z), 2) + 58;
+  // Keep a valid current approach. If it crosses another discovery footprint,
+  // search alternate headings instead of assuming a radial route is safe.
+  let approach = null;
+  for (let i = 0; i < 16; i++) {
+    const h = f.heading + i * Math.PI / 8;
+    const x = place.x - Math.sin(h) * back, z = place.z - Math.cos(h) * back;
+    let high = 2, clear = true;
+    for (let j = 0; j <= 150; j++) {
+      const u = j / 150, px = x + (place.x - x) * u, pz = z + (place.z - z) * u;
+      high = Math.max(high, map.heightAt(px, pz));
+      // Delta and Mud Den overlap at the destination. That unavoidable shared
+      // discovery is not an unrelated intermediate destination.
+      if (PLACES.some(p => p.id !== place.id &&
+        Math.hypot(place.x - p.x, place.z - p.z) >= p.r &&
+        Math.hypot(px - p.x, pz - p.z) < p.r + 5)) clear = false;
+    }
+    if (clear) { approach = { x, z, y: high + 58, h }; break; }
+  }
+  if (!approach) { hud?.toast('No clear approach'); return null; }
+  const { x, y, z, h } = approach;
+  f.heading = h;
   f.position.set(x, y, z);
   f.perched = false;
   f.landing = null;
@@ -362,6 +392,7 @@ if (params.get('dragon') !== '0') {
   });
 
   input = createInput({
+    enabled: () => !hud?.atlasOpen,
     onBurst: () => dragon?.flapBurst(),
     onMood: () => dragon?.newMood(),
   });
@@ -379,6 +410,7 @@ renderer.compile(scene, camera);
 step(1 / 120);
 // the rig springs from wherever it was left; start it already behind the dragon
 snapCamera();
+if (params.get('slice') === 'coastal') tour?.start('coastal');
 render();
 document.getElementById('loading')?.classList.add('gone');
 
@@ -386,6 +418,7 @@ document.getElementById('loading')?.classList.add('gone');
 window.__ready = true;
 window.__three = { scene, camera, renderer, dragon, camRig, THREE };
 window.__world = { map, marks, eggs, hud, actions, places: PLACES, regions: REGIONS, ocean, rocks, tour };
+Object.defineProperty(window, '__audio', { get: () => audio.status });
 window.__travel = travelTo;
 window.__teleport = (x, y, z, heading) => {
   if (!dragon) return null;
@@ -537,12 +570,40 @@ window.__log = (seconds = 20, step = 0.25) => {
   return out;
 };
 
-window.__bench = (frames = 180) => {
+window.__bench = (frames = 180, sync = false) => {
   const t0 = performance.now();
-  for (let i = 0; i < frames; i++) { step(FIXED); render(); }
+  for (let i = 0; i < frames; i++) {
+    step(FIXED); render();
+    if (sync) renderer.getContext().finish();
+  }
   const ms = (performance.now() - t0) / frames;
-  return { msPerFrame: +ms.toFixed(2), fps: +(1000 / ms).toFixed(1), frames, draws: renderer.info.render.calls, tris: renderer.info.render.triangles };
+  return { msPerFrame: +ms.toFixed(2), measurement: sync ? 'forced-sync diagnostic' : 'CPU + GL submission',
+    frames, draws: renderer.info.render.calls, tris: renderer.info.render.triangles };
 };
+window.__benchCpu = (frames = 1200) => {
+  const start = performance.now();
+  for (let i = 0; i < frames; i++) step(FIXED);
+  return { msPerStep: (performance.now() - start) / frames, frames };
+};
+/** Samples the running frame loop, not a synchronous submission loop. */
+window.__benchRaf = (frames = 180) => new Promise(resolve => {
+  const intervals = [];
+  let prev = null, background = document.hidden;
+  const visibility = () => { background ||= document.hidden; };
+  document.addEventListener('visibilitychange', visibility);
+  function sample(now) {
+    if (prev !== null) intervals.push(now - prev);
+    prev = now;
+    if (intervals.length < frames) { requestAnimationFrame(sample); return; }
+    document.removeEventListener('visibilitychange', visibility);
+    const sorted = intervals.slice().sort((a, b) => a - b);
+    const percentile = p => sorted[Math.min(sorted.length - 1, Math.ceil(p * sorted.length) - 1)];
+    resolve({ frames, background, intervals, meanMs: intervals.reduce((a, b) => a + b, 0) / frames,
+      medianMs: percentile(0.5), p95Ms: percentile(0.95), p99Ms: percentile(0.99),
+      maxMs: sorted.at(-1), over25Ms: intervals.filter(ms => ms > 25).length });
+  }
+  requestAnimationFrame(sample);
+});
 
 window.__key = (key, downState = true) => {
   const ev = new KeyboardEvent(downState ? 'keydown' : 'keyup', { key, bubbles: true });

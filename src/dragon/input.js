@@ -12,14 +12,14 @@
  *   Shift        tuck the wings and sprint
  *   Space        a hard burst of wing beats
  */
-export function createInput({ target = window, onBurst = null, onMood = null } = {}) {
+export function createInput({ target = window, onBurst = null, enabled = () => true } = {}) {
   const down = new Set();
   const state = {
     turn: 0,        // -1 right .. +1 left
     pitch: 0,       // -1 dive .. +1 climb
     sprint: false,
     manual: false,
-    held: 0,        // seconds since any flight key was pressed
+    held: Infinity, // seconds since release; Infinity means no manual course
   };
 
   const KEYMAP = {
@@ -30,8 +30,6 @@ export function createInput({ target = window, onBurst = null, onMood = null } =
     shift: 'sprint',
     ' ': 'burst',
   };
-
-  const flightKey = (k) => k === 'left' || k === 'right' || k === 'dive' || k === 'climb' || k === 'sprint';
 
   const read = () => {
     let turn = 0, pitch = 0;
@@ -48,6 +46,7 @@ export function createInput({ target = window, onBurst = null, onMood = null } =
   };
 
   const onKeyDown = (e) => {
+    if (!enabled()) return;
     const k = (e.key ?? '').toLowerCase();
     const m = KEYMAP[k];
     if (!m) return;
@@ -75,6 +74,6 @@ export function createInput({ target = window, onBurst = null, onMood = null } =
       if (state.manual) state.held = 0;
       else state.held += dt;
     },
-    reset() { down.clear(); read(); },
+    reset() { down.clear(); read(); state.held = Infinity; },
   };
 }

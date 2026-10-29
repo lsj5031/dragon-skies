@@ -291,8 +291,8 @@ export class FlightController {
     g.headRoll = 0;
     g.jaw = 0.09 + 0.05 * (0.5 + 0.5 * Math.sin(t * 1.4)) + this.fire * 0.8;
     g.torsoArch = 0.07; g.torsoYaw = 0;
-    g.tailCurve = 0.55; g.tailYaw = Math.sin(t * 0.33) * 0.24;
-    g.tailPitch = 0.08; g.tailRoll = 0; g.tailLash = 0.12;
+    g.tailCurve = 0.16; g.tailYaw = Math.sin(t * 0.33) * 0.24;
+    g.tailPitch = -0.08; g.tailRoll = 0; g.tailLash = 0.12;
     this._ease(dt, 4.5);
     c.flapAmp = damp(c.flapAmp, 0.02, 4, dt);
     c.alertness = damp(c.alertness, 0.3, 2, dt);
@@ -319,8 +319,11 @@ export class FlightController {
     if (this.burst > 0) this.burst -= dt;
 
     // ---- player intent takes over the steering when keys are held
-    const man = this.input.manual;
-    this.manualBlend = damp(this.manualBlend, man ? 1 : 0, 2.4, dt);
+    // Neutral course hold after release, then an exponential handoff:
+    // after 0.6s of decay, exp(-4.2 * 0.6) = 0.0805.
+    const inGrace = !this.input.manual && (this.input.held ?? Infinity) < 1.6;
+    const man = this.input.manual || inGrace;
+    this.manualBlend = damp(this.manualBlend, man ? 1 : 0, man ? 3.2 : 4.2, dt);
     this.manualFlight = this.manualBlend > 0.02;
 
     if (this.behaviour === 'circle') {
@@ -361,8 +364,8 @@ export class FlightController {
         Math.sin(t * 0.037 + s) * 0.20 +
         (wander(t * 0.23, s + 1.3) - 0.5) * 0.52 +
         homePull * (((Math.atan2(-home.x, -home.z) - this.heading + Math.PI * 3) % (Math.PI * 2)) - Math.PI);
-      const wantTurn = lerp(wanderTurn, this.input.turn * this.maxTurn, this.manualBlend);
-      this.turnRate = damp(this.turnRate, clamp(wantTurn, -this.maxTurn, this.maxTurn), man ? 2.1 : 0.42, dt);
+      const wantTurn = inGrace ? 0 : lerp(wanderTurn, this.input.turn * this.maxTurn, this.manualBlend);
+      this.turnRate = damp(this.turnRate, clamp(wantTurn, -this.maxTurn, this.maxTurn), inGrace ? 5 : man ? 2.1 : 0.42, dt);
       this.targetAlt = this._altitudeTarget(t);
     }
 
@@ -395,15 +398,15 @@ export class FlightController {
     if (this.position.x * this.position.x + this.position.z * this.position.z > 1500 * 1500) wantClimb = Math.max(wantClimb, 0.5);
 
     // ------------------------------------------------------------ coordinated turn
-    const bankTarget = clamp(this.turnRate * 1.55 + wave(t * 0.19, s + 8) * 0.05, -this.maxBank, this.maxBank);
-    this.roll = damp(this.roll, bankTarget, 1.15, dt);
+    const bankTarget = clamp(this.turnRate * 1.55 + (inGrace ? 0 : wave(t * 0.19, s + 8) * 0.05), -this.maxBank, this.maxBank);
+    this.roll = damp(this.roll, bankTarget, inGrace ? 4.5 : 1.15, dt);
 
     // yaw rate from the bank (a real coordinated turn) plus a little rudder
     const yawRate = clamp((9.81 * Math.tan(clamp(this.roll, -1.2, 1.2))) / Math.max(9, this.speed), -0.34, 0.34);
     this.heading += yawRate * dt + this.turnRate * 0.10 * dt;
 
     // pitch from desired climb and the bank (bank bleeds lift -> drop the nose)
-    const pitchTarget = clamp(wantClimb * 0.36 - Math.abs(this.roll) * 0.16, -0.62, 0.5);
+    const pitchTarget = clamp(wantClimb * 0.36 - Math.abs(this.roll) * 0.16 * lerp(1, 0.45, this.manualBlend), -0.62, 0.5);
     this.pitch = damp(this.pitch, pitchTarget, 1.5, dt);
 
     // wing-beat adds a small pitch oscillation and a lift pulse, like a real bird
@@ -420,7 +423,9 @@ export class FlightController {
     const thrust = (this.mode === MODE.SWOOP ? 3.5 : 12.5)
       * lerp(lerp(0.55, 1.0, clamp(c.flapAmp * 1.4, 0, 1)), 0.9, tuck)
       * (tuck ? 1.35 : 1)
-      * lerp(1, 1.15, this.manualBlend);
+      // At level cruise drag balances thrust / speed: thrust must exceed
+      // 0.0105 * 13.5^3 = 25.8 to sustain 13.5m/s, not the old ~12.
+      * lerp(1, 3.0, this.manualBlend);
     const gravity = 9.81 * Math.sin(this.pitch) * 0.55;
     this.speed += (thrust / Math.max(6, this.speed) - drag / Math.max(6, this.speed) * this.speed - gravity) * dt * 3.2;
     this.speed = clamp(this.speed, 8.5, 34);
@@ -450,7 +455,8 @@ export class FlightController {
       this.mode === MODE.GLIDE ? 0.08 :
       0.14 + 0.6 * clamp(altErr, 0, 1);
     // sprinting on the player's orders means locked wings
-    const ampWanted = this.manualBlend > 0.02 && this.input.sprint ? 0.05 : wantAmp;
+    const ampWanted = this.manualBlend > 0.02 && this.input.sprint ? 0.05 :
+      wantAmp + Math.abs(this.roll) * 0.32 * this.manualBlend;
     const amp = damp(g.flapAmp, clamp(ampWanted, 0.04, 1.15), this.manualBlend > 0.4 ? 2.4 : 1.1, dt);
 
     // heavy animal: slow beats, and the bigger the amplitude the slower

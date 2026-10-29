@@ -19,6 +19,12 @@
       #hud b { font-weight: 600; letter-spacing: .04em; }
       #hud .k { opacity: .75 }
       #hud .row { opacity: .85 }
+      #audio-state {
+        position: fixed; top: 12px; left: 14px; z-index: 6;
+        border: 1px solid #fff8ec55; border-radius: 5px; padding: 6px 9px;
+        background: #513b5266; color: #fff8ec; cursor: pointer;
+        font: 11px ui-monospace, Menlo, monospace;
+      }
       #loading {
         position: fixed; inset: 0; display: grid; place-items: center; z-index: 10;
         background: linear-gradient(#b9a3cb, #f6cfc0 55%, #cfe9e2);
@@ -31,6 +37,7 @@
   </head>
   <body>
     <canvas id="scene"></canvas>
+    <button id="audio-state" type="button" aria-pressed="false">Enable sound · U</button>
     <div id="loading">Hatching dragon…</div>
     <div id="hud">
       <div class="row"><b>DRAGON SKIES</b> · seven kingdoms · webgl2</div>

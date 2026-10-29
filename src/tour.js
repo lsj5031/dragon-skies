@@ -15,6 +15,20 @@ import { clamp } from './dragon/util.js';
 const TAU = Math.PI * 2;
 const wrap = (a) => ((a + Math.PI) % TAU + TAU) % TAU - Math.PI;
 
+// ~2.3km of southern/eastern coast, not the impossible cross-continent
+// 960m/25s final leg. Rounded offshore turns fit the ~55m cruise turn radius.
+export const COASTAL_ROUTE = [
+  { x: 180, z: 610, name: 'Southern Surf' },
+  { x: 302, z: 332, name: 'Rainforest Coast' },
+  { x: 540, z: 152, name: 'Eastern Shallows' },
+  { x: 790, z: -40, name: 'Sea Beacon' },
+  { x: 970, z: 100, name: 'Outer Reefs' },
+  { x: 930, z: 350, name: 'Mint Sea' },
+  { x: 700, z: 550, name: 'Southern Archipelago' },
+  { x: 400, z: 710, name: 'Sunset Surf' },
+  { x: 80, z: 790, name: 'Southern Coast' },
+].map(p => ({ ...p, r: 65 }));
+
 /** least-distance ordering of the landmarks from a starting point */
 function nearestNeighbour(places, from) {
   const left = places.slice();
@@ -49,6 +63,8 @@ export function createTour({ dragon, map, places, playerInput, onToast = null })
     grace: 0,
     // clearance over the taller of the ground here and at the landmark
     altitude: 62,
+    coastal: false,
+    elapsed: 0,
   };
 
   const current = () => state.order[state.index] ?? null;
@@ -58,11 +74,13 @@ export function createTour({ dragon, map, places, playerInput, onToast = null })
     if (p && onToast) onToast(`${p.name} · ${state.index + 1}/${state.order.length}`);
   }
 
-  function start() {
+  function start(kind = 'landmarks') {
     if (state.active || !places.length) return false;
     if (flight.perched) flight.takeOff();
     if (flight.landing) flight.landing = null;
-    state.order = nearestNeighbour(places, flight.position);
+    state.coastal = kind === 'coastal';
+    state.elapsed = 0;
+    state.order = state.coastal ? COASTAL_ROUTE : nearestNeighbour(places, flight.position);
     state.index = 0;
     state.active = true;
     // Starting with a flight key already down should not cancel the tour on
@@ -100,6 +118,8 @@ export function createTour({ dragon, map, places, playerInput, onToast = null })
    */
   function update(dt) {
     if (!state.active) return;
+    state.elapsed += dt;
+    if (state.coastal && state.elapsed >= 180 - 1e-7) { stop('Coastal flight complete'); return; }
     state.grace = Math.max(0, state.grace - dt);
     if (!state.order.length) return;
     // A flight key takes the animal back. Checked on the intent layer rather
@@ -121,7 +141,7 @@ export function createTour({ dragon, map, places, playerInput, onToast = null })
       const arrived = dist < Math.max(60, target.r * 0.8);
       // passed it and it is now behind the wing: no point circling back through
       // a 180-degree turn for a landmark the camera has already flown past
-      const behind = dist < 400 && Math.abs(err) > 2.4;
+      const behind = !state.coastal && dist < 400 && Math.abs(err) > 2.4;
       if (!arrived && !behind) {
         input.turn = clamp(err * 1.8, -1, 1);
         break;
@@ -154,7 +174,7 @@ export function createTour({ dragon, map, places, playerInput, onToast = null })
     get label() {
       if (!state.active) return null;
       const p = current();
-      return p ? `tour ${state.index + 1}/${state.order.length}` : 'tour';
+      return p ? `${state.coastal ? 'coast' : 'tour'} ${state.index + 1}/${state.order.length}` : 'tour';
     },
     /** the landmark the autopilot is currently flying toward */
     get target() { return current(); },

@@ -9,14 +9,15 @@ import { mkdirSync } from 'node:fs';
 import puppeteer from 'puppeteer-core';
 
 const CHROME = '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
-const port = 5194;
+const port = Number(process.env.PORT ?? 5194);
+const out = process.env.OUT ?? 'shots';
 const ping = async () => { try { return (await fetch(`http://127.0.0.1:${port}/`)).ok; } catch { return false; } };
 let server = null;
 if (!(await ping())) {
   server = spawn('npx', ['vite', '--host', '127.0.0.1', '--port', String(port), '--strictPort'], { stdio: 'ignore' });
   for (let i = 0; i < 80; i++) { await new Promise((r) => setTimeout(r, 250)); if (await ping()) break; }
 }
-mkdirSync('shots', { recursive: true });
+mkdirSync(out, { recursive: true });
 
 const browser = await puppeteer.launch({
   executablePath: CHROME, headless: true,
@@ -53,11 +54,25 @@ try {
   });
   const shoot = async (name) => {
     await ev(() => window.__pause(true));
-    await page.screenshot({ path: `shots/${name}.png` });
+    await page.screenshot({ path: `${out}/${name}.png` });
   };
   const key = (k, down) => ev((k, down) => window.__key(k, down), k, down);
   const at = async (x, y, z, h) => ev((x, y, z, h) => window.__teleport(x, y, z, h), x, y, z, h);
   const stepTo = async (dt) => ev((dt) => window.__setTime(window.__setTime(0) + dt), dt);
+  // Notifications now deliberately preserve earlier events for a readable
+  // 1.35s rather than replacing them on the next physics tick.
+  const waitToast = async (pattern) => {
+    for (let i = 0; i < 120; i++) {
+      const s = await snap();
+      if (s.toastOn && pattern.test(s.toast)) {
+        await stepTo(1);
+        const held = await snap();
+        return { ...held, readable: held.toastOn && held.toast === s.toast };
+      }
+      await stepTo(0.1);
+    }
+    return { ...(await snap()), readable: false };
+  };
 
   // ---- the world exists
   const world = await ev(() => {
@@ -146,13 +161,14 @@ try {
   await stepTo(0.4);
   const collected = await snap();
   check('collects an egg', collected.eggs === 1, `${collected.eggs} collected`);
-  check('toast announces it', /Egg found/.test(collected.toast), collected.toast);
+  const eggNotice = await waitToast(/Egg found/);
+  check('toast announces it', eggNotice.readable && /Egg found/.test(eggNotice.toast), eggNotice.toast);
 
   // ---- discovery
   await at(-128, 240, -322, Math.PI);
   await stepTo(0.3);
-  const found = await snap();
-  check('discovers a palace', /Queen Scarlet/.test(found.toast), found.toast);
+  const found = await waitToast(/Queen Scarlet/);
+  check('discovers a palace', found.readable && /Queen Scarlet/.test(found.toast), found.toast);
 
   // ---- minimap present
   const map = await ev(() => {

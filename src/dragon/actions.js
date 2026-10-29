@@ -29,9 +29,7 @@ export function createActions({ dragon, scene, camera, ground, onToast = null })
   function mouth(out, forward) {
     d.group.updateMatrixWorld(true);
     d.headGroup.localToWorld(out.set(0, -0.03, 0.94));
-    forward.set(0, 0, 1).applyQuaternion(d.headGroup.quaternion).normalize();
-    // the head quaternion already carries the dragon's world rotation because
-    // headGroup is a child of the group
+    forward.set(0, 0, 1).applyQuaternion(d.headGroup.getWorldQuaternion(_q)).normalize();
     return out;
   }
 
@@ -215,8 +213,8 @@ export function createActions({ dragon, scene, camera, ground, onToast = null })
 
   function update(dt, t) {
     const flight = d.flight;
-    const origin = mouth(_v, _fwd).clone();
-    const fwd = _fwd.clone();
+    const origin = mouth(_v, _fwd);
+    const fwd = _fwd;
     fireMat.uniforms.uScale.value = innerHeight / (2 * Math.tan((camera.fov * Math.PI) / 360));
 
     // ---- fire

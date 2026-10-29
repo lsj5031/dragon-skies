@@ -139,13 +139,18 @@ export function createHud({ map, regions, places, eggs, onTravel = null }) {
 
   const seen = new Set();
   let showToastT = 0;
+  const toastQueue = [];
   let wasEggs = 0;
   const counts = { places: 0 };
 
   function toast(text) {
+    if (showToastT > 0) {
+      if (text !== (toastQueue.at(-1) ?? toastEl.textContent)) toastQueue.push(text);
+      return;
+    }
     toastEl.textContent = text;
     toastEl.classList.add('show');
-    showToastT = 2.6;
+    showToastT = 1.35;
   }
 
   function setEggs(n) {
@@ -391,10 +396,9 @@ export function createHud({ map, regions, places, eggs, onTravel = null }) {
         }
         if (near) seen.add(near.id);
         toast(p.name);
-        return;
       }
-      const r = discover(regions, pos);
-      if (r) { toast(r.name); return; }
+      const r = p ? null : discover(regions, pos);
+      if (r) toast(r.name);
       if (discoveredEggs !== wasEggs) {
         setEggs(discoveredEggs);
         toast(discoveredEggs === eggs.total ? 'All seven eggs found!' : `Egg found — ${discoveredEggs} / ${eggs.total}`);
@@ -405,7 +409,10 @@ export function createHud({ map, regions, places, eggs, onTravel = null }) {
       lastHeading = heading ?? 0;
       if (showToastT > 0) {
         showToastT -= dt;
-        if (showToastT <= 0) toastEl.classList.remove('show');
+        if (showToastT <= 0) {
+          toastEl.classList.remove('show');
+          if (toastQueue.length) toast(toastQueue.shift());
+        }
       }
       acc += dt;
       if (acc < 1 / 15) return;

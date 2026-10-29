@@ -5,8 +5,11 @@
  */
 import { spawn } from 'node:child_process';
 import puppeteer from 'puppeteer-core';
+import { mkdirSync } from 'node:fs';
 const CHROME = '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
-const port = 5173;
+const port = Number(process.env.PORT ?? 5197);
+const out = process.env.OUT ?? 'shots';
+mkdirSync(out, { recursive: true });
 const ping = async () => { try { return (await fetch(`http://127.0.0.1:${port}/`)).ok; } catch { return false; } };
 let server = null;
 if (!(await ping())) {
@@ -21,11 +24,11 @@ try {
   page.on('pageerror', e => console.log('pageerror:', e.message));
   await page.goto(`http://127.0.0.1:${port}/?q=high&v=${Date.now()}`, { waitUntil: 'domcontentloaded' });
   await page.waitForFunction('window.__ready === true', { timeout: 120000 });
+  await page.evaluate(() => window.__pause(true));
   await page.keyboard.press('h');
   for (const t of [3, 7, 11]) {
     await page.evaluate(tt => window.__setTime(tt), t);
-    await new Promise(r => setTimeout(r, 700));
-    await page.screenshot({ path: `shots/headcam-${t}.png` });
+    await page.screenshot({ path: `${out}/headcam-${t}.png` });
     const m = await page.evaluate(() => {
       const T = window.__three, i = T.dragon.instance;
       const hp = i.headGroup.position.clone().applyQuaternion(i.group.quaternion).add(i.group.position);

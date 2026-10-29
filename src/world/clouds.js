@@ -210,13 +210,15 @@ export function createCloudLayer({ count = 90, sunDir, radius = 2600, seed = 7 }
   mesh.frustumCulled = false;
   mesh.renderOrder = -50;
   mesh.name = 'clouds';
+  let time = 0;
 
   return {
     mesh,
     uniforms,
     update(dt) {
       // extremely slow drift keeps the sky alive without any CPU cost
-      mesh.position.x = Math.sin(performance.now() * 0.00002) * 40;
+      time += dt;
+      mesh.position.x = Math.sin(time * 0.02) * 40;
     },
     setSunDir(v) {
       uniforms.uSunDir.value.copy(v).normalize();

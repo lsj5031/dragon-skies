@@ -11,6 +11,16 @@ const C = (h) => new THREE.Color(h);
 /** world-space direction *toward* the sun, shared by every membrane material */
 const _sunUniform = { value: new THREE.Vector3(0.3, 0.8, 0.4).normalize() };
 
+// Screen-space height gradient projected onto the actual surface tangent plane.
+// Unlike adding vec3(dFdx(h),dFdy(h),0), this is stable on either side of a limb.
+const HIDE_NORMAL = `
+  vec3 dpdx = dFdx(-vViewPosition), dpdy = dFdy(-vViewPosition);
+  vec3 r1 = cross(dpdy, normal), r2 = cross(normal, dpdx);
+  float det = dot(dpdx, r1);
+  normal = normalize(abs(det) * normal - sign(det) *
+    (dFdx(hideHeight) * r1 + dFdy(hideHeight) * r2));
+`;
+
 /** keeps the membrane's transmitted-light term pointing at the real sun */
 export function setMembraneSun(dir) {
   if (dir) _sunUniform.value.copy(dir).normalize();
@@ -30,7 +40,7 @@ const MAT = {
         '#include <begin_vertex>',
         '#include <begin_vertex>\n  vBodyUv = uv;\n  vSkin = aSkin;\n  vSkinPos = position;'
       );
-      shader.fragmentShader = 'varying vec2 vBodyUv;\nvarying vec3 vSkin;\nvarying vec3 vSkinPos;\n' + shader.fragmentShader.replace(
+      shader.fragmentShader = 'float hideHeight = 0.0;\nvarying vec2 vBodyUv;\nvarying vec3 vSkin;\nvarying vec3 vSkinPos;\n' + shader.fragmentShader.replace(
         '#include <color_fragment>',
         /* glsl */ `#include <color_fragment>
         {
@@ -103,6 +113,9 @@ const MAT = {
           float seamCol = smoothstep(0.455, 0.50, abs(sf.y)) * (1.0 - rowAA);
           // a shallow crown filling the plate, so a row has some body to it
           float crown = (1.0 - smoothstep(0.06, 0.46, sd)) * (1.0 - rowAA);
+          float joinFade = 1.0 - smoothstep(0.94, 0.995, vBodyUv.x);
+          seamRow *= joinFade; seamCol *= joinFade; crown *= joinFade;
+          hideHeight = crown * 0.0012;
           diffuseColor.rgb *= 1.0 - clamp(seamRow * 0.34 + seamCol * 0.15, 0.0, 0.42);
           diffuseColor.rgb *= 1.0 + crown * 0.030;
           // every plate a slightly different tone: a regular lattice without
@@ -142,7 +155,7 @@ const MAT = {
           float blotch = sin(arc * 19.0 + turn * 2.0) * sin(sp.y * 17.0 - arc * 7.0);
           diffuseColor.rgb *= 1.0 + blotch * 0.045;
         }`
-      );
+      ).replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\n' + HIDE_NORMAL);
     };
     return m;
   },
@@ -159,7 +172,7 @@ const MAT = {
         '#include <begin_vertex>',
         '#include <begin_vertex>\n  vHeadPos = position;'
       );
-      shader.fragmentShader = 'varying vec3 vHeadPos;\n' + shader.fragmentShader.replace(
+      shader.fragmentShader = 'float hideHeight = 0.0;\nvarying vec3 vHeadPos;\n' + shader.fragmentShader.replace(
         '#include <color_fragment>',
         /* glsl */ `#include <color_fragment>
         {
@@ -170,7 +183,7 @@ const MAT = {
           // and the rounded falloff are what make it read as hide.
           // fade the lattice out at the back of the skull: the neck behind it
           // is smooth, and a hard texture change there draws a line at the join
-          float back = smoothstep(0.02, -0.13, hp.z);
+          float back = 1.0 - smoothstep(-0.13, 0.02, hp.z);
           float wob = sin(hp.z * 17.0 + hp.y * 8.0) * 0.30 + sin(hp.y * 27.0) * 0.18;
           float sx = hp.z * 54.0 + wob;
           float sy = (hp.y * 0.95 + hp.x * 0.5) * 62.0 + mod(floor(sx), 2.0) * 0.5 + wob * 0.8;
@@ -183,6 +196,7 @@ const MAT = {
           seam = mix(seam, 0.0, fade) * (1.0 - back);
           diffuseColor.rgb *= 1.0 - seam * 0.14;
           float dome = (1.0 - smoothstep(0.0, 0.46, d)) * 0.045;
+          hideHeight = dome * (1.0 - fade) * (1.0 - back) * 0.018;
           diffuseColor.rgb *= 1.0 + dome * (1.0 - fade) * (1.0 - back);
           // every plate a slightly different tone — the single biggest tell
           // between a scale pattern and wallpaper
@@ -193,7 +207,7 @@ const MAT = {
           float bl = sin(hp.z * 9.0 + hp.y * 13.0) * sin(hp.x * 17.0 - hp.z * 6.0);
           diffuseColor.rgb *= 1.0 + bl * 0.05;
         }`
-      );
+      ).replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\n' + HIDE_NORMAL);
     };
     return m;
   },
@@ -584,10 +598,14 @@ function buildHead(skinMat, hornMat) {
   g.name = 'head';
 
   // ---- upper skull ------------------------------------------------------
-  const rings = SKULL.length;
-  const skull = new Tube({ rings, sides: 22, name: 'skull', capStart: true, capEnd: true });
+  const stations = Array.from({ length: (SKULL.length - 1) * 4 + 1 }, (_, i) => {
+    const a = Math.min(SKULL.length - 2, Math.floor(i / 4)), t = (i - a * 4) / 4;
+    return SKULL[a].map((v, j) => THREE.MathUtils.lerp(v, SKULL[a + 1][j], t));
+  });
+  const rings = stations.length;
+  const skull = new Tube({ rings, sides: 64, name: 'skull', capStart: true, capEnd: true });
   const path = [], radii = [], radiiY = [], square = [];
-  for (const [z, top, h, w, sq] of SKULL) {
+  for (const [z, top, h, w, sq] of stations) {
     path.push(new THREE.Vector3(0, top - h, z));
     radii.push(w);
     radiiY.push(h);
@@ -607,12 +625,12 @@ function buildHead(skinMat, hornMat) {
     // brown halfway between the two. `ramp` is a function of the ring, so the
     // muzzle gets its own much lower break — and the step between the two is
     // exactly the hard stop the painting draws there.
-    ramp: (i) => (SKULL[i][0] > 0.34 ? MUZZLE_RAMP : CHEEK_RAMP),
+    ramp: (i) => (stations[i][0] > 0.34 ? MUZZLE_RAMP : CHEEK_RAMP),
     top: C(PAL.dragon.headTop), side: C(PAL.dragon.back), belly: C(PAL.dragon.cheek),
     // flat toning: the head skins gets its detail from the shader lattice,
     // not from per-ring banding, which turned the skull into a drum
-    stripe: SKULL.map((s, i) => (i === 0 ? 0.24 : 0.04)),
-    flatten: SKULL.map(() => 0.0),
+    stripe: stations.map((s, i) => (i === 0 ? 0.24 : 0.04)),
+    flatten: stations.map(() => 0.0),
   });
   const skullMesh = new THREE.Mesh(skull.geometry, skinMat);
   skullMesh.frustumCulled = false;
@@ -639,6 +657,30 @@ function buildHead(skinMat, hornMat) {
   const sculpt = [];
   /** pts: [[z, theta], ...] in skull space; rx across, ry out of the surface */
   const ridge = (pts, rx, ry, top, side, belly, name = 'ridge', sink = 0.010, sides = 7, mirror = 1) => {
+    // Broad plates are part of the skull, not overlapping capped tubes.
+    // Displace the existing surface along its normal with a smooth falloff.
+    if (['brow', 'nosepad', 'keel'].includes(name)) {
+      const pos = skull.geometry.attributes.position, normals = skull.geometry.attributes.normal;
+      const p = new THREE.Vector3(), n = new THREE.Vector3();
+      for (let i = 0; i < pos.count; i++) {
+        p.fromBufferAttribute(pos, i);
+        const z = p.z;
+        if (z <= pts[0][0] || z >= pts.at(-1)[0]) continue;
+        let j = 0;
+        while (j < pts.length - 2 && pts[j + 1][0] < z) j++;
+        const t = (z - pts[j][0]) / (pts[j + 1][0] - pts[j][0]);
+        const theta = THREE.MathUtils.lerp(pts[j][1], pts[j + 1][1], t) * mirror;
+        const surface = skullSurf(z, theta).p;
+        const width = THREE.MathUtils.lerp(rx[j], rx[j + 1], t);
+        const height = THREE.MathUtils.lerp(ry[j], ry[j + 1], t);
+        const d = p.distanceTo(surface) / Math.max(0.001, width);
+        if (d >= 1) continue;
+        n.fromBufferAttribute(normals, i);
+        p.addScaledVector(n, height * (1 - d * d) ** 2);
+        pos.setXYZ(i, p.x, p.y, p.z);
+      }
+      return;
+    }
     // theta is measured from the spine; negating it mirrors the whole line
     // across the midline, which is how the left and right ridges stay identical
     //
@@ -674,8 +716,8 @@ function buildHead(skinMat, hornMat) {
     ridge([
       [-0.02, 1.30], [0.08, 1.14], [0.18, 1.02], [0.28, 0.92],
       [0.38, 0.82], [0.48, 0.72], [0.58, 0.64],
-    ], [0.048, 0.085, 0.086, 0.068, 0.047, 0.029, 0.014],
-       [0.022, 0.040, 0.040, 0.031, 0.023, 0.014, 0.008],
+    ], [0.005, 0.085, 0.086, 0.068, 0.047, 0.029, 0.003],
+       [0.002, 0.040, 0.040, 0.031, 0.023, 0.014, 0.002],
        TOP, SIDE, CREASE, 'brow', 0.010, 8, side);
 
     // cheekbone: under the socket, sweeping back and down to the hinge — this
@@ -711,8 +753,8 @@ function buildHead(skinMat, hornMat) {
     // Short, broad and low: a plate, not a blade. Running it back to z 0.60 at
     // 0.03 across put two long pale sticks lying down the top of the snout,
     // which is most of what the muzzle read as from the front.
-    ridge([[0.735, 0.60], [0.805, 0.55], [0.875, 0.50]],
-      [0.038, 0.055, 0.040], [0.012, 0.013, 0.010],
+    ridge([[0.71, 0.64], [0.76, 0.58], [0.82, 0.54], [0.875, 0.50]],
+      [0.008, 0.042, 0.052, 0.008], [0.002, 0.012, 0.013, 0.002],
       TOP, SIDE, SIDE, 'nosepad', 0.004, 7, side);
 
     // lip: a dark crease along the *bite line*, which is what the mouth
@@ -733,6 +775,7 @@ function buildHead(skinMat, hornMat) {
     TOP, SIDE, SIDE, 'keel', 0.004);
 
   const sculptGeo = mergeGeometries(sculpt, false);
+  skull.geometry.computeVertexNormals();
   for (const gg of sculpt) gg.dispose();
   const sculptMesh = new THREE.Mesh(sculptGeo, skinMat);
   sculptMesh.frustumCulled = false;
@@ -885,7 +928,7 @@ function buildHead(skinMat, hornMat) {
       const w = sampleTable(SKULL, z, 3);
       const bite = sampleTable(SKULL, z, 1) - sampleTable(SKULL, z, 2) * 2;
       const jw = sampleTable(JAW, Math.max(0, z - 0.14), 3);
-      const s = fang(t, 0.056) * (0.80 + 0.20 * Math.sin(i * 2.7 + 1.1));
+      const s = fang(t, 0.064) * (0.80 + 0.20 * Math.sin(i * 2.7 + 1.1));
       const dir = new THREE.Vector3(side * -0.09, -1, 0.19);
       uppers.push({
         m: coneXform(new THREE.Vector3(side * Math.min(w * 0.58, jw * 0.68), bite + 0.012, z), dir,
@@ -897,7 +940,7 @@ function buildHead(skinMat, hornMat) {
       const z = 0.11 + t * 0.60 + Math.sin(i * 2.2 + 0.8) * 0.013;
       const w = sampleTable(JAW, z, 3);
       const bite = sampleTable(JAW, z, 1);
-      const s = fang(t, 0.047) * (0.78 + 0.22 * Math.sin(i * 3.1 + 0.4));
+      const s = fang(t, 0.054) * (0.78 + 0.22 * Math.sin(i * 3.1 + 0.4));
       const dir = new THREE.Vector3(side * -0.08, 1, 0.16);
       lowers.push({
         m: coneXform(new THREE.Vector3(side * w * 0.84, bite - 0.012, z), dir,
@@ -1862,9 +1905,8 @@ const TAIL_RAMP = [
 ];
 
 // ------------------------------------------------------------------ entry
-export function createDragon({ scene, sunDir, quality = 'high', count = 3, ground = null, start = null, heading = 0.35 } = {}) {
+export function createDragon({ scene, sunDir, quality = 'high', count = quality === 'low' ? 2 : 5, ground = null, start = null, heading = 0.35 } = {}) {
   setMembraneSun(sunDir);
-  const near = quality === 'low' ? 1 : 1;
   const flock = [];
 
   const main = new Dragon({
@@ -1878,7 +1920,7 @@ export function createDragon({ scene, sunDir, quality = 'high', count = 3, groun
   scene.add(main.group);
   flock.push({ d: main, main: true });
 
-  const coast = quality === 'low' ? 2 : 5;
+  const coast = count;
   for (let i = 0; i < coast; i++) {
     const a = (i / coast) * Math.PI * 2 + 0.7;
     const r = 880 + (i % 3) * 220;

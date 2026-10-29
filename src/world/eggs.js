@@ -76,9 +76,8 @@ export function createEggs({ heightAt }) {
     /**
      * @param {number} dt
      * @param {THREE.Vector3} pos dragon position
-     * @param {(egg:object)=>void} onCollect
      */
-    update(dt, pos, onCollect) {
+    update(dt, pos) {
       t += dt;
       for (const e of eggs) {
         if (e.collected) continue;
@@ -93,7 +92,6 @@ export function createEggs({ heightAt }) {
           if (dx * dx + dz * dz > GRAB_RADIUS * GRAB_RADIUS || Math.abs(dy) > GRAB_HEIGHT) continue;
           e.collected = true;
           e.group.visible = false;
-          onCollect?.(e);
         }
       }
     },

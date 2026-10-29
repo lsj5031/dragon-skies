@@ -37,13 +37,23 @@ npm run build && npm run preview
 | `M` | the atlas: a paused chart; click a charted landmark to fly there |
 | `T` | landmark tour: an autopilot loop past the ten named places |
 | `Esc` | close the atlas / end the tour |
+| `U` / sound button | enable or mute procedural sound |
 
 Hold a flight key and the autopilot hands over: the same wing-shaping code that
-runs the moods then follows your input, and it blends back to wandering a second
-or so after you let go.
+runs the moods then follows your input. Release holds a neutral course for
+1.6 seconds, then blends back to wandering (below 0.1 manual blend after
+another 0.6 seconds).
 
-URL flags: `?q=low` (lighter terrain, fewer trees, two distant dragons instead of
-five) and `?dragon=0` for the world on its own.
+URL flags: `?q=low` (lighter terrain, fewer trees, one distant dragon instead of
+three) and `?dragon=0` for the world on its own. `?slice=coastal` starts a
+continuous three-minute flight along the southern/eastern coast and outer
+reefs, driven by the normal flight model, then hands control back. `T` restarts
+that route on this URL. It does not teleport or promise timed landmark arrivals.
+
+Sound starts only after a real browser gesture. Wind, wing beats, fire, roar and
+low coastal surf share eight fixed audio sources. Atlas, pause and background
+visibility suspend sound; page restoration rebuilds the audio graph if needed.
+Lifecycle tests do not establish audible sound quality.
 
 ![the continent](shots/world-map.png)
 
@@ -118,8 +128,12 @@ on its first open and then cached, over a painted sea. It pauses the simulation
 fast-forward the world — and draws the discovered regions, the landmarks, every
 egg and the dragon's own arrow. Landmarks you have flown into are named and
 clickable; the rest stay anonymous dots. Clicking a charted one puts the dragon
-150 m out along its current heading, at 58 m above the higher of the two patches
-of ground, already pointed at it, and closes the chart. Travel is deliberately
+150 m out along a validated approach, at 58 m above its sampled terrain maximum,
+already pointed at it, and closes the chart. Valid current headings are retained;
+alternate headings avoid unrelated discovery footprints. Destinations whose
+footprints already overlap (the delta and nearby den) retain that shared
+discovery. These checks are terrain/footprint checks, not mesh collision proofs.
+Travel is deliberately
 limited to charted places: the atlas is a record of exploration, not a way to
 skip it.
 
@@ -578,27 +592,24 @@ shimmering.
 
 ## Measured
 
-`node tools/bench.mjs 120 high` on an M5 Pro (headless Chrome, ANGLE/Metal, 1600×900):
+Apple M5, Chrome ANGLE/Metal, high quality, 1600×900, 2026-10-29:
 
-```
-{"msPerFrame":3.26,"fps":307.0,"frames":120,"draws":416,"tris":738302}
-CPU only: 2.50 ms per simulation step
-```
+- CPU simulation: 1.31 ms/step after caching the membrane's pose-independent
+  painted wash, versus 1.79 ms before (same candidate geometry/flock count).
+- CPU + GL submission: 1.80 ms/frame. Forced `gl.finish()` diagnostic:
+  2.14 ms/frame. Neither is display FPS.
+- Headed foreground RAF, 180 intervals with no hidden period: mean 8.33 ms,
+  p95 10.3 ms, max 10.4 ms; no interval exceeded 25 ms. This is a short sample,
+  not a sustained-performance guarantee. The pacing diagnostic allows
+  `median × 1.5 + 2 ms` jitter and reports the raw distribution.
+- The coastal route's 180-second simulation covered about 2.69 km without
+  teleports, reached leg 9, and kept 13/13 sampled body centers within
+  `|NDC x/y| <= 0.75`. The outer-reef section has less scenery than the coast.
 
-At `?q=low`: 1.86 ms per frame, 536 fps, 248 draws, 340k triangles, 1.45 ms per
-step. The high‑quality count is up from the 342 draws / 694k triangles the wing
-was at before it became a fan: five digits and their hooks per wing, the two
-scalloped membrane patches, the seam tendon and the tip claws are the price of
-the planform.
-The frame figure includes the CPU simulation, so the GPU is only a fraction of
-it. In the browser the renderer is vsync‑locked at 60 fps with the HUD confirming
-it.
-
-The cinematic camera was checked across a full unattended minute
-(`node tools/flightcam.mjs 60 5`): the dragon stays inside the middle of the frame
-in 12 of 13 samples, dipping toward the lower edge during two swoops, and the rig
-starts already snapped behind the animal rather than flying in from the old
-origin.
+Run `HEADED=1 PORT=5175 OUT=shots/perf node tools/bench.mjs 180 high`
+against this repository's own Vite server. The profiler identified membrane
+updates/normals as the main cost, not vector allocation. Live geometry and
+normal updates remain intact; broad speculative rig pooling was not added.
 
 ## Dev tools
 
@@ -612,6 +623,9 @@ node tools/compare.mjs --time 20 --views side --upright --dist 14      # ignore 
 node tools/wingmap.mjs 0 0                                           # ASCII wing planform + tip table
 node tools/parts.mjs --time 20 --view back --only membrane,finger      # isolate a piece
 node tools/worldtest.mjs                                               # actions + map checks
+node tools/partstest.mjs                                               # membrane paint/motion regression
+node tools/qualitytest.mjs http://127.0.0.1:5175/?q=high shots/quality   # focused behavior + motion
+HEADED=1 node tools/audiotest.mjs shots/audio                           # trusted input + lifecycle
 node tools/flightcam.mjs 60 5                                          # camera across a minute
 node tools/probe.mjs 70 2.5                                            # behaviour table
 node tools/flytest.mjs                                                 # keyboard flight table
