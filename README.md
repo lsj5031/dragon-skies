@@ -34,7 +34,7 @@ npm run build && npm run preview
 | `C` | swap the cinematic chase camera for free orbit (drag / wheel) |
 | `H` | close-up head camera that orbits the skull while it flies |
 | `N` | re-roll its mood so it flies a different sequence |
-| `M` | the atlas: a paused chart; click a charted landmark to fly there |
+| `M` / Fast travel button | paused atlas; click any named landmark or use Tab + Enter/Space to travel instantly |
 | `T` | landmark tour: an autopilot loop past the ten named places |
 | `Esc` | close the atlas / end the tour |
 | `U` / sound button | enable or mute procedural sound |
@@ -110,9 +110,12 @@ chest; `G` again drops it and it falls to the terrain.
 ## Exploring
 
 Seven glowing eggs, one per kingdom, each marked by a thin column of light and a
-dot on the minimap. Fly within 26 m of one — and within 20 m of its height, so a
-low pass counts without demanding a scrape — to collect it; the counter sits
-under the map. Ten landmarks and seven kingdoms are discovered by flying into
+dot on the minimap. Fly within 42 m horizontally and 85 m above or below its
+home height to collect automatically, without pressing `G`. Nearby eggs show
+distance and any needed climb/descent within 180 m. Continuous flight segments
+are checked so a fast crossing cannot skip a pickup; travel resets that segment,
+so it cannot collect along a teleport path. Each egg counts once; the counter
+sits under the map. Ten landmarks and seven kingdoms are discovered by arriving in
 them: a place names itself in the toast before its kingdom does, and discovered
 regions get labels on the minimap. When all seven eggs are found the toast says
 so.
@@ -126,16 +129,19 @@ and the discovered region names.
 on its first open and then cached, over a painted sea. It pauses the simulation
 — `advance` refuses to accumulate time while it is open, so closing it does not
 fast-forward the world — and draws the discovered regions, the landmarks, every
-egg and the dragon's own arrow. Landmarks you have flown into are named and
-clickable; the rest stay anonymous dots. Clicking a charted one puts the dragon
-150 m out along a validated approach, at 58 m above its sampled terrain maximum,
-already pointed at it, and closes the chart. Valid current headings are retained;
-alternate headings avoid unrelated discovery footprints. Destinations whose
-footprints already overlap (the delta and nearby den) retain that shared
-discovery. These checks are terrain/footprint checks, not mesh collision proofs.
-Travel is deliberately
-limited to charted places: the atlas is a record of exploration, not a way to
-skip it.
+egg and the dragon's own arrow. All ten named landmarks are available, including
+unvisited ones, via map dots or native destination buttons. Only actual arrivals
+count as discoveries; visited destinations turn gold. The two scavenger dens
+have area labels in the destination list.
+
+Travel arrives over the landmark center, or at most 60 m away where discovery
+footprints overlap, rather than starting a 150 m fly-in. It samples nearby
+terrain and adds 62 m clearance, preserves heading, stops a tour, clears old
+fire/roar and motion, resets the camera and gives the usual 1.6 s neutral-course
+grace. A carried boulder stays with the dragon. These are terrain/footprint
+checks, not general mesh collision proofs. On small screens the destination
+buttons wrap and the panel scrolls; `Tab` stays in the atlas, and `Esc`, Close
+or the backdrop dismiss it.
 
 **The landmark tour** (`T`) hands the dragon to a small autopilot in `src/tour.js`.
 It orders the ten places by nearest neighbour from wherever the animal is, then
@@ -624,6 +630,9 @@ node tools/compare.mjs --time 20 --views side --upright --dist 14      # ignore 
 node tools/wingmap.mjs 0 0                                           # ASCII wing planform + tip table
 node tools/parts.mjs --time 20 --view back --only membrane,finger      # isolate a piece
 node tools/worldtest.mjs                                               # actions + map checks
+node tools/eggtest.mjs                                                 # pickup boundaries, continuous crossing, teleport reset
+node tools/traveleggtest.mjs /absolute/output/path                     # real destination UI, small screens, seven cruise pickups
+node tools/travelcarrytest.mjs /absolute/output/path                   # Space/G, carry through travel/pickup, far pass rejection
 node tools/partstest.mjs                                               # membrane paint/motion regression
 node tools/arttest.mjs                                                 # folded footprint, tail, joint continuity
 node tools/artpass.mjs http://127.0.0.1:5175/?q=high shots/artpass        # matched full-geometry art views

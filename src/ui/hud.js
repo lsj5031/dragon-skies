@@ -1,4 +1,5 @@
 import { MAP_BOUNDS } from '../world/map.js';
+import { PICKUP_RADIUS, PICKUP_HEIGHT } from '../world/eggs.js';
 
 /**
  * The explorer's HUD: a painted minimap of the island, discoveries, and the egg
@@ -27,9 +28,9 @@ const ATLAS = 560;
 const ATLAS_PAD = 34;
 const ATLAS_SX = (ATLAS - ATLAS_PAD * 2) / MAP_BOUNDS.w;
 const ATLAS_SZ = (ATLAS - ATLAS_PAD * 2) / MAP_BOUNDS.h;
-const ATLAS_NOTE = 'Click a charted landmark to fly there';
+const ATLAS_NOTE = 'Choose a landmark to travel there instantly';
 
-export function createHud({ map, regions, places, eggs, onTravel = null }) {
+export function createHud({ map, regions, places, eggs, onTravel = null, onAtlasOpen = null }) {
   const style = document.createElement('style');
   style.textContent = `
     #mapwrap { position: fixed; top: 14px; right: 14px; z-index: 5; width: ${PAD}px;
@@ -41,6 +42,14 @@ export function createHud({ map, regions, places, eggs, onTravel = null }) {
     #counts { display: flex; justify-content: space-between; margin-top: 5px;
       padding: 0 2px; text-shadow: 0 1px 3px rgba(60, 20, 40, .65); }
     #counts b { font-weight: 600; }
+    #open-atlas { pointer-events: auto; width: 100%; margin-top: 7px; }
+    #open-atlas, #atlas button { border: 1px solid #fff8ec55; border-radius: 6px;
+      min-height: 44px; padding: 9px 10px; color: #fff8ec; background: #513b52e6;
+      cursor: pointer; font: inherit; text-align: left; }
+    #open-atlas:hover, #atlas button:hover { background: #755064; }
+    #open-atlas:focus-visible, #atlas button:focus-visible { outline: 2px solid #ffd98a; outline-offset: 2px; }
+    #egg-hint:not(:empty) { margin-top: 5px; padding: 6px 9px; border-radius: 6px;
+      background: #362837de; color: #ffe0a0; width: fit-content; }
     #toast { position: fixed; top: 22px; left: 50%; transform: translate(-50%, -8px);
       z-index: 6; padding: 8px 16px; border-radius: 999px;
       background: rgba(46, 38, 58, .55); color: #fff8ec;
@@ -53,7 +62,8 @@ export function createHud({ map, regions, places, eggs, onTravel = null }) {
       -webkit-backdrop-filter: blur(6px); opacity: 0; pointer-events: none;
       transition: opacity .18s ease; }
     #atlas.open { opacity: 1; pointer-events: auto; }
-    #atlas .sheet { max-width: 92vw; max-height: 92vh; padding: 13px 16px 9px;
+    #atlas .sheet { max-width: 94vw; max-height: 92vh; max-height: 92dvh;
+      overflow: auto; padding: 13px 16px 9px;
       border-radius: 16px; background: rgba(44, 35, 54, .88);
       border: 1px solid rgba(255, 248, 236, .30);
       box-shadow: 0 24px 70px rgba(25, 10, 30, .50);
@@ -62,13 +72,28 @@ export function createHud({ map, regions, places, eggs, onTravel = null }) {
       gap: 20px; margin-bottom: 9px; }
     #atlas .head b { font-weight: 600; letter-spacing: .16em; }
     #atlas .head span { opacity: .7; font-size: 10px; letter-spacing: .04em; }
-    #atlasmap { display: block; width: min(68vmin, 640px); height: auto;
+    #atlas .body { display: grid; grid-template-columns: minmax(0, 1fr) 270px; gap: 16px; }
+    #atlas-destinations { display: grid; gap: 5px; align-content: start; }
+    #atlas-destinations button.visited { border-color: #ffd98a; }
+    #atlasmap { display: block; width: min(52vmin, 430px); max-width: 100%; height: auto;
       border-radius: 10px; cursor: pointer; }
     #atlas .foot { display: flex; justify-content: space-between; gap: 20px;
       margin-top: 8px; font-size: 10px; }
-    #atlas .foot .keys { opacity: .55; white-space: nowrap; }
+    #atlas .foot .keys { opacity: .7; white-space: nowrap; }
     #atlasnote { color: #ffe0a0; }
     #atlasnote.warn { color: #ff9d7a; }
+    @media (max-width: 650px) {
+      #atlas .body { grid-template-columns: minmax(0, 1fr); gap: 10px; }
+      #atlasmap { width: min(52vw, 220px); margin: auto; }
+      #atlas-destinations { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      #atlas-destinations button { min-height: 44px; overflow-wrap: anywhere; }
+      #atlas .head { flex-wrap: wrap; gap: 7px; }
+      #atlas .foot { flex-wrap: wrap; gap: 5px; }
+      #mapwrap { width: 132px; }
+      #minimap { width: 132px; height: 132px; }
+      #hud { font-size: 10px; }
+      #toast { max-width: 94vw; white-space: normal; text-align: center; }
+    }
   `;
   document.head.append(style);
 
@@ -77,6 +102,7 @@ export function createHud({ map, regions, places, eggs, onTravel = null }) {
   wrap.innerHTML = `
     <canvas id="minimap" width="${PAD}" height="${PAD}"></canvas>
     <div id="counts"><span id="eggcount"><b>Eggs</b> 0/7</span><span id="placecount"><b>Places</b> 0/10</span></div>
+    <button id="open-atlas" type="button">Fast travel · M</button>
   `;
   document.body.append(wrap);
   const toastEl = document.createElement('div');
@@ -87,10 +113,17 @@ export function createHud({ map, regions, places, eggs, onTravel = null }) {
   const atlasEl = document.createElement('div');
   atlasEl.id = 'atlas';
   atlasEl.setAttribute('aria-hidden', 'true');
+  atlasEl.setAttribute('role', 'dialog');
+  atlasEl.setAttribute('aria-modal', 'true');
+  atlasEl.setAttribute('aria-labelledby', 'atlas-title');
+  atlasEl.inert = true;
   atlasEl.innerHTML = `
     <div class="sheet">
-      <div class="head"><b>THE CONTINENT</b><span id="atlas-counts"></span></div>
-      <canvas id="atlasmap" width="${ATLAS}" height="${ATLAS}"></canvas>
+      <div class="head"><b id="atlas-title">FAST TRAVEL</b><span id="atlas-counts"></span><button id="close-atlas" type="button">Close</button></div>
+      <div class="body">
+        <canvas id="atlasmap" width="${ATLAS}" height="${ATLAS}" aria-label="Landmark map; destination buttons follow"></canvas>
+        <div id="atlas-destinations" aria-label="Landmark destinations"></div>
+      </div>
       <div class="foot"><span id="atlasnote">${ATLAS_NOTE}</span><span class="keys">M / esc to close</span></div>
     </div>`;
   document.body.append(atlasEl);
@@ -98,6 +131,20 @@ export function createHud({ map, regions, places, eggs, onTravel = null }) {
   const atlasCtx = atlasCanvas.getContext('2d');
   const atlasNoteEl = atlasEl.querySelector('#atlasnote');
   const atlasCountsEl = atlasEl.querySelector('#atlas-counts');
+  const destinations = atlasEl.querySelector('#atlas-destinations');
+  for (const place of places) {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.dataset.place = place.id;
+    button.textContent = `${place.name}${place.area ? ` · ${place.area}` : ''}`;
+    button.addEventListener('click', () => choose(place));
+    destinations.append(button);
+  }
+  document.querySelector('#open-atlas').addEventListener('click', () => setAtlas(true));
+  atlasEl.querySelector('#close-atlas').addEventListener('click', () => setAtlas(false));
+  const eggHint = document.querySelector('#egg-hint');
+  document.querySelector('#egg-help').textContent =
+    `Eggs auto-collect: within ${PICKUP_RADIUS}m, height ±${PICKUP_HEIGHT}m · no G needed`;
 
   const canvas = wrap.querySelector('#minimap');
   const ctx = canvas.getContext('2d');
@@ -272,21 +319,13 @@ export function createHud({ map, regions, places, eggs, onTravel = null }) {
       }
     }
 
-    // landmarks: charted ones get a name, the rest stay anonymous dots
+    // Every destination is available; gold distinguishes actual visits.
     g.font = '600 11px ui-monospace, SFMono-Regular, Menlo, monospace';
     for (const s of places) {
       const [px, py] = atlasPx(s.x, s.z);
-      if (!seen.has(s.id)) {
-        g.beginPath();
-        g.arc(px, py, 2.8, 0, Math.PI * 2);
-        g.strokeStyle = 'rgba(255, 248, 236, .38)';
-        g.lineWidth = 1;
-        g.stroke();
-        continue;
-      }
       g.beginPath();
       g.arc(px, py, 4.2, 0, Math.PI * 2);
-      g.fillStyle = '#ffd98a';
+      g.fillStyle = seen.has(s.id) ? '#ffd98a' : '#fff8ec';
       g.fill();
       g.beginPath();
       g.arc(px, py, 7.4, 0, Math.PI * 2);
@@ -326,16 +365,30 @@ export function createHud({ map, regions, places, eggs, onTravel = null }) {
 
     atlasCountsEl.textContent =
       `Places ${counts.places}/${places.length} · Eggs ${wasEggs}/${eggs.total}`;
+    for (const button of destinations.children) {
+      const visited = seen.has(button.dataset.place);
+      button.classList.toggle('visited', visited);
+      button.title = visited ? 'Visited · travel here' : 'Not visited · travel here';
+    }
   }
 
+  let opener = null;
   function setAtlas(open) {
     open = !!open;
     if (open === atlasOpen) return;
     atlasOpen = open;
     atlasEl.classList.toggle('open', open);
     atlasEl.setAttribute('aria-hidden', open ? 'false' : 'true');
+    atlasEl.inert = !open;
     clearTimeout(atlasNoteT);
-    if (!open) { atlasNote(ATLAS_NOTE); return; }
+    if (!open) {
+      atlasNote(ATLAS_NOTE);
+      (opener?.isConnected ? opener : document.querySelector('#scene')).focus({ preventScroll: true });
+      return;
+    }
+    opener = document.activeElement?.closest('button') ?? document.querySelector('#scene');
+    onAtlasOpen?.();
+    atlasEl.querySelector('#close-atlas').focus({ preventScroll: true });
     if (atlasBase) { drawAtlas(); atlasNote(ATLAS_NOTE); return; }
     atlasNote('Surveying the continent…');
     // one paint of the panel before the one-off raster blocks the thread
@@ -346,6 +399,20 @@ export function createHud({ map, regions, places, eggs, onTravel = null }) {
       atlasNote(ATLAS_NOTE);
     });
   }
+
+  function choose(place) {
+    if (!atlasOpen) return;
+    if (!onTravel?.(place.id)) { atlasNote('No safe arrival found.', true); return; }
+    setAtlas(false);
+  }
+
+  atlasEl.addEventListener('keydown', ev => {
+    if (ev.key !== 'Tab') return;
+    const buttons = [...atlasEl.querySelectorAll('button')];
+    const first = buttons[0], last = buttons.at(-1);
+    if (ev.shiftKey && document.activeElement === first) { ev.preventDefault(); last.focus(); }
+    else if (!ev.shiftKey && document.activeElement === last) { ev.preventDefault(); first.focus(); }
+  });
 
   atlasCanvas.addEventListener('click', (ev) => {
     if (!atlasOpen) return;
@@ -360,12 +427,7 @@ export function createHud({ map, regions, places, eggs, onTravel = null }) {
       if (d <= reach && d < bestD) { best = s; bestD = d; }
     }
     if (!best) { atlasNote('Pick one of the landmark dots.'); return; }
-    if (!seen.has(best.id)) {
-      atlasNote('Not charted yet — find it from the air first.', true);
-      return;
-    }
-    setAtlas(false);
-    onTravel?.(best);
+    choose(best);
   });
 
   atlasEl.addEventListener('click', (ev) => {
@@ -403,6 +465,7 @@ export function createHud({ map, regions, places, eggs, onTravel = null }) {
         setEggs(discoveredEggs);
         toast(discoveredEggs === eggs.total ? 'All seven eggs found!' : `Egg found — ${discoveredEggs} / ${eggs.total}`);
       }
+      return p;
     },
     update(dt, pos, heading) {
       if (pos) lastPos = { x: pos.x, y: pos.y, z: pos.z };
@@ -417,6 +480,12 @@ export function createHud({ map, regions, places, eggs, onTravel = null }) {
       acc += dt;
       if (acc < 1 / 15) return;
       acc = 0;
+      const nearby = pos ? eggs.nearby(pos) : null;
+      if (nearby) {
+        const excess = Math.ceil(Math.max(0, Math.abs(nearby.heightDelta) - PICKUP_HEIGHT));
+        eggHint.textContent = `Egg ${Math.ceil(nearby.distance)}m away · ${excess
+          ? `${nearby.heightDelta > 0 ? 'descend' : 'climb'} ${excess}m` : 'height ready'}`;
+      } else eggHint.textContent = '';
 
       ctx.clearRect(0, 0, PAD, PAD);
       // sea

@@ -226,8 +226,7 @@ try {
     `${atlas0.painted} px, ${atlas0.counts}`);
   check('atlas freezes the world', atlasT === atlas0.t, `${atlas0.t} -> ${atlasT}`);
 
-  // fly the last leg from the south, so the approach point stays inside the
-  // already-charted Sky Kingdom rather than clipping the Ice Kingdom's radius
+  // Canvas travel now arrives at the destination, rather than a 150m fly-in.
   await ev(() => {
     window.__teleport(-128, 240, -322, 0);
     window.__setTime(window.__setTime(0) + 1);
@@ -238,7 +237,8 @@ try {
     const [cx, cy] = h.atlasPoint(p.x, p.z);
     const c = document.querySelector('#atlasmap');
     const r = c.getBoundingClientRect();
-    return { x: r.left + (cx / c.width) * r.width, y: r.top + (cy / c.height) * r.height };
+    return { x: r.left + (cx / c.width) * r.width, y: r.top + (cy / c.height) * r.height,
+      heading: window.__three.dragon.instance.flight.heading };
   });
   await page.mouse.click(spot.x, spot.y);
   const flewToast = await ev(() => document.getElementById('toast').textContent);
@@ -251,12 +251,14 @@ try {
     return {
       open: w.hud.atlasOpen,
       dist: +dist.toFixed(1),
-      facing: +((Math.sin(f.heading) * dx + Math.cos(f.heading) * dz) / Math.max(1, dist)).toFixed(2),
+      clearance: f.position.y - window.__ground(f.position.x, f.position.z),
+      heading: f.heading,
       toast: document.getElementById('toast').textContent,
     };
   });
-  check('atlas flies to a charted landmark',
-    !flew.open && flew.dist > 125 && flew.dist < 185 && flew.facing > 0.9 && /Queen Scarlet/.test(flewToast),
+  const arrivalNotice = await waitToast(/Queen Scarlet/);
+  check('atlas travels directly to a landmark',
+    !flew.open && flew.dist < 65 && flew.clearance > 55 && Math.abs(flew.heading - spot.heading) < .01 && arrivalNotice.readable,
     JSON.stringify({ ...flew, toast: flewToast }));
 
   await ev(() => window.__key('m', true));

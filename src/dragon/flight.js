@@ -96,7 +96,28 @@ export class FlightController {
     this.wingScale = 3.4 * scale;   // metres of half-span, used for beat frequency
   }
 
-  /** ask the animal for a few powerful beats (keyboard F) */
+  /** A direct arrival starts a neutral flight, not the old bank/perch/pose. */
+  arrive(position, heading) {
+    this.position.copy(position);
+    this.heading = heading;
+    this.speed = 16;
+    this.pitch = this.roll = this.verticalSpeed = this.turnRate = this.burst = 0;
+    this.perched = false;
+    this.landing = null;
+    this.mode = MODE.CRUISE;
+    this.modeT = 0;
+    this.nextModeIn = 10;
+    this.targetAlt = position.y;
+    this.manualBlend = 1;
+    this.manualClimb = 0;
+    this.fire = 0;
+    this.roaring = false;
+    Object.assign(this.controls, createControls({ flapPhase: this.flapPhase }));
+    Object.assign(this._target, this.controls);
+    return this._snapshot();
+  }
+
+  /** ask the animal for a few powerful beats (keyboard Space) */
   flapBurst(duration = 2.4) {
     this.burst = Math.max(this.burst, duration);
     if (this.mode !== MODE.SWOOP) this.mode = MODE.CLIMB;

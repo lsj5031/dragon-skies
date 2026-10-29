@@ -6,14 +6,29 @@ import { EGG_SPOTS, REGIONS } from './places.js';
  * light so a small dragon can spot one from the air. Fly close to collect.
  */
 
-// Pickup volume, not the egg's own size. A dragon is 13 m across the wings and
-// cruises at 12–20 m/s, so a 13 m sphere around a *ground* egg gave barely a
-// second inside the trigger — and the flight floor keeps the body 3.3 m above
-// the egg even on a perfect pass. A squat cylinder is forgiving on altitude
-// (the egg is meant to be spotted from the air) without making a 1.7 km map
-// collect itself.
-const GRAB_RADIUS = 26;
-const GRAB_HEIGHT = 20;
+// A normal cruise is ~60m above terrain. Eggs should reward a close flyover,
+// not require landing or a timed key press. This remains a local cylinder.
+export const PICKUP_RADIUS = 42;
+export const PICKUP_HEIGHT = 85;
+
+/** Intersect a continuous flight segment with the pickup cylinder. */
+export function crossesEgg(from, to, egg) {
+  let lo = 0, hi = 1;
+  const dy = to.y - from.y;
+  if (Math.abs(dy) < 1e-9) {
+    if (Math.abs(to.y - egg.homeY) > PICKUP_HEIGHT) return false;
+  } else {
+    const a = (egg.homeY - PICKUP_HEIGHT - from.y) / dy;
+    const b = (egg.homeY + PICKUP_HEIGHT - from.y) / dy;
+    lo = Math.max(lo, Math.min(a, b));
+    hi = Math.min(hi, Math.max(a, b));
+    if (lo > hi) return false;
+  }
+  const dx = to.x - from.x, dz = to.z - from.z, length2 = dx * dx + dz * dz;
+  const t = length2 ? Math.max(lo, Math.min(hi,
+    ((egg.x - from.x) * dx + (egg.z - from.z) * dz) / length2)) : lo;
+  return (from.x + dx * t - egg.x) ** 2 + (from.z + dz * t - egg.z) ** 2 <= PICKUP_RADIUS ** 2;
+}
 
 const EGG_COLOUR = {
   ice: '#bfe8ff',
@@ -68,11 +83,23 @@ export function createEggs({ heightAt }) {
   });
 
   let t = 0;
+  let previous = null;
   return {
     group,
     eggs,
     get collected() { return eggs.filter((e) => e.collected).length; },
     get total() { return eggs.length; },
+    // A teleport is not a flight segment and must never collect along its path.
+    resetTrail() { previous = null; },
+    nearby(pos) {
+      let best = null, distance = 180;
+      for (const egg of eggs) {
+        if (egg.collected) continue;
+        const d = Math.hypot(pos.x - egg.x, pos.z - egg.z);
+        if (d < distance) { best = egg; distance = d; }
+      }
+      return best ? { distance, heightDelta: pos.y - best.homeY } : null;
+    },
     /**
      * @param {number} dt
      * @param {THREE.Vector3} pos dragon position
@@ -85,15 +112,15 @@ export function createEggs({ heightAt }) {
         e.group.rotation.y += dt * 0.6;
         e.halo.scale.setScalar(1 + Math.sin(t * 2.1 + e.phase) * 0.08);
         e.beam.material.opacity = 0.035 + 0.025 * (0.5 + 0.5 * Math.sin(t * 1.1 + e.phase));
-        if (pos) {
-          const dx = pos.x - e.group.position.x;
-          const dz = pos.z - e.group.position.z;
-          const dy = pos.y - e.group.position.y;
-          if (dx * dx + dz * dz > GRAB_RADIUS * GRAB_RADIUS || Math.abs(dy) > GRAB_HEIGHT) continue;
+        if (pos && crossesEgg(previous ?? pos, pos, e)) {
           e.collected = true;
           e.group.visible = false;
         }
       }
+      if (pos) {
+        previous ??= new THREE.Vector3();
+        previous.copy(pos);
+      } else previous = null;
     },
   };
 }

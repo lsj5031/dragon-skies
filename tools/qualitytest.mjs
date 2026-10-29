@@ -92,18 +92,19 @@ try {
     f.heading = 2.1;
     const pos = window.__travel(place);
     if (!pos) return { id: place.id, ok: false };
-    const dx = place.x - pos[0], dz = place.z - pos[2];
-    const facing = (dx * Math.sin(f.heading) + dz * Math.cos(f.heading)) / Math.hypot(dx, dz);
+    const distance = Math.hypot(place.x - pos[0], place.z - pos[2]);
     let clearance = Infinity, unrelated = false;
-    for (let j = 0; j <= 30; j++) {
-      const u = j / 30, x = pos[0] + dx * u, z = pos[2] + dz * u;
+    for (let j = 0; j <= 20; j++) {
+      const x = pos[0] + Math.sin(f.heading) * j, z = pos[2] + Math.cos(f.heading) * j;
       clearance = Math.min(clearance, pos[1] - window.__ground(x, z));
       unrelated ||= window.__world.places.some(p => p.id !== place.id &&
-        Math.hypot(place.x - p.x, place.z - p.z) >= p.r && Math.hypot(x - p.x, z - p.z) < p.r);
+        Math.hypot(x - p.x, z - p.z) < p.r);
     }
-    return { id: place.id, ok: facing > 0.99 && clearance > 55 && !unrelated, facing, clearance, unrelated };
+    return { id: place.id, ok: distance <= 60.01 && f.heading === 2.1 && clearance > 55 && !unrelated &&
+      f.roll === 0 && f.pitch === 0 && !f.landing && !f.perched && f.input.held === 0,
+      distance, clearance, unrelated };
   }));
-  check('all atlas approaches clear terrain and unrelated footprints', travel.every(r => r.ok), travel);
+  check('all direct arrivals clear terrain and unrelated footprints', travel.every(r => r.ok), travel);
 
   for (const h of [Math.PI / 2, Math.PI]) {
     await ev(h => window.__teleport(120, 140, 350, h), h);

@@ -48,6 +48,8 @@ export function createInput({ target = window, onBurst = null, enabled = () => t
   const onKeyDown = (e) => {
     if (!enabled()) return;
     const k = (e.key ?? '').toLowerCase();
+    if (e.target?.closest?.('input, select, textarea') ||
+      (k === ' ' && e.target?.closest?.('button'))) return;
     const m = KEYMAP[k];
     if (!m) return;
     if (k === ' ' || k.startsWith('arrow')) e.preventDefault();
@@ -74,6 +76,6 @@ export function createInput({ target = window, onBurst = null, enabled = () => t
       if (state.manual) state.held = 0;
       else state.held += dt;
     },
-    reset() { down.clear(); read(); state.held = Infinity; },
+    reset({ holdCourse = false } = {}) { down.clear(); read(); state.held = holdCourse ? 0 : Infinity; },
   };
 }

@@ -13,7 +13,6 @@ import { createActions } from './dragon/actions.js';
 import { REGIONS, PLACES } from './world/places.js';
 import { createInput } from './dragon/input.js';
 import { createTour } from './tour.js';
-import { MODE } from './dragon/flight.js';
 import { createAudio } from './audio.js';
 
 const params = new URLSearchParams(location.search);
@@ -310,13 +309,15 @@ addEventListener('resize', () => {
 addEventListener('keydown', (e) => {
   const k = e.key.toLowerCase();
   if (e.repeat) return;
-  if (k === 'm') { input?.reset(); actions?.release('fire'); hud?.toggleAtlas(); return; }
+  if (k === 'm') { hud?.toggleAtlas(); return; }
   if (k === 'escape') {
     if (hud?.atlasOpen) hud.setAtlas(false);
     else if (tour?.active) tour.stop('Free flight');
     return;
   }
   if (hud?.atlasOpen) return;
+  if (e.target?.closest?.('input, select, textarea') ||
+    ((k === ' ' || k === 'enter') && e.target?.closest?.('button'))) return;
   if (k === 'c') camRig.mode = camRig.mode === 'cinematic' ? 'orbit' : 'cinematic';
   if (k === 'h') camRig.mode = camRig.mode === 'head' ? 'cinematic' : 'head';
   if (k === 't') {
@@ -334,56 +335,50 @@ addEventListener('keyup', (e) => {
 });
 
 // ---------------------------------------------------------------- fast travel
-/** Put the animal on approach to a charted landmark, facing it, and hand back
- *  the controls. Used by the atlas; deliberately routed through the flight
- *  model's own state so the autopilot does not immediately peel away. */
+/** Arrive near a canonical landmark, not on a 150m fly-in. */
 function travelTo(place) {
-  if (!dragon) return null;
-  tour?.stop();
+  place = PLACES.find(p => p.id === (typeof place === 'string' ? place : place?.id));
+  if (!dragon || !place) return null;
   const f = dragon.instance.flight;
-  const back = 150;
-  // Keep a valid current approach. If it crosses another discovery footprint,
-  // search alternate headings instead of assuming a radial route is safe.
-  let approach = null;
-  for (let i = 0; i < 16; i++) {
-    const h = f.heading + i * Math.PI / 8;
-    const x = place.x - Math.sin(h) * back, z = place.z - Math.cos(h) * back;
-    let high = 2, clear = true;
-    for (let j = 0; j <= 150; j++) {
-      const u = j / 150, px = x + (place.x - x) * u, pz = z + (place.z - z) * u;
-      high = Math.max(high, map.heightAt(px, pz));
-      // Delta and Mud Den overlap at the destination. That unavoidable shared
-      // discovery is not an unrelated intermediate destination.
-      if (PLACES.some(p => p.id !== place.id &&
-        Math.hypot(place.x - p.x, place.z - p.z) >= p.r &&
-        Math.hypot(px - p.x, pz - p.z) < p.r + 5)) clear = false;
+  const heading = Number.isFinite(f.heading) ? f.heading : Math.PI;
+  let arrival = null;
+  // Delta and Mud Den overlap. Find a nearby point belonging only to the
+  // requested footprint, including the first second of neutral flight.
+  for (const radius of [0, 20, 40, 60]) {
+    for (let i = 0; i < (radius ? 16 : 1); i++) {
+      const angle = i * Math.PI / 8;
+      const x = place.x + Math.sin(angle) * radius, z = place.z + Math.cos(angle) * radius;
+      let clear = radius < place.r - 10;
+      for (let j = 0; j <= 20 && clear; j += 2) {
+        const px = x + Math.sin(heading) * j, pz = z + Math.cos(heading) * j;
+        clear = !PLACES.some(p => p !== place && Math.hypot(px - p.x, pz - p.z) < p.r + 8);
+      }
+      if (clear) { arrival = { x, z }; break; }
     }
-    if (clear) { approach = { x, z, y: high + 58, h }; break; }
+    if (arrival) break;
   }
-  if (!approach) { hud?.toast('No clear approach'); return null; }
-  const { x, y, z, h } = approach;
-  f.heading = h;
-  f.position.set(x, y, z);
-  f.perched = false;
-  f.landing = null;
-  f.speed = 20;
-  f.pitch = 0.03;
-  f.roll = 0;
-  f.verticalSpeed = 0;
-  f.turnRate = 0;
-  f.burst = 0;
-  f.mode = MODE.CRUISE;
-  f.targetAlt = y;
-  // long enough to fly the 150 m approach before the wander takes over again
-  f.nextModeIn = 10;
-  f.manualBlend = 0;
-  f.manualClimb = null;
-  input?.reset();
-  dragon.update(1 / 120);
-  actions?.update(1 / 120, simTime);
+  if (!arrival) return null;
+  const { x, z } = arrival;
+  let high = 2;
+  for (let dx = -60; dx <= 60; dx += 5) {
+    for (let dz = -60; dz <= 60; dz += 5) high = Math.max(high, map.heightAt(x + dx, z + dz));
+  }
+  tour?.stop();
+  input?.reset({ holdCourse: true });
+  actions?.reset();
+  f.arrive(new THREE.Vector3(x, high + 62, z), heading);
+  dragon.instance.repose(0);
+  actions?.update(0, simTime);
+  eggs?.resetTrail();
+  // No intermediate world steps: only the actual arrival can discover/pick up.
+  eggs?.update(0, f.position);
+  const discovered = hud?.checkDiscovery(f.position, eggs?.collected ?? 0);
+  if (!discovered) hud?.toast(place.name);
+  hud?.update(1 / 15, f.position, heading);
+  hud?.setAtlas(false);
+  acc = 0;
   snapCamera();
   render();
-  hud?.toast(place.name);
   return dragon.state.position.toArray();
 }
 
@@ -404,7 +399,8 @@ if (params.get('dragon') !== '0') {
 
   eggs = createEggs({ heightAt: map.heightAt });
   scene.add(eggs.group);
-  hud = createHud({ map, regions: REGIONS, places: PLACES, eggs, onTravel: travelTo });
+  hud = createHud({ map, regions: REGIONS, places: PLACES, eggs, onTravel: travelTo,
+    onAtlasOpen: () => { input?.reset(); actions?.release('fire'); } });
   actions = createActions({
     dragon, scene, camera, ground: map.heightAt,
     onToast: (t) => hud.toast(t),
@@ -447,6 +443,7 @@ window.__teleport = (x, y, z, heading) => {
   f.speed = Math.max(f.speed, 16);
   f.perched = false;
   f.landing = null;
+  eggs?.resetTrail();
   dragon.update(1 / 120);
   actions?.update(1 / 120, simTime);
   snapCamera();

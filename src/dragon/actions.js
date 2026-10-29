@@ -158,7 +158,7 @@ export function createActions({ dragon, scene, camera, ground, onToast = null })
       if (dist2 < bestD) { best = g; bestD = dist2; }
     }
     if (!best) {
-      if (onToast) onToast('Nothing to grab — fly lower');
+      if (onToast) onToast('No boulder nearby — eggs collect automatically on close flyovers');
       return;
     }
     carried = best;
@@ -305,6 +305,20 @@ export function createActions({ dragon, scene, camera, ground, onToast = null })
     state,
     press,
     release,
+    /** Leave transient effects behind when directly travelling, not the rock. */
+    reset() {
+      firing = false;
+      fireLevel = 0;
+      fireT = 0;
+      fireLife.fill(0);
+      fireGeo.attributes.aLife.needsUpdate = true;
+      fireLight.intensity = 0;
+      roarT = -1;
+      shake = 0;
+      for (const ring of rings) ring.visible = false;
+      d.flight.fire = 0;
+      d.flight.roaring = false;
+    },
     update,
     get carried() { return carried; },
   };

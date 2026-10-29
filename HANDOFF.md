@@ -2,6 +2,40 @@
 
 _Last updated: 2026-10-30_
 
+## Direct travel and easier eggs, 2026-10-30
+
+- New user contract supersedes the old discovered-only150m atlas approach.
+  Fast travel has a visible button, all10 named destinations, native
+  Tab/Enter/Space buttons and map clicks. It arrives over the center; overlapping
+  Delta/Mud Den footprints use at most60m offset to discover only the selected
+  destination. Availability does not pre-mark places visited.
+- Canonical place IDs own arrival coordinates. Nearby terrain gets62m margin;
+  heading is retained, tour ends, fire/roar and old pose/motion reset, membrane
+  lag and cinematic camera snap to the new location. Normal1.6s neutral grace
+  prevents immediate wander. A carried rock stays attached.
+- Eggs auto-collect within42m horizontal / ±85m home-height, no G timing.
+  A nearby180m hint shows distance and needed ascent/descent. Continuous
+  segment/cylinder checks prevent skipped crossings; direct travel and test
+  teleport reset the segment so remote eggs cannot be swept up. Counts and
+  readable notifications still have one HUD writer/FIFO.
+- G remains boulder grab/drop, now named explicitly in help. Native button
+  Space activates the button, not wing burst; normal flight letters/arrows
+  continue working when a closed atlas returns focus to its opener.
+- Headless actual-browser clicks, keys and emulated touch passed all10 places,
+  normal running atlas pause/resume,390×700 layout and640×360 scroll/focus.
+  All7 real egg locations collected during20m/s/~64m-height passes; high/far
+  passes reject and repeated pickup does not increment. Real G/Space carry,
+  travel, egg collection and drop passed with readable success capture.
+- Final world23/23, quality15 and build pass. Egg rule unit tests, existing
+  arttest/partstest/foldtest/effecttest pass. Only genuinely obsolete travel
+  assertions changed, not unrelated ownership/FIFO/geometry checks.
+  No180s benchmark or BFCache repeat, audio/geometry/assets/dependencies unchanged.
+- Chinese acceptance, failures, original screenshots and ordered evidence:
+  `/Users/liu/Code/.task-runs/wingsoffire-travel-eggs-20261030`.
+  Evidence is headless Chrome with trusted DOM input/emulated touch, not native
+  foreground or physical touch. Terrain checks are not all-building collision
+  proofs; high cruises still need descent. Prior explicit deferrals remain.
+
 ## Round 4, 2026-10-30
 
 - Fixed a behavioral bug, not a fire palette change: the breath head offset
