@@ -604,7 +604,8 @@ Apple M5, Chrome ANGLE/Metal, high quality, 1600×900, 2026-10-29:
   `median × 1.5 + 2 ms` jitter and reports the raw distribution.
 - The coastal route's 180-second simulation covered about 2.69 km without
   teleports, reached leg 9, and kept 13/13 sampled body centers within
-  `|NDC x/y| <= 0.75`. The outer-reef section has less scenery than the coast.
+  `|NDC x/y| <= 0.75`. The return waypoints now follow the existing eastern and
+  southern shelf more closely; the 90-second outer-reef view remains sparse.
 
 Run `HEADED=1 PORT=5175 OUT=shots/perf node tools/bench.mjs 180 high`
 against this repository's own Vite server. The profiler identified membrane
@@ -624,6 +625,8 @@ node tools/wingmap.mjs 0 0                                           # ASCII win
 node tools/parts.mjs --time 20 --view back --only membrane,finger      # isolate a piece
 node tools/worldtest.mjs                                               # actions + map checks
 node tools/partstest.mjs                                               # membrane paint/motion regression
+node tools/arttest.mjs                                                 # folded footprint, tail, joint continuity
+node tools/artpass.mjs http://127.0.0.1:5175/?q=high shots/artpass        # matched full-geometry art views
 node tools/qualitytest.mjs http://127.0.0.1:5175/?q=high shots/quality   # focused behavior + motion
 HEADED=1 node tools/audiotest.mjs shots/audio                           # trusted input + lifecycle
 node tools/flightcam.mjs 60 5                                          # camera across a minute

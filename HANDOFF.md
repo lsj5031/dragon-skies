@@ -2,6 +2,38 @@
 
 _Last updated: 2026-10-29_
 
+## Art/detail pass, 2026-10-29
+
+This supersedes the head, perch and coastal visual limitations in the quality
+section below, but does not claim a seamless authored model.
+
+- Skull vertices now use the same fixed-Z anatomical sections as the fitted
+  face details. Parallel-transport frames had tilted the short brow/nose
+  transition into an overlapping roof. Reduced squareness and blended the
+  existing cheek/muzzle colors, keeping the orange/brown matte identity.
+- Neck termination tapers into the skull without the flared pale collar.
+  The separate neck/head meshes still have a visible join in rear close-ups.
+- Full fold articulates elbow/wrist into a Z along the flank and stacks the
+  long digits aft. The same live membranes tighten with the fold, not hide.
+  The tail rests low; takeoff continuously reopens the wings. These are still
+  procedural pleats, not an authored resting-wing asset.
+- Landing chase enforces a smoothly introduced subject-distance floor and
+  keeps its aim on the animal; a lagging camera previously crossed a wing.
+- Fire uses non-additive warm cores/red edges, shorter particle lifetimes
+  and time-based drag so the jet leaves the moving mouth without a white
+  pile-up. Soft particle puffs remain visible. Roar uses thin copper rings
+  rather than broad white additive bands; it is intentionally subtler.
+- Only the later coastal waypoints changed, following existing shelf scenery.
+  180s remained continuous: 2.692km, all nine legs, minimum sampled clearance
+  63.49m, camera framing13/13 and normal 180s control handoff. Actual 120/165s
+  images contain coast/trees again; 90s remains open sea.
+- New `arttest.mjs` checks spatial fold/tail and per-step joint continuity.
+  `artpass.mjs` captures 29 real rendered views with camera/perch/takeoff
+  assertions; no meshes are hidden for the captures.
+- Evidence, matched PNGs, failed iterations and reports are separate from
+  the previous pass: `/Users/liu/Code/.task-runs/wingsoffire-artpass-20261029`.
+  Audio, dependencies, controls and imported assets are unchanged.
+
 ## Quality refinement, 2026-10-29
 
 This section supersedes the historical baseline notes below.

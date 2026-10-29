@@ -170,7 +170,7 @@ function updateCamera(dt, dragon) {
   const offset = new THREE.Vector3(
     -3.9 + drift * 2.2,
     0.9 + high * 1.3,
-    -9.0 - speed * 0.28
+    -Math.max(9.0 + speed * 0.28, dragon?.instance.flight.landing ? 21 : 0)
   );
   offset.applyQuaternion(q);
   const desired = focus.clone().add(offset);
@@ -180,6 +180,19 @@ function updateCamera(dt, dragon) {
   const acc = desired.clone().sub(cam.pos).multiplyScalar(k).addScaledVector(cam.vel, -damp);
   cam.vel.addScaledVector(acc, dt);
   cam.pos.addScaledVector(cam.vel, dt);
+  // The subject can cross the lagging spring during a steep landing. Merely
+  // moving the desired camera back does not prevent flying inside a wing.
+  const landing = dragon?.instance.flight.landing;
+  if (landing) {
+    const separation = cam.pos.clone().sub(focus);
+    const distance = separation.length();
+    const minimum = 22 * THREE.MathUtils.smoothstep(landing.t, 0, 1);
+    if (distance < minimum && distance > 0.001) {
+      separation.divideScalar(distance);
+      cam.pos.copy(focus).addScaledVector(separation, minimum);
+      cam.vel.addScaledVector(separation, -Math.min(0, cam.vel.dot(separation)));
+    }
+  }
   const camFloor = Math.max(6, map.heightAt(cam.pos.x, cam.pos.z) + 3.2);
   if (cam.pos.y < camFloor) { cam.pos.y = camFloor; cam.vel.y = Math.max(0, cam.vel.y); }
 
@@ -188,6 +201,12 @@ function updateCamera(dt, dragon) {
   const acc2 = ahead.clone().sub(cam.look).multiplyScalar(9).addScaledVector(cam.lookVel, -6);
   cam.lookVel.addScaledVector(acc2, dt);
   cam.look.addScaledVector(cam.lookVel, dt);
+  if (landing) {
+    // At low approach speed, rapid heading corrections can swing the lagged
+    // look target off the animal even after the lens clears the wings.
+    cam.look.copy(focus).addScaledVector(Y_AXIS, 0.7);
+    cam.lookVel.set(0, 0, 0);
+  }
 
   camera.position.copy(cam.pos);
   // a roar rattles the rig

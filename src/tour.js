@@ -15,18 +15,18 @@ import { clamp } from './dragon/util.js';
 const TAU = Math.PI * 2;
 const wrap = (a) => ((a + Math.PI) % TAU + TAU) % TAU - Math.PI;
 
-// ~2.3km of southern/eastern coast, not the impossible cross-continent
-// 960m/25s final leg. Rounded offshore turns fit the ~55m cruise turn radius.
+// Coastal intent waypoints, not timed rails. The return follows the existing
+// eastern/southern shelf instead of spending half the flight over empty sea.
 export const COASTAL_ROUTE = [
   { x: 180, z: 610, name: 'Southern Surf' },
   { x: 302, z: 332, name: 'Rainforest Coast' },
   { x: 540, z: 152, name: 'Eastern Shallows' },
   { x: 790, z: -40, name: 'Sea Beacon' },
-  { x: 970, z: 100, name: 'Outer Reefs' },
-  { x: 930, z: 350, name: 'Mint Sea' },
-  { x: 700, z: 550, name: 'Southern Archipelago' },
-  { x: 400, z: 710, name: 'Sunset Surf' },
-  { x: 80, z: 790, name: 'Southern Coast' },
+  { x: 900, z: 115, name: 'Outer Reefs' },
+  { x: 770, z: 325, name: 'Mint Sea' },
+  { x: 535, z: 470, name: 'Southern Archipelago' },
+  { x: 285, z: 585, name: 'Sunset Surf' },
+  { x: 80, z: 690, name: 'Southern Coast' },
 ].map(p => ({ ...p, r: 65 }));
 
 /** least-distance ordering of the landmarks from a starting point */

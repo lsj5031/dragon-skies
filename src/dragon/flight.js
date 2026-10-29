@@ -291,8 +291,9 @@ export class FlightController {
     g.headRoll = 0;
     g.jaw = 0.09 + 0.05 * (0.5 + 0.5 * Math.sin(t * 1.4)) + this.fire * 0.8;
     g.torsoArch = 0.07; g.torsoYaw = 0;
-    g.tailCurve = 0.16; g.tailYaw = Math.sin(t * 0.33) * 0.24;
-    g.tailPitch = -0.08; g.tailRoll = 0; g.tailLash = 0.12;
+    // Cancel the airborne rest arc while standing; retain a low, live S-curve.
+    g.tailCurve = -0.20; g.tailYaw = Math.sin(t * 0.33) * 0.24;
+    g.tailPitch = -0.48; g.tailRoll = 0; g.tailLash = 0.12;
     this._ease(dt, 4.5);
     c.flapAmp = damp(c.flapAmp, 0.02, 4, dt);
     c.alertness = damp(c.alertness, 0.3, 2, dt);

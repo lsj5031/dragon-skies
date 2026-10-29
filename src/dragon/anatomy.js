@@ -311,6 +311,11 @@ export class DragonRig {
     w.shoulder.copy(arm.pos[0]);
     w.elbow.copy(arm.pos[1]);
     w.wrist.copy(arm.pos[2]);
+    // Full fold is an articulated Z along the flank, not a miniature open
+    // fan. The same bones/membranes blend continuously through touchdown.
+    const folded = smoothstep(0.70, 0.96, c.wingFold);
+    w.elbow.lerp(_v1.set(side * 0.90, -0.05, -0.75).applyQuaternion(bodyQ).add(shoulderBase), folded);
+    w.wrist.lerp(_v1.set(side * 0.60, 0.0, 0.18).applyQuaternion(bodyQ).add(shoulderBase), folded);
 
     // ------------------------------------------------------------ the hand
     // The reference's wing is not an arm with a sail behind it: it is a fan.
@@ -394,6 +399,8 @@ export class DragonRig {
         .addScaledVector(spanDir, sl)
         .addScaledVector(chordDir, cl)
         .addScaledVector(UP, rise);
+      tip.lerp(new THREE.Vector3(side * (0.55 + f * 0.045), -0.12 - f * 0.035, -2.4 + f * 0.14)
+        .applyQuaternion(bodyQ).add(shoulderBase), folded);
       w.fingers[f][0].copy(w.wrist);
       w.fingers[f][1].copy(w.wrist).lerp(tip, 0.36).addScaledVector(chordDir, 0.055).add(bow);
       w.fingers[f][2].copy(w.wrist).lerp(tip, 0.72).addScaledVector(chordDir, 0.030);

@@ -42,7 +42,7 @@ export function createActions({ dragon, scene, camera, ground, onToast = null })
   fireGeo.setAttribute('position', new THREE.BufferAttribute(firePos, 3));
   fireGeo.setAttribute('aLife', new THREE.BufferAttribute(fireLife, 1));
   const fireMat = new THREE.ShaderMaterial({
-    uniforms: { uSize: { value: 1.15 }, uScale: { value: 900 } },
+    uniforms: { uSize: { value: 0.82 }, uScale: { value: 900 } },
     vertexShader: /* glsl */ `
       attribute float aLife;
       varying float vLife;
@@ -58,13 +58,15 @@ export function createActions({ dragon, scene, camera, ground, onToast = null })
       varying float vLife;
       void main() {
         vec2 d = gl_PointCoord - 0.5;
-        float r = length(d);
+        float r = length(d) + sin(d.x * 31.0 + vLife * 14.0) * sin(d.y * 23.0 - vLife * 9.0) * 0.035;
         if (r > 0.5) discard;
-        float a = smoothstep(0.5, 0.06, r);
-        vec3 hot = mix(vec3(1.0, 0.30, 0.05), vec3(1.0, 0.93, 0.55), vLife * vLife);
-        gl_FragColor = vec4(hot, a * (0.18 + vLife * 0.82));
+        float a = 1.0 - smoothstep(0.06, 0.5, r);
+        float heat = clamp(vLife / 0.58, 0.0, 1.0);
+        float core = heat * heat * (1.0 - 0.7 * smoothstep(0.0, 0.4, r));
+        vec3 hot = mix(vec3(0.95, 0.12, 0.02), vec3(1.0, 0.80, 0.30), core);
+        gl_FragColor = vec4(hot, a * (0.20 + heat * 0.65) * smoothstep(0.0, 0.25, vLife));
       }`,
-    transparent: true, blending: THREE.AdditiveBlending, depthWrite: false,
+    transparent: true, blending: THREE.NormalBlending, depthWrite: false,
   });
   const firePoints = new THREE.Points(fireGeo, fireMat);
   firePoints.name = 'fire';
@@ -80,11 +82,11 @@ export function createActions({ dragon, scene, camera, ground, onToast = null })
 
   // ---------------------------------------------------------------- roar
   const rings = [];
-  const ringGeo = new THREE.RingGeometry(0.86, 1.0, 36);
+  const ringGeo = new THREE.RingGeometry(0.945, 1.0, 64);
   for (let i = 0; i < 3; i++) {
     const m = new THREE.Mesh(ringGeo, new THREE.MeshBasicMaterial({
-      color: C('#ffe9c6'), transparent: true, opacity: 0,
-      blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide,
+      color: C('#c88d4f'), transparent: true, opacity: 0,
+      blending: THREE.NormalBlending, depthWrite: false, side: THREE.DoubleSide,
     }));
     m.visible = false;
     m.frustumCulled = false;
@@ -202,11 +204,11 @@ export function createActions({ dragon, scene, camera, ground, onToast = null })
       firePos[i * 3] = origin.x + (rng() - 0.5) * 0.3;
       firePos[i * 3 + 1] = origin.y + (rng() - 0.5) * 0.3;
       firePos[i * 3 + 2] = origin.z + (rng() - 0.5) * 0.3;
-      const sp = 26 + rng() * 22;
+      const sp = 26 + rng() * 14;
       fireVel[i * 3] = (fwd.x + (rng() - 0.5) * spread) * sp;
       fireVel[i * 3 + 1] = (fwd.y + (rng() - 0.4) * spread) * sp + 1.8;
       fireVel[i * 3 + 2] = (fwd.z + (rng() - 0.5) * spread) * sp;
-      fireLife[i] = 0.42 + rng() * 0.35;
+      fireLife[i] = 0.38 + rng() * 0.20;
       fireAge[i] = 0;
     }
   }
@@ -221,9 +223,9 @@ export function createActions({ dragon, scene, camera, ground, onToast = null })
     fireLevel = damp(fireLevel, firing ? 1 : 0, firing ? 12 : 5, dt);
     if (firing && fireLevel > 0.25) {
       fireT += dt;
-      spawnFire(origin, fwd, 2);
+      spawnFire(origin, fwd, 3);
       fireLight.position.copy(origin).addScaledVector(fwd, 1.2);
-      fireLight.intensity = (26 + Math.sin(t * 37) * 6 + Math.sin(t * 19) * 4) * fireLevel;
+      fireLight.intensity = (12 + Math.sin(t * 37) * 2 + Math.sin(t * 19) * 1.5) * fireLevel;
     } else {
       fireLight.intensity = damp(fireLight.intensity, 0, 14, dt);
     }
@@ -235,8 +237,11 @@ export function createActions({ dragon, scene, camera, ground, onToast = null })
       fireLife[i] -= dt * 1.9;
       const k = i * 3;
       fireVel[k + 1] += 5.5 * dt;            // fire rises
-      fireVel[k] *= 0.94;
-      fireVel[k + 2] *= 0.94;
+      // A jet must outrun its moving emitter. The old per-step 0.94 drag
+      // stopped the particles almost at the lips and piled them into a blob.
+      const drag = Math.exp(-1.8 * dt);
+      fireVel[k] *= drag;
+      fireVel[k + 2] *= drag;
       firePos[k] += fireVel[k] * dt;
       firePos[k + 1] += fireVel[k + 1] * dt;
       firePos[k + 2] += fireVel[k + 2] * dt;
@@ -255,7 +260,7 @@ export function createActions({ dragon, scene, camera, ground, onToast = null })
         r.position.copy(origin).addScaledVector(fwd, 0.6 + age * 13);
         r.quaternion.copy(d.headGroup.getWorldQuaternion(_q));
         r.scale.setScalar(1 + age * 9);
-        r.material.opacity = 0.26 * (1 - age / 0.75);
+        r.material.opacity = 0.38 * Math.pow(1 - age / 0.75, 0.9);
       }
       flight.roaring = true;
       if (roarT > 1.0) { roarT = -1; flight.roaring = false; }

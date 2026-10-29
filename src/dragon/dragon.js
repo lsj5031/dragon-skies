@@ -455,13 +455,10 @@ const SKULL = [
   // eye; without it the profile was one smooth wedge from occiput to nose.
   [ 0.25, 0.372, 0.250, 0.230, 0.50],   // brow shelf, the high point
   [ 0.31, 0.370, 0.242, 0.218, 0.54],   // brow ends
-  // The **stop**: a dog's muzzle is defined by the angle break where the brow
-  // ends and the snout begins, and the painting has a hard one — the top drops
-  // 0.066 in 0.020 here. Without it the brow simply ramps down into the nose and
-  // the head reads as a collie. Spread over 0.035 it still shaded as a ramp;
-  // the tube's normals are radial, so a step this short creases properly.
-  [ 0.328, 0.382, 0.214, 0.212, 0.52],
-  [ 0.348, 0.322, 0.184, 0.184, 0.50],
+  // Keep a short brow/muzzle stop, but spread its drop across both sections
+  // so the forehead does not end in a lifted hard plate.
+  [ 0.328, 0.355, 0.217, 0.208, 0.40],
+  [ 0.348, 0.338, 0.201, 0.184, 0.38],
   // The muzzle is a **slab of near-constant depth**, not a wedge. Measured off
   // the painting: from the stop to the nose pad the mouth's depth only goes
   // from 75 to 65 (87%), and then the last 10% of the snout rounds off hard.
@@ -507,7 +504,7 @@ const SKULL = [
   // holding out to 0.85, not from squaring the tip.
   [0.912, 0.288, 0.120, 0.086, 0.54],   // the pad's front face
   [0.926, 0.262, 0.058, 0.062, 0.30],   // blunt tip, still a pad across
-];
+].map(([z, top, h, w, boxy]) => [z, top, h, w, boxy * 0.65]);
 /** the mouth line: the underside of the skull's section at z */
 function biteAt(z) {
   return sampleTable(SKULL, z, 1) - sampleTable(SKULL, z, 2) * 2;
@@ -613,25 +610,31 @@ function buildHead(skinMat, hornMat) {
   }
   skull.set(path, {
     radii, radiiY, square,
-    // The painting's head is two-tone in a very specific place: taupe over the
-    // cranium and down the bridge of the muzzle, then a bright orange cheek
-    // that starts just below the eye and stops at the lip. The three-stop ramp
-    // put the change at the widest point, which is above the eye, so the cheek
-    // came out grey — this is the same four-stop ramp the body uses.
-    // ...and the split is not one ramp. In the painting the grey covers the
-    // cranium *and* the whole side of the muzzle, right down to the tooth line,
-    // while the orange is a cheek that starts behind the stop. One
-    // circumferential ramp cannot do both: it made the muzzle's side a dusty
-    // brown halfway between the two. `ramp` is a function of the ring, so the
-    // muzzle gets its own much lower break — and the step between the two is
-    // exactly the hard stop the painting draws there.
-    ramp: (i) => (stations[i][0] > 0.34 ? MUZZLE_RAMP : CHEEK_RAMP),
+    // The orange cheek begins below the eye; the muzzle's taupe reaches the
+    // tooth line. Blend their ramps through the stop instead of painting a
+    // hard section boundary onto the otherwise continuous skin.
+    ramp: (i) => CHEEK_RAMP.map(([c, color], j) => [c, color.clone().lerp(
+      MUZZLE_RAMP[j][1], smoothstep(0.27, 0.43, stations[i][0]))]),
     top: C(PAL.dragon.headTop), side: C(PAL.dragon.back), belly: C(PAL.dragon.cheek),
     // flat toning: the head skins gets its detail from the shader lattice,
     // not from per-ring banding, which turned the skull into a drum
     stripe: stations.map((s, i) => (i === 0 ? 0.24 : 0.04)),
     flatten: stations.map(() => 0.0),
   });
+  // These are anatomical Z stations, not a swept tube. Transporting frames
+  // around the varying section centers tilted/overlapped the brow rings,
+  // whereas every fitted ridge and tooth uses skullSurf's fixed Z sections.
+  const skullPos = skull.geometry.attributes.position;
+  for (let i = 0; i < rings; i++) {
+    for (let j = 0; j < skull.sides; j++) {
+      const p = skullSurf(stations[i][0], j / skull.sides * Math.PI * 2).p;
+      skullPos.setXYZ(i * skull.sides + j, p.x, p.y, p.z);
+    }
+  }
+  for (const [index, station] of [[skull.capStartAt, stations[0]], [skull.capEndAt, stations.at(-1)]]) {
+    if (index >= 0) skullPos.setXYZ(index, 0, station[1] - station[2], station[0]);
+  }
+  skull.geometry.computeVertexNormals();
   const skullMesh = new THREE.Mesh(skull.geometry, skinMat);
   skullMesh.frustumCulled = false;
   g.add(skullMesh);
@@ -1634,7 +1637,9 @@ export class Dragon {
       o.billow = this._down.copy(nrm).multiplyScalar(-1);
       // a light camber. At 0.34 the sheet bowed a fifth of its own chord and
       // the panel boundaries read as hard creases — folded paper, not hide.
-      o.sag = 0.22 + 0.10 * c.flapAmp + 0.30 * c.flapAmp * Math.max(0, Math.sin(c.flapPhase + Math.PI));
+      const folded = smoothstep(0.70, 0.96, c.wingFold);
+      o.sag = (0.22 + 0.10 * c.flapAmp + 0.30 * c.flapAmp * Math.max(0, Math.sin(c.flapPhase + Math.PI))) * (1 - 0.8 * folded);
+      o.scallop = 0.15 * (1 - 0.85 * folded);
       o.lagFrac = this.rig.j.wings[s].lagFrac;
       w.mem.update(jw.ribPoints, o, dt);
 
@@ -1656,6 +1661,7 @@ export class Dragon {
       oa.wrist = jw.wrist;
       oa.billow = o.billow;
       oa.sag = o.sag * 0.90;
+      oa.ripple = 0.13 * (1 - 0.7 * folded);
       oa.lagFrac = null;
       w.memArm.update(jw.armRibs, oa, dt);
 
@@ -1801,7 +1807,7 @@ const BODY_R = [
   // the neck holds its mass. A 0.17 tube on a 0.30 head read as a stalk: the
   // painting's neck is nearly as deep as the cheek and only pinches right at
   // the skull.
-  0.268, 0.242, 0.226, 0.216, 0.210, 0.206, 0.204, 0.208, 0.216,
+  0.268, 0.242, 0.226, 0.216, 0.210, 0.206, 0.188, 0.160, 0.132,
 ];
 const BODY_RY = BODY_R.map((r, i) => {
   const t = i / (BODY_R.length - 1);
@@ -1825,7 +1831,8 @@ const BODY_RY = BODY_R.map((r, i) => {
 });
 const BODY_FL = BODY_R.map((r, i) => {
   const t = i / (BODY_R.length - 1);
-  return 0.30 + 0.55 * Math.exp(-Math.pow((t - 0.56) / 0.20, 2));
+  return (0.30 + 0.55 * Math.exp(-Math.pow((t - 0.56) / 0.20, 2))) *
+    (1 - smoothstep(0.88, 1, t));
 });
 // A round tube from above is a sausage. The painting's back is a broad, almost
 // slab-sided shell over the ribs, so the torso's section goes slightly
