@@ -629,6 +629,7 @@ node tools/arttest.mjs                                                 # folded 
 node tools/artpass.mjs http://127.0.0.1:5175/?q=high shots/artpass        # matched full-geometry art views
 node tools/qualitytest.mjs http://127.0.0.1:5175/?q=high shots/quality   # focused behavior + motion
 HEADED=1 node tools/audiotest.mjs shots/audio                           # trusted input + lifecycle
+node tools/audionavtest.mjs shots/audio-nav                            # real navigation + BFCache return
 node tools/flightcam.mjs 60 5                                          # camera across a minute
 node tools/probe.mjs 70 2.5                                            # behaviour table
 node tools/flytest.mjs                                                 # keyboard flight table

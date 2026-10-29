@@ -1262,7 +1262,8 @@ function buildHead(skinMat, hornMat) {
   // lower jaw should have been
   g.add(jawPivot);
 
-  return { group: g, jawPivot };
+  return { group: g, jawPivot, skull: skull.geometry, skullSides: skull.sides,
+    neckRing: stations.findIndex(s => Math.abs(s[0] + 0.02) < 1e-6) };
 }
 
 // ------------------------------------------------------------------ dragon
@@ -1318,6 +1319,19 @@ export class Dragon {
     this.headGroup.scale.setScalar(HEAD_SCALE);
     this.jawPivot = head.jawPivot;
     this.group.add(this.headGroup);
+    // Match the animated neck's terminal section to the actual skull skin,
+    // including its color and longitudinal normal, rather than intersecting
+    // two unrelated radial tubes.
+    this._neckPort = Array.from({ length: this.bodyTube.sides }, (_, s) => {
+      const u = s / this.bodyTube.sides * head.skullSides, a = Math.floor(u), f = u - a;
+      const read = name => new THREE.Vector3()
+        .fromBufferAttribute(head.skull.attributes[name], head.neckRing * head.skullSides + a)
+        .lerp(new THREE.Vector3().fromBufferAttribute(head.skull.attributes[name],
+          head.neckRing * head.skullSides + (a + 1) % head.skullSides), f);
+      return { p: read('position').multiplyScalar(HEAD_SCALE), n: read('normal').normalize(), c: read('color') };
+    });
+    this._neckPoint = new THREE.Vector3();
+    this._neckNormal = new THREE.Vector3();
 
     // ---- wings
     this.wings = [];
@@ -1506,6 +1520,22 @@ export class Dragon {
       ramp: (i) => (i <= tailRings ? TAIL_RAMP : BODY_RAMP),
       top: C(PAL.dragon.top), side: C(PAL.dragon.back), belly: C(PAL.dragon.belly),
     });
+    const neck = this.bodyTube.geometry.attributes;
+    for (let i = R - 4; i < R; i++) {
+      const blend = smoothstep(R - 5, R - 1, i);
+      for (let s = 0; s < this.bodyTube.sides; s++) {
+        const at = i * this.bodyTube.sides + s, port = this._neckPort[s];
+        const target = this._neckPoint.copy(port.p).applyQuaternion(j.head.quat).add(j.head.pos);
+        const old = this._neckNormal.fromBufferAttribute(neck.position, at).lerp(target, blend);
+        neck.position.setXYZ(at, old.x, old.y, old.z);
+        target.copy(port.n).applyQuaternion(j.head.quat);
+        old.fromBufferAttribute(neck.normal, at).lerp(target, blend).normalize();
+        neck.normal.setXYZ(at, old.x, old.y, old.z);
+        old.fromBufferAttribute(neck.color, at).lerp(port.c, blend);
+        neck.color.setXYZ(at, old.x, old.y, old.z);
+      }
+    }
+    this.bodyTube.geometry.computeBoundingSphere();
 
     // ---------------------------------------------------------- dorsal blades
     const count = this.spikes.count;
@@ -1638,7 +1668,9 @@ export class Dragon {
       // a light camber. At 0.34 the sheet bowed a fifth of its own chord and
       // the panel boundaries read as hard creases — folded paper, not hide.
       const folded = smoothstep(0.70, 0.96, c.wingFold);
-      o.sag = (0.22 + 0.10 * c.flapAmp + 0.30 * c.flapAmp * Math.max(0, Math.sin(c.flapPhase + Math.PI))) * (1 - 0.8 * folded);
+      // Folded web widths are centimeters, not the airborne meters: keep
+      // camber below that spacing so neighboring panels cannot corrugate.
+      o.sag = (0.22 + 0.10 * c.flapAmp + 0.30 * c.flapAmp * Math.max(0, Math.sin(c.flapPhase + Math.PI))) * (1 - 0.97 * folded);
       o.scallop = 0.15 * (1 - 0.85 * folded);
       o.lagFrac = this.rig.j.wings[s].lagFrac;
       w.mem.update(jw.ribPoints, o, dt);
@@ -1661,7 +1693,7 @@ export class Dragon {
       oa.wrist = jw.wrist;
       oa.billow = o.billow;
       oa.sag = o.sag * 0.90;
-      oa.ripple = 0.13 * (1 - 0.7 * folded);
+      oa.ripple = 0.13 * (1 - 0.96 * folded);
       oa.lagFrac = null;
       w.memArm.update(jw.armRibs, oa, dt);
 

@@ -41,30 +41,37 @@ export function createActions({ dragon, scene, camera, ground, onToast = null })
   const fireGeo = new THREE.BufferGeometry();
   fireGeo.setAttribute('position', new THREE.BufferAttribute(firePos, 3));
   fireGeo.setAttribute('aLife', new THREE.BufferAttribute(fireLife, 1));
+  fireGeo.setAttribute('aVelocity', new THREE.BufferAttribute(fireVel, 3));
   const fireMat = new THREE.ShaderMaterial({
     uniforms: { uSize: { value: 0.82 }, uScale: { value: 900 } },
     vertexShader: /* glsl */ `
       attribute float aLife;
+      attribute vec3 aVelocity;
       varying float vLife;
+      varying vec2 vDirection;
       uniform float uSize;
       uniform float uScale;
       void main() {
         vLife = aLife;
+        vec2 direction = (modelViewMatrix * vec4(aVelocity, 0.0)).xy;
+        vDirection = length(direction) > 0.001 ? normalize(vec2(direction.x, -direction.y)) : vec2(0.0, 1.0);
         vec4 mv = modelViewMatrix * vec4(position, 1.0);
-        gl_PointSize = uSize * (0.45 + aLife) * uScale / max(1.0, -mv.z);
+        gl_PointSize = uSize * (0.08 + clamp(aLife / 0.58, 0.0, 1.0)) * uScale / max(1.0, -mv.z);
         gl_Position = projectionMatrix * mv;
       }`,
     fragmentShader: /* glsl */ `
       varying float vLife;
+      varying vec2 vDirection;
       void main() {
         vec2 d = gl_PointCoord - 0.5;
+        d = vec2(dot(d, vec2(-vDirection.y, vDirection.x)) * 1.7, dot(d, vDirection));
         float r = length(d) + sin(d.x * 31.0 + vLife * 14.0) * sin(d.y * 23.0 - vLife * 9.0) * 0.035;
         if (r > 0.5) discard;
         float a = 1.0 - smoothstep(0.06, 0.5, r);
         float heat = clamp(vLife / 0.58, 0.0, 1.0);
         float core = heat * heat * (1.0 - 0.7 * smoothstep(0.0, 0.4, r));
         vec3 hot = mix(vec3(0.95, 0.12, 0.02), vec3(1.0, 0.80, 0.30), core);
-        gl_FragColor = vec4(hot, a * (0.20 + heat * 0.65) * smoothstep(0.0, 0.25, vLife));
+        gl_FragColor = vec4(hot, a * heat * (0.20 + heat * 0.65) * smoothstep(0.0, 0.25, vLife));
       }`,
     transparent: true, blending: THREE.NormalBlending, depthWrite: false,
   });
@@ -82,10 +89,16 @@ export function createActions({ dragon, scene, camera, ground, onToast = null })
 
   // ---------------------------------------------------------------- roar
   const rings = [];
-  const ringGeo = new THREE.RingGeometry(0.945, 1.0, 64);
+  const ringGeo = new THREE.RingGeometry(0.945, 1.0, 64, 2);
+  const ringColors = [];
+  for (let row = 0; row < 3; row++) {
+    const color = C(row === 1 ? '#efb967' : '#71452a');
+    for (let i = 0; i <= 64; i++) ringColors.push(color.r, color.g, color.b);
+  }
+  ringGeo.setAttribute('color', new THREE.Float32BufferAttribute(ringColors, 3));
   for (let i = 0; i < 3; i++) {
     const m = new THREE.Mesh(ringGeo, new THREE.MeshBasicMaterial({
-      color: C('#c88d4f'), transparent: true, opacity: 0,
+      vertexColors: true, transparent: true, opacity: 0,
       blending: THREE.NormalBlending, depthWrite: false, side: THREE.DoubleSide,
     }));
     m.visible = false;
@@ -248,6 +261,7 @@ export function createActions({ dragon, scene, camera, ground, onToast = null })
     }
     fireGeo.attributes.position.needsUpdate = true;
     fireGeo.attributes.aLife.needsUpdate = true;
+    fireGeo.attributes.aVelocity.needsUpdate = true;
 
     // ---- roar
     if (roarT >= 0) {
@@ -260,7 +274,7 @@ export function createActions({ dragon, scene, camera, ground, onToast = null })
         r.position.copy(origin).addScaledVector(fwd, 0.6 + age * 13);
         r.quaternion.copy(d.headGroup.getWorldQuaternion(_q));
         r.scale.setScalar(1 + age * 9);
-        r.material.opacity = 0.38 * Math.pow(1 - age / 0.75, 0.9);
+        r.material.opacity = 0.55 * Math.pow(1 - age / 0.75, 0.9);
       }
       flight.roaring = true;
       if (roarT > 1.0) { roarT = -1; flight.roaring = false; }

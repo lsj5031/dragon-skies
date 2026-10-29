@@ -446,7 +446,9 @@ export class Membrane {
           // lines *on* cream, not a brown wash over it. Weighting the vein this
           // heavily (it used to be 0.72/0.62) turned the whole wing the colour of
           // the bones.
-          const mixv = clamp(bone * 0.66 + edge * 0.24 + streak * 0.10, 0, 1);
+          // The actual dark finger tubes already define the ribs. A broad
+          // 66% vein wash doubled them into brown bands on compressed webs.
+          const mixv = clamp(bone * 0.34 + edge * 0.24 + streak * 0.10, 0, 1);
           r += (vein.r - r) * mixv;
           g += (vein.g - g) * mixv;
           b += (vein.b - b) * mixv;

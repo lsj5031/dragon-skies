@@ -25,8 +25,30 @@ try {
   const shot = async name => {
     rows.push(await ev(name => {
       const f = window.__dragon.instance.flight;
+      const d = window.__dragon.instance, T = window.__three.THREE;
+      d.group.updateMatrixWorld(true);
+      const body = d.bodyTube.geometry.attributes, skull = d.headGroup.children[0].geometry.attributes;
+      const p = new T.Vector3(), q = new T.Vector3(), n = new T.Vector3(), c = new T.Vector3();
+      const invHead = d.headGroup.getWorldQuaternion(new T.Quaternion()).invert();
+      let gap = 0, normalDot = 1, colorGap = 0;
+      for (let s = 0; s < d.bodyTube.sides; s++) {
+        const at = (d.bodyTube.rings - 1) * d.bodyTube.sides + s;
+        p.fromBufferAttribute(body.position, at).applyMatrix4(d.bodyMesh.matrixWorld);
+        d.headGroup.worldToLocal(p);
+        let nearest = 0, distance = Infinity;
+        for (let k = 0; k < skull.position.count; k++) {
+          const delta = q.fromBufferAttribute(skull.position, k).distanceToSquared(p);
+          if (delta < distance) { distance = delta; nearest = k; }
+        }
+        gap = Math.max(gap, Math.sqrt(distance) * d.headGroup.scale.x);
+        n.fromBufferAttribute(body.normal, at).applyQuaternion(d.group.quaternion).applyQuaternion(invHead);
+        normalDot = Math.min(normalDot, n.dot(q.fromBufferAttribute(skull.normal, nearest)));
+        c.fromBufferAttribute(body.color, at);
+        colorGap = Math.max(colorGap, c.distanceTo(q.fromBufferAttribute(skull.color, nearest)));
+      }
       window.__three.renderer.render(window.__three.scene, window.__three.camera);
       return { name, time: window.__setTime(0), position: f.position.toArray(),
+        neck: { gap, normalDot, colorGap },
         cameraDistance: window.__three.camera.position.distanceTo(f.position),
         ndc: f.position.clone().project(window.__three.camera).toArray(),
         heading: f.heading, perched: f.perched, fold: f.controls.wingFold };
@@ -78,6 +100,8 @@ try {
   }
   writeFileSync(`${out}/trace.json`, JSON.stringify({ rows, errors }, null, 2));
   const approach = rows.find(r => r.name === 'approach-2');
+  assert(rows.every(r => r.neck.gap < 0.00001 && r.neck.normalDot > 0.999 && r.neck.colorGap < 0.00001),
+    'moving neck and actual skull share boundary positions, normals and painted color');
   assert(approach.cameraDistance >= 21.9, 'landing lens stays outside the wing envelope');
   assert(approach.ndc.slice(0, 2).every(v => Math.abs(v) < 0.6), 'landing aim keeps the body framed');
   assert(rows.find(r => r.name === 'perch-chase').perched, 'capture reaches a real perch');

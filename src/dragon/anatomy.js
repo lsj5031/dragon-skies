@@ -417,7 +417,8 @@ export class DragonRig {
     // the wing's attachment to the body.
     const leadPts = resample([w.shoulder, w.elbow, w.wrist,
       w.fingers[0][1], w.fingers[0][2], w.fingers[0][3]], spans);
-    for (let i = 0; i < spans; i++) ribs[0][i].copy(leadPts[i]);
+    const foldedLead = resample(w.fingers[0], spans);
+    for (let i = 0; i < spans; i++) ribs[0][i].copy(leadPts[i]).lerp(foldedLead[i], folded);
     for (let f = 1; f < 5; f++) {
       const rs = resample([w.wrist, w.fingers[f][1], w.fingers[f][2], w.fingers[f][3]], spans);
       for (let i = 0; i < spans; i++) ribs[f][i].copy(rs[i]);

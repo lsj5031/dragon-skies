@@ -25,4 +25,13 @@ fresh.update(ribs, options, 0);
 assert.deepEqual(color.array, fresh.geo.attributes.color.array, 'cached and uncached paint agree');
 assert.deepEqual(membrane.geo.attributes.normal.array, fresh.geo.attributes.normal.array, 'live normals unchanged');
 for (const mesh of [membrane, fresh]) mesh.geo.dispose();
+// Actual rods carry the dark bone; the sheet itself must not duplicate it
+// with a broad brown wash, particularly once the webs compress at rest.
+const painted = new Membrane({ ribs: 2, spans: 8, cols: 8 });
+const flat = [0, 1].map(x => Array.from({ length: 8 }, (_, z) => new THREE.Vector3(x, 0, z)));
+painted.update(flat, options, 0);
+const rgb = painted.geo.attributes.color;
+const luminance = i => rgb.getX(i) * 0.2126 + rgb.getY(i) * 0.7152 + rgb.getZ(i) * 0.0722;
+assert(luminance(4) / luminance(4 * 8 + 4) > 0.70, 'bone-adjacent sheet keeps a cream wash, not a broad dark band');
+painted.geo.dispose();
 console.log('PASS membrane motion, paint reuse, palette invalidation, fresh-render parity');

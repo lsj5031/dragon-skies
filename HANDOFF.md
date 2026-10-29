@@ -2,6 +2,36 @@
 
 _Last updated: 2026-10-29_
 
+## Round 3, 2026-10-29
+
+- The neck's last four rings now approach a sampled ring of the actual skull,
+  sharing endpoint positions, painted colors and transformed normals under
+  live head motion. This replaces the previous unrelated tube intersection.
+  A remaining local shape/texture transition is not a welded manifold asset.
+- Fully folded digit webs start at the wrist, not the shoulder already covered
+  by the arm patch. Camber/ripples now fit the centimeter-scale folded spacing;
+  the broad duplicated bone-color wash is lighter. Thin folded strips remain.
+- Fire particles taper with age and elongate along their projected velocity,
+  reducing round tail dots without returning to additive white overexposure.
+  Detached small licks remain. Roar rings have a warm center and darker edges
+  in the same mesh, improving tree-background contrast without a white band.
+- `tools/artpass.mjs` captures **28**, not the previously reported29, real
+  views and additionally checks actual skull/neck endpoint position, normal
+  and color continuity across all poses. No geometry is hidden.
+- `tools/audionavtest.mjs` passed real navigation to the local reference image
+  and history return, both unmuted and muted. The same document returned with
+  trusted persisted pagehide/pageshow, sources8→0→8, no new unlock gesture.
+  Only Puppeteer's artificial `--disable-back-forward-cache` default is omitted
+  in its isolated browser. This is actual BFCache evidence, not listening.
+- Existing world23/23, quality15, arttest and extended partstest passed; build
+  retains its chunk warning. Matched foreground180 RAF mean8.324→8.333ms,
+  p959.5→10.3ms, max10.4ms, no >25ms. CPU1.362→1.393ms/step. Small CPU cost
+  is reported, not disguised as an optimization or a sustained-FPS guarantee.
+- Original-plan crosswalk, actual image critiques, failed/partial attempts and
+  `before-after.jpg` are in
+  `/Users/liu/Code/.task-runs/wingsoffire-cycle3-20261029`.
+  No audio source, input, route, dependency or external asset changed.
+
 ## Art/detail pass, 2026-10-29
 
 This supersedes the head, perch and coastal visual limitations in the quality
