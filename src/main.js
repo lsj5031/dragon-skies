@@ -1,0 +1,565 @@
+import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { PAL } from './palette.js';
+import { createSky } from './world/sky.js';
+import { createCloudLayer } from './world/clouds.js';
+import { createOcean } from './world/ocean.js';
+import { createRocks, createSurf } from './world/rocks.js';
+import { createMap } from './world/map.js';
+import { createLandmarks } from './world/landmarks.js';
+import { createEggs } from './world/eggs.js';
+import { createHud } from './ui/hud.js';
+import { createActions } from './dragon/actions.js';
+import { REGIONS, PLACES } from './world/places.js';
+import { createInput } from './dragon/input.js';
+import { createTour } from './tour.js';
+import { MODE } from './dragon/flight.js';
+
+const params = new URLSearchParams(location.search);
+const QUALITY = params.get('q') ?? 'high';
+const SUN_DIR = new THREE.Vector3(-0.78, 0.30, 0.42).normalize();
+
+const canvas = document.getElementById('scene');
+const renderer = new THREE.WebGLRenderer({
+  canvas,
+  antialias: true,
+  powerPreference: 'high-performance',
+  alpha: false,
+  stencil: false,
+});
+renderer.setPixelRatio(Math.min(devicePixelRatio, QUALITY === 'low' ? 1 : 2));
+renderer.setSize(innerWidth, innerHeight, false);
+renderer.outputColorSpace = THREE.SRGBColorSpace;
+renderer.toneMapping = THREE.NoToneMapping;
+renderer.setClearColor(new THREE.Color(PAL.sky.mid));
+
+const scene = new THREE.Scene();
+scene.fog = new THREE.Fog(new THREE.Color(PAL.sky.horizon), 1100, 6200);
+
+const camera = new THREE.PerspectiveCamera(35, innerWidth / innerHeight, 0.5, 12000);
+camera.position.set(0, 26, -44);
+scene.add(camera);
+
+// ---------------------------------------------------------------- lighting
+const sun = new THREE.DirectionalLight(new THREE.Color('#ffe2b4'), 2.85);
+sun.position.copy(SUN_DIR).multiplyScalar(400);
+scene.add(sun);
+scene.add(sun.target);
+
+// The sea's green is easy to overdo: at full strength the ground colour paints
+// every pale surface (belly, jaw, membrane) a mint that fights the rust hide.
+const hemi = new THREE.HemisphereLight(new THREE.Color('#f7d8e4'), new THREE.Color('#b3a894'), 1.5);
+scene.add(hemi);
+
+// a cool bounce from the sea, keeps the belly from going muddy
+const bounce = new THREE.DirectionalLight(new THREE.Color('#e4e0cc'), 0.42);
+bounce.position.set(0.2, -1, 0.3).multiplyScalar(300);
+scene.add(bounce);
+
+// warm rim from the opposite side so the shadowed flank still glows
+const rim = new THREE.DirectionalLight(new THREE.Color('#ffcf9a'), 0.85);
+rim.position.set(0.9, 0.25, -0.5).multiplyScalar(300);
+scene.add(rim);
+
+// ---------------------------------------------------------------- world
+const sky = createSky({ sunDir: SUN_DIR });
+const cloudCount = QUALITY === 'low' ? 60 : 118;
+const clouds = createCloudLayer({ count: cloudCount, sunDir: SUN_DIR, seed: 12 });
+const ocean = createOcean({ sunDir: SUN_DIR, segments: QUALITY === 'low' ? 300 : 460 });
+const map = createMap({ quality: QUALITY });
+const marks = createLandmarks({ heightAt: map.heightAt, quality: QUALITY });
+const rocks = createRocks({ seed: 4, avoid: (x, z) => map.heightAt(x, z) > 0 });
+const surf = createSurf({ rocks: rocks.mesh });
+scene.add(sky.mesh, clouds.mesh, ocean.mesh, rocks.mesh, surf.mesh, map.group, marks.group);
+
+// ---------------------------------------------------------------- camera rig
+const orbit = new OrbitControls(camera, renderer.domElement);
+orbit.enableDamping = true;
+orbit.dampingFactor = 0.06;
+orbit.minDistance = 6;
+orbit.maxDistance = 400;
+orbit.enabled = false;
+
+const Y_AXIS = new THREE.Vector3(0, 1, 0);
+const camRig = {
+  mode: params.get('cam') ?? 'cinematic',
+  pos: new THREE.Vector3(0, 26, -44),
+  look: new THREE.Vector3(),
+  vel: new THREE.Vector3(),
+  lookVel: new THREE.Vector3(),
+  t: 0,
+};
+
+/** put the cinematic rig straight behind the dragon, no spring travel */
+function snapCamera() {
+  if (!dragon) return;
+  const st = dragon.state;
+  const q = new THREE.Quaternion().setFromAxisAngle(Y_AXIS, st.heading ?? 0);
+  const back = 9.0 + (st.speed ?? 0) * 0.28;
+  camRig.pos.copy(st.position).add(new THREE.Vector3(-3.9, 1.7, -back).applyQuaternion(q));
+  camRig.look.copy(st.position);
+  camRig.vel.set(0, 0, 0);
+  camRig.lookVel.set(0, 0, 0);
+  camRig.mode = 'cinematic';
+  updateCamera(1 / 60, dragon);
+}
+
+function updateCamera(dt, dragon) {
+  const cam = camRig;
+  cam.t += dt;
+
+  if (cam.mode === 'manual') return;
+
+  if (cam.mode === 'head') {
+    // Close-up on the skull while the animal flies. The rig is locked to the
+    // head's own transform, so a banking turn swings the camera with it, and
+    // sits in the front hemisphere where the neck and wings can't clip it.
+    const inst = dragon?.instance;
+    if (!inst) return;
+    orbit.enabled = false;
+    const gq = inst.group.quaternion;
+    const hp = inst.headGroup.position.clone().applyQuaternion(gq).add(inst.group.position);
+    const fwd = new THREE.Vector3(0, 0, 1).applyQuaternion(gq);
+    const right = new THREE.Vector3(1, 0, 0).applyQuaternion(gq);
+    // aim at the middle of the skull, not the joint, or the neck takes the frame
+    const aim = hp.clone().addScaledVector(fwd, 0.45).add(new THREE.Vector3(0, 0.12, 0));
+    const sweep = Math.sin(cam.t * 0.5);
+    const desired = hp.clone()
+      .addScaledVector(fwd, 2.35)
+      .addScaledVector(right, sweep * 1.75)
+      .add(new THREE.Vector3(0, 0.85 + Math.cos(cam.t * 0.31) * 0.16, 0));
+    // Rigid, not sprung: a close rig that lags a 17 m/s animal by even a
+    // tenth of a second ends up behind its own subject. The head is already
+    // stabilised by the rig, so following it exactly is smooth enough.
+    cam.pos.copy(desired);
+    if (cam.look.distanceTo(aim) > 6) cam.look.copy(aim);
+    cam.look.lerp(aim, 1 - Math.pow(1e-9, dt));
+    camera.position.copy(cam.pos);
+    camera.up.set(0, 1, 0);
+    camera.lookAt(cam.look);
+    camera.rotateZ(Math.sin(cam.t * 0.17) * 0.012);
+    return;
+  }
+
+  if (cam.mode === 'orbit') {
+    orbit.enabled = true;
+    if (dragon) orbit.target.lerp(dragon.state.position, 1 - Math.pow(0.02, dt));
+    orbit.update();
+    return;
+  }
+  orbit.enabled = false;
+
+  // cinematic: hang off the dragon's shoulder, let it drift for a filmed feel.
+  // The rig follows heading only, never pitch or roll, so the horizon stays put
+  // however hard the animal manoeuvres.
+  const focus = dragon ? dragon.state.position : new THREE.Vector3(0, 30, 0);
+  const q = new THREE.Quaternion();
+  if (dragon) q.setFromAxisAngle(Y_AXIS, dragon.state.heading ?? 0);
+  const speed = dragon ? dragon.state.speed : 18;
+
+  const drift = Math.sin(cam.t * 0.11) * 0.5 + Math.sin(cam.t * 0.043 + 2.0) * 0.5;
+  const high = Math.sin(cam.t * 0.077 + 1.1) * 0.5 + 0.5;
+
+  // far enough back that a 13 m wingspan fits the frame — at the old distance
+  // a spread wing simply left the picture and read as a ribbon
+  const offset = new THREE.Vector3(
+    -3.9 + drift * 2.2,
+    0.9 + high * 1.3,
+    -9.0 - speed * 0.28
+  );
+  offset.applyQuaternion(q);
+  const desired = focus.clone().add(offset);
+
+  // critically damped spring so the camera never snaps
+  const k = 3.4, damp = 2 * Math.sqrt(k);
+  const acc = desired.clone().sub(cam.pos).multiplyScalar(k).addScaledVector(cam.vel, -damp);
+  cam.vel.addScaledVector(acc, dt);
+  cam.pos.addScaledVector(cam.vel, dt);
+  const camFloor = Math.max(6, map.heightAt(cam.pos.x, cam.pos.z) + 3.2);
+  if (cam.pos.y < camFloor) { cam.pos.y = camFloor; cam.vel.y = Math.max(0, cam.vel.y); }
+
+  const ahead = focus.clone().add(new THREE.Vector3(0, 1.6, 2.4).applyQuaternion(q));
+  const acc2 = ahead.clone().sub(cam.look).multiplyScalar(9).addScaledVector(cam.lookVel, -6);
+  cam.lookVel.addScaledVector(acc2, dt);
+  cam.look.addScaledVector(cam.lookVel, dt);
+
+  camera.position.copy(cam.pos);
+  // a roar rattles the rig
+  const sh = actions?.state.shake ?? 0;
+  if (sh > 0.001) {
+    camera.position.x += (Math.sin(cam.t * 71.3) + Math.sin(cam.t * 43.1)) * 0.26 * sh;
+    camera.position.y += Math.sin(cam.t * 57.7) * 0.2 * sh;
+    camera.position.z += Math.cos(cam.t * 63.9) * 0.24 * sh;
+  }
+  camera.up.set(0, 1, 0);
+  camera.lookAt(cam.look);
+  // A whisper of camera roll so banks feel physical. Same sign as the body's
+  // own roll about the forward axis (see FlightController._snapshot), so the
+  // camera leans with the wing rather than against it.
+  const roll = dragon ? -dragon.state.roll * 0.08 : 0;
+  camera.rotateZ(roll + Math.sin(cam.t * 0.19) * 0.012);
+}
+
+// ---------------------------------------------------------------- simulation
+let simTime = 0;
+const FIXED = 1 / 120;
+let acc = 0;
+let dragon = null;
+let actions = null;
+let hud = null;
+let eggs = null;
+
+let input = null;
+let tour = null;
+
+function step(dt) {
+  simTime += dt;
+  input?.update(dt);
+  // The tour writes flight intent for this frame, or hands the keyboard layer
+  // back mid-step if the player has taken over.
+  tour?.update(dt);
+  ocean.update(dt, camera);
+  clouds.update(dt);
+  surf.update(dt);
+  map.update(dt);
+  marks.update(dt);
+  if (dragon) {
+    dragon.update(dt);
+    actions?.update(dt, simTime);
+    eggs?.update(dt, dragon.state.position);
+    hud?.checkDiscovery(dragon.state.position, eggs?.collected ?? 0);
+    hud?.update(dt, dragon.state.position, dragon.state.heading);
+  } else {
+    hud?.update(dt, null, 0);
+  }
+  updateCamera(dt, dragon);
+}
+
+function render() {
+  sky.update(0, camera);
+  renderer.render(scene, camera);
+}
+
+let paused = false;
+
+function advance(realDt) {
+  // The atlas is a paused chart: do not accumulate a time debt while it is open
+  if (paused || hud?.atlasOpen) return;
+  acc += realDt;
+  let n = 0;
+  while (acc >= FIXED && n < 10) { step(FIXED); acc -= FIXED; n++; }
+  if (acc > FIXED * 10) acc = 0;
+}
+
+// ---------------------------------------------------------------- loop
+let last = performance.now();
+let fpsT = 0, fpsN = 0;
+const fpsEl = document.getElementById('fps');
+const modeEl = document.getElementById('mode');
+
+function frame(now) {
+  const dt = Math.min(0.05, (now - last) / 1000);
+  last = now;
+  advance(dt);
+  render();
+
+  fpsT += dt; fpsN++;
+  if (fpsT > 0.5) {
+    fpsEl.textContent = `${Math.round(fpsN / fpsT)} fps`;
+    modeEl.textContent = hud?.atlasOpen ? 'atlas' : (tour?.active ? tour.label : camRig.mode);
+    fpsT = 0; fpsN = 0;
+  }
+  requestAnimationFrame(frame);
+}
+
+addEventListener('resize', () => {
+  camera.aspect = innerWidth / innerHeight;
+  camera.updateProjectionMatrix();
+  renderer.setSize(innerWidth, innerHeight, false);
+});
+
+addEventListener('keydown', (e) => {
+  const k = e.key.toLowerCase();
+  if (e.repeat) return;
+  if (k === 'c') camRig.mode = camRig.mode === 'cinematic' ? 'orbit' : 'cinematic';
+  if (k === 'h') camRig.mode = camRig.mode === 'head' ? 'cinematic' : 'head';
+  if (k === 'm') hud?.toggleAtlas();
+  if (k === 't' && !hud?.atlasOpen) {
+    if (tour?.active) tour.stop('Free flight');
+    else if (tour?.start()) { camRig.mode = 'cinematic'; snapCamera(); }
+  }
+  if (k === 'escape') {
+    if (hud?.atlasOpen) hud.setAtlas(false);
+    else if (tour?.active) tour.stop('Free flight');
+  }
+  if (k === 'n' && dragon) dragon.newMood();
+  if (k === 'f') actions?.press('fire');
+  if (k === 'r') actions?.press('roar');
+  if (k === 'e') actions?.press('land');
+  if (k === 'g') actions?.press('grab');
+});
+addEventListener('keyup', (e) => {
+  if (e.key.toLowerCase() === 'f') actions?.release('fire');
+});
+
+// ---------------------------------------------------------------- fast travel
+/** Put the animal on approach to a charted landmark, facing it, and hand back
+ *  the controls. Used by the atlas; deliberately routed through the flight
+ *  model's own state so the autopilot does not immediately peel away. */
+function travelTo(place) {
+  if (!dragon) return null;
+  tour?.stop();
+  const f = dragon.instance.flight;
+  const back = 150;
+  const x = place.x - Math.sin(f.heading) * back;
+  const z = place.z - Math.cos(f.heading) * back;
+  const y = Math.max(map.heightAt(x, z), map.heightAt(place.x, place.z), 2) + 58;
+  f.position.set(x, y, z);
+  f.perched = false;
+  f.landing = null;
+  f.speed = 20;
+  f.pitch = 0.03;
+  f.roll = 0;
+  f.verticalSpeed = 0;
+  f.turnRate = 0;
+  f.burst = 0;
+  f.mode = MODE.CRUISE;
+  f.targetAlt = y;
+  // long enough to fly the 150 m approach before the wander takes over again
+  f.nextModeIn = 10;
+  f.manualBlend = 0;
+  f.manualClimb = null;
+  input?.reset();
+  dragon.update(1 / 120);
+  actions?.update(1 / 120, simTime);
+  snapCamera();
+  render();
+  hud?.toast(place.name);
+  return dragon.state.position.toArray();
+}
+
+// ---------------------------------------------------------------- boot
+if (params.get('dragon') !== '0') {
+  const { createDragon } = await import('./dragon/dragon.js');
+  dragon = createDragon({
+    scene,
+    sunDir: SUN_DIR,
+    quality: QUALITY,
+    count: QUALITY === 'low' ? 1 : 3,
+    ground: map.heightAt,
+    // start off the southern coast, pointed north at the island
+    start: new THREE.Vector3(60, 145, 820),
+    heading: Math.PI,
+  });
+  window.__dragon = dragon;
+
+  eggs = createEggs({ heightAt: map.heightAt });
+  scene.add(eggs.group);
+  hud = createHud({ map, regions: REGIONS, places: PLACES, eggs, onTravel: travelTo });
+  actions = createActions({
+    dragon, scene, camera, ground: map.heightAt,
+    onToast: (t) => hud.toast(t),
+  });
+
+  input = createInput({
+    onBurst: () => dragon?.flapBurst(),
+    onMood: () => dragon?.newMood(),
+  });
+  dragon.instance.flight.input = input.state;
+  tour = createTour({
+    dragon,
+    map,
+    places: PLACES,
+    playerInput: input.state,
+    onToast: (t) => hud.toast(t),
+  });
+}
+
+renderer.compile(scene, camera);
+step(1 / 120);
+// the rig springs from wherever it was left; start it already behind the dragon
+snapCamera();
+render();
+document.getElementById('loading')?.classList.add('gone');
+
+// ---------------------------------------------------------------- test hooks
+window.__ready = true;
+window.__three = { scene, camera, renderer, dragon, camRig, THREE };
+window.__world = { map, marks, eggs, hud, actions, places: PLACES, regions: REGIONS, ocean, rocks, tour };
+window.__travel = travelTo;
+window.__teleport = (x, y, z, heading) => {
+  if (!dragon) return null;
+  const f = dragon.instance.flight;
+  f.position.set(x, y, z);
+  if (heading !== undefined) f.heading = heading;
+  f.speed = Math.max(f.speed, 16);
+  f.perched = false;
+  f.landing = null;
+  dragon.update(1 / 120);
+  actions?.update(1 / 120, simTime);
+  snapCamera();
+  render();
+  return dragon.state.position.toArray();
+};
+window.__action = (name, down = true) => {
+  if (!actions) return null;
+  if (down) actions.press(name); else actions.release(name);
+  return { fired: actions.state.firing, carrying: actions.state.carrying, shake: actions.state.shake };
+};
+window.__ground = (x, z) => map.heightAt(x, z);
+window.__setTime = (t) => {
+  const target = Math.max(0, t);
+  let guard = 0;
+  while (simTime < target && guard < 400000) { step(FIXED); guard++; }
+  render();
+  return simTime;
+};
+window.__cam = (pos, look) => {
+  paused = true;
+  camRig.mode = 'manual';
+  if (pos) camera.position.set(pos[0], pos[1], pos[2]);
+  if (look) camera.lookAt(look[0], look[1], look[2]);
+  render();
+};
+/** park the camera at a fixed angle relative to the dragon for inspection */
+window.__view = (which = 'side', dist = 16, fov, upright = false) => {
+  const st = dragon ? dragon.state : { position: new THREE.Vector3(), quaternion: new THREE.Quaternion() };
+  const offs = {
+    side: new THREE.Vector3(dist, dist * 0.16, 0),
+    side2: new THREE.Vector3(-dist, dist * 0.16, 0),
+    front: new THREE.Vector3(0, dist * 0.18, dist),
+    back: new THREE.Vector3(0, dist * 0.18, -dist),
+    top: new THREE.Vector3(0.01, dist, 0.01),
+    three: new THREE.Vector3(dist * 0.72, dist * 0.42, dist * 0.72),
+    threeBack: new THREE.Vector3(-dist * 0.6, dist * 0.35, -dist * 0.75),
+    hero: new THREE.Vector3(dist * 0.30, dist * 0.24, -dist * 0.86),
+    hero2: new THREE.Vector3(-dist * 0.42, dist * 0.26, -dist * 0.80),
+    head: new THREE.Vector3(dist * 0.5, dist * 0.1, dist * 0.85),
+    wing: new THREE.Vector3(dist * 0.35, dist * 0.3, -dist * 0.8),
+    // the painting's own camera: behind and above the near wing, looking up at
+    // the belly and the underside of the throat
+    lowBack: new THREE.Vector3(-dist * 0.60, -dist * 0.26, -dist * 0.74),
+    low3: new THREE.Vector3(dist * 0.58, -dist * 0.30, dist * 0.70),
+    // the painting's own camera: off the dragon's left shoulder, a little
+    // below the wing plane, so the body reads broadside and the head comes
+    // toward the viewer
+    paint: new THREE.Vector3(-dist * 0.66, -dist * 0.14, dist * 0.74),
+    // the painting's actual camera: high, behind and off the animal's left
+    // shoulder, looking down over the back so both wings read as sheets and the
+    // head comes toward the viewer
+    ref: new THREE.Vector3(-dist * 0.60, dist * 0.50, -dist * 0.62),
+  };
+  // 'face' frames the head rather than the chest; 'head-<view>' frames the head
+  // from any of the standard angles, in the dragon's own frame
+  const headViews = { face: 'front', fhSide: 'side', fhTop: 'top', fh3: 'three' };
+  // 'wingTop' / 'wingSide' frame the near wing on its own, so its planform can
+  // be inspected without the body filling the shot
+  const wingViews = { wingTop: 'top', wingSide: 'side' };
+  const frameHead = which === 'face' || which in headViews;
+  const frameWing = which in wingViews;
+  let focus = st.position;
+  let rel = null;
+  if (frameHead && dragon) {
+    const inst = dragon.instance;
+    const local = inst.rig.j.head.pos;
+    focus = local.clone().applyQuaternion(inst.group.quaternion).add(inst.group.position);
+    rel = headViews[which] ?? 'front';
+  } else if (frameWing && dragon) {
+    const inst = dragon.instance;
+    const w = inst.rig.j.wings[0];
+    const mid = w.shoulder.clone().add(w.wrist).multiplyScalar(0.35).add(w.fingers[2][3].clone().multiplyScalar(0.30));
+    focus = mid.applyQuaternion(inst.group.quaternion).add(inst.group.position);
+    rel = wingViews[which];
+  }
+  if (frameHead || frameWing) {
+    const o2 = (offs[rel] ?? offs.front).clone();
+    // the head is small on screen: bias the frame a little ahead of the hinge
+    if (frameHead) o2.add(new THREE.Vector3(0, 0, 0.35 * Math.sign(o2.z || 1)));
+    o2.applyQuaternion(st.quaternion);
+    paused = true;
+    camRig.mode = 'manual';
+    camera.position.copy(focus).add(o2);
+    camera.up.set(0, 1, 0);
+    camera.lookAt(focus);
+    if (fov) { camera.fov = fov; camera.updateProjectionMatrix(); }
+    render();
+    return { cam: camera.position.toArray(), pos: focus.toArray() };
+  }
+  // upright: ignore the dragon's bank so a shot compares shapes rather than
+  // showing whatever turn the simulation happened to be in
+  const o = (offs[which] ?? offs.side).applyQuaternion(upright ? IDENT : st.quaternion);
+  paused = true;
+  camRig.mode = 'manual';
+  camera.position.copy(st.position).add(o);
+  camera.up.set(0, 1, 0);
+  camera.lookAt(st.position);
+  if (fov) { camera.fov = fov; camera.updateProjectionMatrix(); }
+  render();
+  return { cam: camera.position.toArray(), pos: st.position.toArray(), roll: st.roll, pitch: st.pitch };
+};
+window.__pause = (on = true) => { paused = on; };
+window.__resume = () => { paused = false; camRig.mode = 'cinematic'; };
+/** force specific pose controls (used to inspect wing shapes across the stroke) */
+const IDENT = new THREE.Quaternion();
+window.__pose = (over = {}) => {
+  if (!dragon) return null;
+  paused = true;
+  const inst = dragon.instance;
+  Object.assign(inst.controls, over);
+  // settle the membrane's one-pole lag so the shot shows the real shape
+  for (let i = 0; i < 90; i++) inst.repose(1 / 60);
+  render();
+  return { flapAmp: inst.controls.flapAmp, flapPhase: inst.controls.flapPhase };
+};
+window.__log = (seconds = 20, step = 0.25) => {
+  const out = [];
+  const t0 = simTime;
+  const n = Math.round(seconds / step);
+  for (let i = 0; i < n; i++) {
+    window.__setTime(simTime + step);
+    const s = dragon?.state;
+    const c = dragon?.instance?.controls;
+    if (!s || !c) break;
+    out.push({
+      t: +(simTime - t0).toFixed(2),
+      alt: +s.position.y.toFixed(1),
+      spd: +s.speed.toFixed(1),
+      mode: s.mode,
+      roll: +s.roll.toFixed(3),
+      pitch: +s.pitch.toFixed(3),
+      amp: +c.flapAmp.toFixed(3),
+      phase: +c.flapPhase.toFixed(2),
+      jaw: +c.jaw.toFixed(2),
+      spread: +c.wingSpread.toFixed(2),
+      sweep: +c.wingSweep.toFixed(2),
+    });
+  }
+  return out;
+};
+
+window.__bench = (frames = 180) => {
+  const t0 = performance.now();
+  for (let i = 0; i < frames; i++) { step(FIXED); render(); }
+  const ms = (performance.now() - t0) / frames;
+  return { msPerFrame: +ms.toFixed(2), fps: +(1000 / ms).toFixed(1), frames, draws: renderer.info.render.calls, tris: renderer.info.render.triangles };
+};
+
+window.__key = (key, downState = true) => {
+  const ev = new KeyboardEvent(downState ? 'keydown' : 'keyup', { key, bubbles: true });
+  window.dispatchEvent(ev);
+  return { ...input?.state };
+};
+
+window.__stats = () => ({
+  calls: renderer.info.render.calls,
+  tris: renderer.info.render.triangles,
+  programs: renderer.info.programs?.length ?? 0,
+  gl: renderer.getContext().getParameter(renderer.getContext().VERSION),
+  renderer: (() => {
+    const gl = renderer.getContext();
+    const ext = gl.getExtension('WEBGL_debug_renderer_info');
+    return ext ? gl.getParameter(ext.UNMASKED_RENDERER_WEBGL) : 'unknown';
+  })(),
+});
+
+requestAnimationFrame((t) => { last = t; frame(t); });

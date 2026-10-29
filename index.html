@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <title>Dragon Skies — three.js</title>
+    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' fill='%23f6cfc0'/%3E%3Cpath d='M4 20 L16 9 L28 20 L20 18 L16 24 L12 18 Z' fill='%23cf6128'/%3E%3C/svg%3E" />
+    <style>
+      :root { color-scheme: dark; }
+      * { box-sizing: border-box; }
+      html, body { margin: 0; height: 100%; overflow: hidden; background: #b9a3cb; }
+      canvas { display: block; width: 100%; height: 100%; }
+      #hud {
+        position: fixed; left: 14px; bottom: 12px; z-index: 5;
+        font: 12px/1.45 ui-monospace, SFMono-Regular, Menlo, monospace;
+        color: #fff8ec; text-shadow: 0 1px 3px rgba(60, 20, 40, .55);
+        pointer-events: none; user-select: none;
+      }
+      #hud b { font-weight: 600; letter-spacing: .04em; }
+      #hud .k { opacity: .75 }
+      #hud .row { opacity: .85 }
+      #loading {
+        position: fixed; inset: 0; display: grid; place-items: center; z-index: 10;
+        background: linear-gradient(#b9a3cb, #f6cfc0 55%, #cfe9e2);
+        color: #4a2b3f; font: 600 13px/1.5 ui-monospace, Menlo, monospace;
+        letter-spacing: .18em; text-transform: uppercase;
+        transition: opacity .6s ease; 
+      }
+      #loading.gone { opacity: 0; pointer-events: none; }
+    </style>
+  </head>
+  <body>
+    <canvas id="scene"></canvas>
+    <div id="loading">Hatching dragon…</div>
+    <div id="hud">
+      <div class="row"><b>DRAGON SKIES</b> · seven kingdoms · webgl2</div>
+      <div class="row"><span class="k">W</span> dive <span class="k">S</span> climb <span class="k">A</span><span class="k">D</span> bank · <span class="k">shift</span> sprint · <span class="k">space</span> beat</div>
+      <div class="row"><span class="k">F</span> fire <span class="k">R</span> roar <span class="k">E</span> land / take off <span class="k">G</span> grab / drop</div>
+      <div class="row"><span class="k">C</span> camera · <span class="k">H</span> head cam · <span class="k">N</span> new mood · <span class="k">M</span> atlas · <span class="k">T</span> landmark tour</div>
+      <div class="row"><span class="k">drag/wheel</span> orbit in camera mode · <span class="k">esc</span> close atlas / end tour</div>
+      <div class="row"><span id="fps">– fps</span> · <span id="mode">cinematic</span></div>
+    </div>
+    <script type="module" src="/src/main.js"></script>
+  </body>
+</html>

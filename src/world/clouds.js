@@ -1,0 +1,234 @@
+import * as THREE from 'three';
+import { PAL, toLinearVec3 } from '../palette.js';
+
+/**
+ * Puffy clouds as camera-facing impostors.
+ *
+ * Each billboard pretends to be a sphere of fluff: the fragment shader rebuilds
+ * a spherical normal from the quad coordinates, carves the silhouette with fbm
+ * density, and shades it against the sun. Cheap, no raymarching, and it reads
+ * like the billowing cumulus in the reference.
+ */
+
+const MAX_CLOUDS = 260;
+
+const FBM = /* glsl */ `
+  float hash(vec3 p) {
+    p = fract(p * 0.3183099 + vec3(0.11, 0.17, 0.13));
+    p *= 17.0;
+    return fract(p.x * p.y * p.z * (p.x + p.y + p.z));
+  }
+  float vnoise(vec3 x) {
+    vec3 i = floor(x), f = fract(x);
+    f = f * f * (3.0 - 2.0 * f);
+    return mix(mix(mix(hash(i + vec3(0,0,0)), hash(i + vec3(1,0,0)), f.x),
+                   mix(hash(i + vec3(0,1,0)), hash(i + vec3(1,1,0)), f.x), f.y),
+               mix(mix(hash(i + vec3(0,0,1)), hash(i + vec3(1,0,1)), f.x),
+                   mix(hash(i + vec3(0,1,1)), hash(i + vec3(1,1,1)), f.x), f.y), f.z);
+  }
+  float fbm(vec3 p) {
+    float a = 0.5, s = 0.0;
+    for (int i = 0; i < 5; i++) { s += a * vnoise(p); p *= 2.03; a *= 0.5; }
+    return s;
+  }
+`;
+
+export function createCloudLayer({ count = 90, sunDir, radius = 2600, seed = 7 } = {}) {
+  const rng = mulberry(seed);
+
+  const geo = new THREE.InstancedBufferGeometry();
+  const base = new THREE.PlaneGeometry(1, 1);
+  geo.index = base.index;
+  geo.attributes.position = base.attributes.position;
+  geo.attributes.uv = base.attributes.uv;
+
+  const offsets = new Float32Array(MAX_CLOUDS * 3);
+  const scales = new Float32Array(MAX_CLOUDS * 3);
+  const seeds = new Float32Array(MAX_CLOUDS);
+  const tints = new Float32Array(MAX_CLOUDS * 3);
+  const rot = new Float32Array(MAX_CLOUDS);
+
+  const clouds = [];
+  for (let i = 0; i < MAX_CLOUDS; i++) {
+    // stratified placement: a bank of towers near the horizon, big billows
+    // overhead, and a couple of near puffs to give the sky depth
+    const a = rng() * Math.PI * 2;
+    const band = rng();
+    let r, y, s;
+    if (band < 0.5) {
+      // horizon bank: far away, low, huge
+      r = 1900 + rng() * 1900;
+      y = 60 + rng() * 260;
+      s = 900 + rng() * 1100;
+    } else if (band < 0.86) {
+      // mid sky billows
+      r = 500 + rng() * 1400;
+      y = 220 + rng() * 520;
+      s = 480 + rng() * 700;
+    } else {
+      // close overhead, gives the frame depth
+      r = 180 + rng() * 420;
+      y = 340 + rng() * 420;
+      s = 320 + rng() * 380;
+    }
+    const x = Math.cos(a) * r;
+    const z = Math.sin(a) * r;
+    const sy = s * (0.42 + rng() * 0.3);
+    clouds.push({ x, y, z, sx: s, sy, seed: rng() * 40, rot: (rng() - 0.5) * 0.25, band });
+  }
+
+  // Far clouds first (they are behind), they also get a lavender haze tint.
+  clouds.sort((a, b) => Math.hypot(b.x, b.z) - Math.hypot(a.x, a.z));
+
+  const lit = toLinearVec3(PAL.cloud.lit);
+  const mid = toLinearVec3(PAL.cloud.mid);
+  const shade = toLinearVec3(PAL.cloud.shade);
+  const far = toLinearVec3(PAL.cloud.far);
+
+  clouds.forEach((c, i) => {
+    offsets[i * 3 + 0] = c.x;
+    offsets[i * 3 + 1] = c.y;
+    offsets[i * 3 + 2] = c.z;
+    scales[i * 3 + 0] = c.sx;
+    scales[i * 3 + 1] = c.sy;
+    scales[i * 3 + 2] = 1;
+    seeds[i] = c.seed;
+    rot[i] = c.rot;
+    const hazeT = Math.min(1, Math.hypot(c.x, c.z) / (radius * 1.15));
+    const t = new THREE.Color(...mid).lerp(new THREE.Color(...far), hazeT);
+    tints[i * 3 + 0] = t.r;
+    tints[i * 3 + 1] = t.g;
+    tints[i * 3 + 2] = t.b;
+  });
+
+  geo.setAttribute('iOffset', new THREE.InstancedBufferAttribute(offsets, 3));
+  geo.setAttribute('iScale', new THREE.InstancedBufferAttribute(scales, 3));
+  geo.setAttribute('iSeed', new THREE.InstancedBufferAttribute(seeds, 1));
+  geo.setAttribute('iTint', new THREE.InstancedBufferAttribute(tints, 3));
+  geo.setAttribute('iRot', new THREE.InstancedBufferAttribute(rot, 1));
+  geo.instanceCount = count;
+  geo.boundingSphere = new THREE.Sphere(new THREE.Vector3(), radius * 2.4);
+
+  const uniforms = {
+    uLit: { value: new THREE.Vector3(...lit) },
+    uMid: { value: new THREE.Vector3(...mid) },
+    uShade: { value: new THREE.Vector3(...shade) },
+    uSunDir: { value: sunDir.clone().normalize() },
+    uOpacity: { value: 1.0 },
+  };
+
+  const mat = new THREE.ShaderMaterial({
+    uniforms,
+    transparent: true,
+    depthWrite: false,
+    depthTest: true,
+    fog: false,
+    side: THREE.DoubleSide,
+    vertexShader: /* glsl */ `
+      attribute vec3 iOffset;
+      attribute vec3 iScale;
+      attribute vec3 iTint;
+      attribute float iSeed;
+      attribute float iRot;
+      uniform vec3 uSunDir;
+      varying vec2 vUv;
+      varying vec3 vTint;
+      varying float vSeed;
+      varying vec3 vSunLocal;
+      varying float vFade;
+
+      void main() {
+        vUv = uv;
+        vTint = iTint;
+        vSeed = iSeed;
+
+        vec4 mv = modelViewMatrix * vec4(iOffset, 1.0);
+        // billboard basis in view space
+        float c = cos(iRot), s = sin(iRot);
+        vec2 p = position.xy;
+        vec2 rp = vec2(p.x * c - p.y * s, p.x * s + p.y * c);
+        mv.xy += rp * iScale.xy;
+
+        vec3 right = vec3(1.0, 0.0, 0.0);
+        vec3 up    = vec3(0.0, 1.0, 0.0);
+        vec3 nrm   = normalize(-mv.xyz);
+        vec3 sunV  = normalize((viewMatrix * vec4(normalize(uSunDir), 0.0)).xyz);
+        vSunLocal  = normalize(vec3(dot(sunV, right), dot(sunV, up), dot(sunV, nrm)));
+
+        // fade very distant puffs into the haze
+        vFade = clamp(1.0 - (length(mv.xyz) - 5200.0) / 2600.0, 0.0, 1.0);
+        gl_Position = projectionMatrix * mv;
+      }
+    `,
+    fragmentShader: /* glsl */ `
+      precision highp float;
+      varying vec2 vUv;
+      varying vec3 vTint;
+      varying float vSeed;
+      varying vec3 vSunLocal;
+      varying float vFade;
+      uniform vec3 uLit, uMid, uShade, uSunDir;
+      uniform float uOpacity;
+      ${FBM}
+
+      void main() {
+        vec2 p = (vUv - 0.5) * 2.0;
+        float r2 = dot(p, p);
+        // squash a little vertically for a cumulus base
+        p.y *= 1.0 + 0.18 * smoothstep(-0.2, 0.6, p.y);
+        if (r2 > 1.0) discard;
+        float z = sqrt(max(0.0, 1.0 - r2));
+        vec3 nrm = normalize(vec3(p * 0.85, z * 1.25));
+
+        vec3 q = nrm * 2.35 + vec3(vSeed, vSeed * 0.37, vSeed * 1.7);
+        float d = fbm(q);
+        // billowing lobes: two noise scales, bottom heavier so the base flattens
+        float lobes = fbm(q * 2.9 + d * 1.3);
+        float density = d * 0.62 + lobes * 0.48;
+        density += 0.22 * smoothstep(0.55, 1.0, -p.y);      // flat, dense base
+        density -= 0.30 * smoothstep(0.15, 0.95, p.y);      // fluffy, thin top
+
+        float alpha = smoothstep(0.34, 0.72, density);
+        alpha *= 1.0 - smoothstep(0.72, 1.0, r2);           // soft silhouette
+
+        // shading: sun side almost white, shadow side lavender-pink
+        float l = dot(nrm, normalize(vSunLocal));
+        float lit = smoothstep(-0.25, 0.85, l);
+        vec3 col = mix(uShade, uMid, smoothstep(0.0, 0.55, lit));
+        col = mix(col, uLit, smoothstep(0.5, 1.0, lit));
+        // an extra kiss of light on the very top of the puffs
+        col = mix(col, uLit * 1.06, smoothstep(0.35, 0.95, nrm.y) * 0.55);
+        col = mix(col, vTint * 1.35, 0.35);
+
+        gl_FragColor = vec4(col, alpha * vFade * uOpacity);
+        #include <colorspace_fragment>
+      }
+    `,
+  });
+
+  const mesh = new THREE.Mesh(geo, mat);
+  mesh.frustumCulled = false;
+  mesh.renderOrder = -50;
+  mesh.name = 'clouds';
+
+  return {
+    mesh,
+    uniforms,
+    update(dt) {
+      // extremely slow drift keeps the sky alive without any CPU cost
+      mesh.position.x = Math.sin(performance.now() * 0.00002) * 40;
+    },
+    setSunDir(v) {
+      uniforms.uSunDir.value.copy(v).normalize();
+    },
+  };
+}
+
+function mulberry(a) {
+  return function () {
+    a |= 0; a = (a + 0x6d2b79f5) | 0;
+    let t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}

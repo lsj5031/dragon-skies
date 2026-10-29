@@ -1,0 +1,618 @@
+import * as THREE from 'three';
+import { clamp, smoothstep, framesAlong } from './util.js';
+
+const ZERO = new THREE.Vector3();
+
+/**
+ * A tube of fixed topology whose vertices are rewritten every frame.
+ * Used for the spine, neck, tail, limbs and wing bones — pre-allocating means
+ * deformation costs nothing but the vertex writes.
+ */
+export class Tube {
+  constructor({ rings, sides, name = 'tube', capStart = false, capEnd = false } = {}) {
+    this.rings = rings;
+    this.sides = sides;
+    this.capStart = capStart;
+    this.capEnd = capEnd;
+    const capVerts = (capStart ? 1 : 0) + (capEnd ? 1 : 0);
+    const vertCount = rings * sides + capVerts;
+    const pos = new Float32Array(vertCount * 3);
+    const col = new Float32Array(vertCount * 3);
+    const nrm = new Float32Array(vertCount * 3);
+    // (arc length along the tube, angle around it, local radius). The hide's scale lattice
+    // used world axes, which only worked where the tube happened to run along
+    // Z: on the belly the wrap angle collapsed to a constant, and over the neck
+    // and tail — the two most strongly banded parts of the painting's animal —
+    // the rows ran diagonally across the grain.
+    // The radius is in here because plate size has to follow the limb: at a
+    // fixed world size a hide that looks right over the ribs becomes long thin
+    // strips down a tail a third as thick.
+    const skn = new Float32Array(vertCount * 3);
+    // body-space uv: u runs tail->head, v runs around the barrel (v=0 back,
+    // v=0.5 belly). The skin shader uses it for scales and belly scutes.
+    const uv = new Float32Array(vertCount * 2);
+    for (let i = 0; i < rings; i++) {
+      for (let j = 0; j < sides; j++) {
+        const k = (i * sides + j) * 2;
+        uv[k] = i / (rings - 1);
+        uv[k + 1] = j / sides;
+        const v = (i * sides + j) * 3;
+        skn[v + 1] = j / sides;
+      }
+    }
+    const idx = [];
+    for (let i = 0; i < rings - 1; i++) {
+      for (let j = 0; j < sides; j++) {
+        const j2 = (j + 1) % sides;
+        const a = i * sides + j;
+        const b = i * sides + j2;
+        const c = (i + 1) * sides + j2;
+        const d = (i + 1) * sides + j;
+        // order chosen so the surface normal points outward
+        idx.push(a, c, b, a, d, c);
+      }
+    }
+    // optional caps: a single fan centre per end, so tubes never show their
+    // hollow inside through the muzzle or a stump
+    let next = rings * sides;
+    this.capStartAt = capStart ? next++ : -1;
+    this.capEndAt = capEnd ? next++ : -1;
+    // Cap winding is the *opposite* of the barrel's, and getting it wrong is
+    // invisible on a thin horn (radius ~0) but punches a hole in every blunt
+    // end: with the fan built the other way round the snout tip was back-face
+    // culled and the muzzle showed the sky through it.
+    if (capStart) {
+      for (let j = 0; j < sides; j++) {
+        const j2 = (j + 1) % sides;
+        idx.push(this.capStartAt, j, j2);
+      }
+    }
+    if (capEnd) {
+      const base = (rings - 1) * sides;
+      for (let j = 0; j < sides; j++) {
+        const j2 = (j + 1) % sides;
+        idx.push(this.capEndAt, base + j2, base + j);
+      }
+    }
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.BufferAttribute(pos, 3).setUsage(THREE.DynamicDrawUsage));
+    geo.setAttribute('color', new THREE.BufferAttribute(col, 3).setUsage(THREE.DynamicDrawUsage));
+    geo.setAttribute('normal', new THREE.BufferAttribute(nrm, 3).setUsage(THREE.DynamicDrawUsage));
+    geo.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
+    geo.setAttribute('aSkin', new THREE.BufferAttribute(skn, 3).setUsage(THREE.DynamicDrawUsage));
+    geo.setIndex(idx);
+    this.geometry = geo;
+    this.geo = geo;
+    this.name = name;
+    this._frames = null;
+  }
+
+  /**
+   * @param {THREE.Vector3[]} path      centre line, one point per ring
+   * @param {object} o
+   *   radii    number[]  half width per ring (side axis)
+   *   radiiY   number[]  half height per ring (up axis)
+   *   top/belly/side  THREE.Color  colour ramp around the circumference
+   *   ramp     optional [[c, Color], ...] replacing the three-stop ramp
+   *   stripe   number[]  per-ring darkening 0..1
+   *   flatten  number[]  per-ring belly flattening 0..1
+   *   square   number[]  0 = round section, 1 = slab-sided superellipse
+   *   offsetY  number[]  per-ring vertical shift of the cross-section
+   */
+  set(path, o) {
+    const { sides, rings } = this;
+    if (path.length !== rings) {
+      throw new Error(`${this.name}: path has ${path.length} points but the tube was built for ${rings} rings`);
+    }
+    const pos = this.geo.attributes.position.array;
+    const col = this.geo.attributes.color.array;
+    const nrm = this.geo.attributes.normal.array;
+    const fr = framesAlong(path);
+    const tmp = new THREE.Vector3();
+    const rad = new THREE.Vector3();
+    const skn = this.geo.attributes.aSkin.array;
+    // arc length measured from the *start* of the path, so the plates keep a
+    // constant size in world units all the way down a tapering limb
+    let arc = 0;
+    for (let i = 0; i < rings; i++) {
+      if (i > 0) arc += path[i].distanceTo(path[i - 1]);
+      const rad = o.radii[i];
+      for (let j = 0; j < sides; j++) {
+        const v = (i * sides + j) * 3;
+        skn[v] = arc;
+        skn[v + 2] = rad;
+      }
+    }
+
+    for (let i = 0; i < rings; i++) {
+      const f = fr[Math.min(i, fr.length - 1)];
+      const rx = o.radii[i];
+      const ry = o.radiiY ? o.radiiY[i] : rx;
+      const offY = o.offsetY ? o.offsetY[i] : 0;
+      const flat = o.flatten ? o.flatten[i] : 0;
+      const stripe = o.stripe ? o.stripe[i] : 0;
+      const cTop = o.top, cSide = o.side, cBelly = o.belly;
+
+      const sq = o.square ? o.square[i] : 0;
+      for (let j = 0; j < sides; j++) {
+        const th = (j / sides) * Math.PI * 2;
+        const ccu = Math.cos(th), csu = Math.sin(th);
+        // superellipse: blowing the exponent out past 2 turns the section from
+        // an ellipse into a slab, which is what gives a skull its flat planes
+        const e = sq > 0 ? 2 / (2 + sq * 5.5) : 1;
+        let cu = ccu, su = csu;
+        if (sq > 0) {
+          cu = (cu < 0 ? -1 : 1) * Math.pow(Math.abs(cu), e);
+          su = (su < 0 ? -1 : 1) * Math.pow(Math.abs(su), e);
+        }
+        // squashed underneath so the belly reads flat and heavy
+        let rr = 1;
+        const down = clamp(-cu, 0, 1);
+        rr *= 1 + flat * down * 0.55;
+        tmp.copy(f.up).multiplyScalar(cu * ry * rr + offY)
+          .addScaledVector(f.side, su * rx * rr);
+        // Surface normal from the section's own gradient, not from the radial
+        // direction. On a round section the two are identical, so this is a
+        // no-op for every limb and horn; on a slab-sided one (the skull) they
+        // differ by up to 40 degrees, and the radial normal shades a box as if
+        // it were a cylinder — which is why the head had no planes and no
+        // crease at the brow however boxy its stations were made.
+        //
+        // For x = a·|sin|^e, y = b·|cos|^e the implicit exponent is p = 2/e,
+        // so the normal goes as |sin|^(2-e) across and |cos|^(2-e) up.
+        const ne = 2 - e;
+        const nx = (su < 0 ? -1 : 1) * Math.pow(Math.abs(su), ne) / (rx || 1);
+        const ny = (cu < 0 ? -1 : 1) * Math.pow(Math.abs(cu), ne) / (ry || 1);
+        rad.copy(f.up).multiplyScalar(ny).addScaledVector(f.side, nx).normalize();
+        const p = path[i];
+        const k = (i * sides + j) * 3;
+        pos[k] = p.x + tmp.x;
+        pos[k + 1] = p.y + tmp.y;
+        pos[k + 2] = p.z + tmp.z;
+        nrm[k] = rad.x; nrm[k + 1] = rad.y; nrm[k + 2] = rad.z;
+
+        // Circumferential colour ramp around the section (c = cos(theta), +1
+        // at the spine, 0 at the widest point, -1 at the belly).
+        //
+        // Three stops is not enough for the reference's hide, which runs taupe
+        // at the spine, taupe to the widest point, then *orange* on the flank
+        // and cream only at the throat: with top/side/belly the orange can
+        // only occupy the whole lower half, so the flank went cream and the
+        // back went rust. `ramp` is an optional [c, colour] list, descending,
+        // interpolated linearly between its stops.
+        const c = ccu;
+        let r, g, b;
+        // `ramp` may also be a function of the ring index, so a surface can
+        // change its colour split along its length — the skull needs a grey
+        // muzzle and an orange cheek, which one circumferential ramp cannot do.
+        if (o.ramp) {
+          const R = typeof o.ramp === 'function' ? o.ramp(i) : o.ramp;
+          let s = 0;
+          while (s < R.length - 2 && c < R[s + 1][0]) s++;
+          const [c0, k0] = R[s], [c1, k1] = R[s + 1];
+          const span = c0 - c1;
+          const t = clamp(span > 1e-6 ? (c0 - c) / span : 0, 0, 1);
+          r = k0.r + (k1.r - k0.r) * t;
+          g = k0.g + (k1.g - k0.g) * t;
+          b = k0.b + (k1.b - k0.b) * t;
+        } else if (c >= 0) {
+          const t = smoothstep(0.0, 1.0, c);
+          r = cSide.r + (cTop.r - cSide.r) * t;
+          g = cSide.g + (cTop.g - cSide.g) * t;
+          b = cSide.b + (cTop.b - cSide.b) * t;
+        } else {
+          const t = smoothstep(0.0, 1.0, -c);
+          r = cSide.r + (cBelly.r - cSide.r) * t;
+          g = cSide.g + (cBelly.g - cSide.g) * t;
+          b = cSide.b + (cBelly.b - cSide.b) * t;
+        }
+        const dark = 1 - stripe * 0.85;
+        col[k] = r * dark; col[k + 1] = g * dark; col[k + 2] = b * dark;
+      }
+    }
+    // cap centres
+    if (this.capStartAt >= 0) {
+      const i = this.capStartAt;
+      skn[i * 3] = 0; skn[i * 3 + 1] = 0.5; skn[i * 3 + 2] = o.radii[0];
+      const p0 = path[0];
+      const f0 = fr[0];
+      pos[i * 3] = p0.x - f0.tangent.x * 0.01;
+      pos[i * 3 + 1] = p0.y - f0.tangent.y * 0.01;
+      pos[i * 3 + 2] = p0.z - f0.tangent.z * 0.01;
+      nrm[i * 3] = -f0.tangent.x; nrm[i * 3 + 1] = -f0.tangent.y; nrm[i * 3 + 2] = -f0.tangent.z;
+      col[i * 3] = o.side.r * 0.9; col[i * 3 + 1] = o.side.g * 0.9; col[i * 3 + 2] = o.side.b * 0.9;
+    }
+    if (this.capEndAt >= 0) {
+      const i = this.capEndAt;
+      skn[i * 3] = arc; skn[i * 3 + 1] = 0.5; skn[i * 3 + 2] = o.radii[rings - 1];
+      const p1 = path[rings - 1];
+      const f1 = fr[fr.length - 1];
+      pos[i * 3] = p1.x + f1.tangent.x * 0.01;
+      pos[i * 3 + 1] = p1.y + f1.tangent.y * 0.01;
+      pos[i * 3 + 2] = p1.z + f1.tangent.z * 0.01;
+      nrm[i * 3] = f1.tangent.x; nrm[i * 3 + 1] = f1.tangent.y; nrm[i * 3 + 2] = f1.tangent.z;
+      col[i * 3] = o.belly.r * 0.9; col[i * 3 + 1] = o.belly.g * 0.9; col[i * 3 + 2] = o.belly.b * 0.9;
+    }
+
+    this.geo.attributes.position.needsUpdate = true;
+    this.geo.attributes.color.needsUpdate = true;
+    this.geo.attributes.normal.needsUpdate = true;
+    this.geo.attributes.aSkin.needsUpdate = true;
+    this.geo.computeBoundingSphere();
+    return this;
+  }
+}
+
+/**
+ * The wing membrane.
+ *
+ * Built as a fan of "ribs": the leading edge plus one rib per finger plus a rib
+ * that runs to the hip. Between neighbouring ribs the surface is interpolated,
+ * with a scallop pulled in toward the wrist along the trailing edge and a lag
+ * term that lets the sheet trail behind the bones as the wing beats.
+ */
+export class Membrane {
+  constructor({ ribs = 5, spans = 22, cols = 4, name = 'membrane' } = {}) {
+    this.ribs = ribs;
+    this.spans = spans;   // samples along each rib
+    this.cols = cols;     // interpolated columns between neighbouring ribs
+    this.totalCols = (ribs - 1) * cols + 1;
+    const vertCount = this.totalCols * spans;
+    const pos = new Float32Array(vertCount * 3);
+    const col = new Float32Array(vertCount * 3);
+    const idx = [];
+    for (let c = 0; c < this.totalCols - 1; c++) {
+      for (let k = 0; k < spans - 1; k++) {
+        const a = c * spans + k;
+        const b = (c + 1) * spans + k;
+        const d = c * spans + k + 1;
+        const e = (c + 1) * spans + k + 1;
+        idx.push(a, d, e, a, e, b);
+      }
+    }
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.BufferAttribute(pos, 3).setUsage(THREE.DynamicDrawUsage));
+    geo.setAttribute('color', new THREE.BufferAttribute(col, 3).setUsage(THREE.DynamicDrawUsage));
+    geo.setIndex(idx);
+    this.geo = geo;
+    this.geometry = geo;
+    this.name = name;
+    this._prev = null;   // lagged positions for the billow
+    this._cur = new Float32Array(vertCount * 3);
+  }
+
+  /**
+   * @param {THREE.Vector3[][]} ribPoints  ribPoints[rib][span]
+   * @param {object} o  { wrist, scallop, lag, sag, cNear, cFar, cEdge, edgeT }
+   */
+  update(ribPoints, o, dt) {
+    const { spans, cols, totalCols, ribs } = this;
+    const tmp = new THREE.Vector3();
+    const dirTmp = new THREE.Vector3();
+    const wrist = o.wrist;
+
+    for (let c = 0; c < totalCols; c++) {
+      const ribA = Math.min(ribs - 1, Math.floor(c / cols));
+      const ribB = Math.min(ribs - 1, ribA + 1);
+      const t = (c % cols) / cols;
+      const ribF = c / (totalCols - 1);   // 0 at the leading edge, 1 at the hip
+      const ease = t * t * (3 - 2 * t);
+      for (let k = 0; k < spans; k++) {
+        const A = ribPoints[ribA][k];
+        const B = ribPoints[ribB][k];
+        tmp.lerpVectors(A, B, ease);
+
+        const v = k / (spans - 1);
+        // scalloped trailing edge: the sheet dips in between finger tips. Kept
+        // shallow and late — a deep scallop leaves the finger bones poking out
+        // past the sheet as bare spikes, which reads as a skeleton
+        // panels 0..2 are the finger webs; panel 3 is the sheet back to the
+        // body, whose edge is the flank and must not be notched
+        // ribA 0 is the web between the leading digit and the first free one.
+        // It used to be skipped, which left the biggest panel on the wing with
+        // a dead-straight margin — the one margin the painting scallops
+        // hardest, a deep V running back toward the wrist.
+        if (ribA >= 0 && ribA <= 3 && o.scallop > 0) {
+          const bulge = Math.sin(Math.PI * t);
+          // 0.30, not 0.62: starting the bite this early inside the rib makes
+          // the margin a broad smooth arc instead of a sharp notch at each tip.
+          // The painting's webs are deep but *gentle* — a shallow, wide scoop
+          // across the whole panel, where a late falloff draws a sawtooth.
+          const outer = smoothstep(0.30, 1.0, v);
+          const amt = o.scallop * bulge * outer;
+          if (amt > 0.0001 && wrist) {
+            const dir = dirTmp.subVectors(wrist, tmp).normalize();
+            tmp.addScaledVector(dir, amt);
+          }
+        }
+        // Sag: the sheet bows out of the bone plane. The profile is smooth over
+        // the whole fan — keying it to the position *inside* a panel (as the
+        // first version did) corrugates the wing into per-panel ridges instead
+        // of one continuous sheet. `billow` is the wing's own down-normal, so
+        // the bow travels with the sheet when the wing rolls up on edge.
+        if (o.sag) {
+          // Billow *per panel*, peaking halfway between two digits and zero on
+          // the bones. A single dome across the whole fan (keyed to ribF) left
+          // every panel a flat ruled surface, so the sheet read as folded paper
+          // with a hard crease at each finger.
+          const spanShape = 0.42 + 0.58 * Math.sin(Math.PI * clamp(ribF, 0, 1));
+          // zero *on* the bones: any bow at the rib pushes the sheet past the
+          // finger tube and hides it from the far side
+          const panelShape = Math.sin(Math.PI * t);
+          // the bow sits forward of mid-chord, so the wing reads as an aerofoil
+          // rather than a hammock
+          const chordShape = Math.sin(Math.PI * Math.pow(v, 0.68));
+          tmp.addScaledVector(o.billow ?? ZERO, o.sag * spanShape * panelShape * chordShape);
+        }
+        // Soft spanwise wrinkles. The plagiopatagium is one patch of sheet
+        // stretched between the arm and the flank, and with only a single dome
+        // of sag it lit as one flat plane — the biggest pale surface on the
+        // animal, and the one that read as paper. Two or three shallow folds
+        // across the chord give it something to shade.
+        if (o.ripple) {
+          const tw = t;
+          const rip = Math.sin(Math.PI * 3.1 * tw + 0.55) * 0.62
+            + Math.sin(Math.PI * 5.3 * tw + 1.9) * 0.26;
+          const ends = Math.pow(Math.max(0, Math.sin(Math.PI * v)), 0.7);
+          tmp.addScaledVector(o.billow ?? ZERO, o.ripple * rip * ends);
+        }
+        const idx = (c * spans + k) * 3;
+        this._cur[idx] = tmp.x;
+        this._cur[idx + 1] = tmp.y;
+        this._cur[idx + 2] = tmp.z;
+      }
+    }
+
+    const pos = this.geo.attributes.position.array;
+    if (!this._prev || dt <= 0) {
+      pos.set(this._cur);
+      this._prev = Float32Array.from(this._cur);
+    } else {
+      // One-pole lag: the membrane trails the bones, which is what makes a
+      // beating wing look like cloth instead of cardboard.
+      //
+      // lagFrac is a *time constant*, not a weight: it divides the smoothing
+      // rate, so a small value means "locked to the bone". Using it as a plain
+      // blend weight instead would make small values mean "never moves", and
+      // every vertex pinned to a bone would freeze in place while the skeleton
+      // flew out from under it.
+      const lambda = o.lagLambda ?? 26;
+      for (let i = 0; i < pos.length; i += 3) {
+        const lag = Math.max(0.05, o.lagFrac ? o.lagFrac[i / 3] : 0.3);
+        const w = 1 - Math.exp(-(lambda / lag) * dt);
+        this._prev[i] += (this._cur[i + 0] - this._prev[i]) * w;
+        this._prev[i + 1] += (this._cur[i + 1] - this._prev[i + 1]) * w;
+        this._prev[i + 2] += (this._cur[i + 2] - this._prev[i + 2]) * w;
+      }
+      pos.set(this._prev);
+    }
+
+    // Colour. The reference sheet is bleached cream along the leading edge and
+    // the outer panel, and only picks up warmth as it runs back toward the body
+    // — so the gradient is inverted relative to how a cloth wing would shade.
+    const col = this.geo.attributes.color.array;
+    const ca = o.cNear ?? new THREE.Color('#fbead2');   // leading edge / outer panel
+    const cb = o.cFar ?? new THREE.Color('#eaba7f');    // toward the trailing edge
+    const cc = o.cEdge ?? new THREE.Color('#a3622b');   // rim shade
+    const vein = o.cVein ?? new THREE.Color('#c07f43');
+    const cd = o.cDeep ?? new THREE.Color('#d69a55');   // where it folds on the body
+    for (let c = 0; c < totalCols; c++) {
+      const ribF = c / (totalCols - 1);
+      // which panel of the wing we are in, and where inside it
+      const panelT = (c % cols) / cols;
+      for (let k = 0; k < spans; k++) {
+        const v = k / (spans - 1);
+        const i = (c * spans + k) * 3;
+
+        // base wash
+        // The chord-wise gradient is what the eye actually reads on a wing:
+        // bleached along the leading edge, warming all the way back to the
+        // trailing margin. Keyed to ribF (lead -> body) it starts at the arm,
+        // not at 62% of the way back, so the whole inner sheet carries it.
+        // 0.85 of the way to the warm root, not 0.55: on the painting the
+        // plagiopatagium — the panel between the arm and the flank — is
+        // distinctly *orange*, and only the digit fan is bleached cream. At
+        // 0.55 the whole sheet read as one pale colour with a faint wash at
+        // the far edge.
+        const kRoot = smoothstep(0.06, 0.92, ribF) * 0.85;
+        let r = ca.r + (cd.r - ca.r) * kRoot;
+        let g = ca.g + (cd.g - ca.g) * kRoot;
+        let b = ca.b + (cd.b - ca.b) * kRoot;
+        // The sheet warms where it folds into the arm and the body and bleaches
+        // out along the outer web. The old gradient ran the other way, so the
+        // tips were tan and the wrist was paper.
+        const tail = smoothstep(0.62, 0.02, v) * 0.24;
+        r += (cb.r - r) * tail; g += (cb.g - g) * tail; b += (cb.b - b) * tail;
+
+        // veins: soft darkening along the bones, plus fine streaking running
+        // outward from the wrist like a real blood supply
+        const bone = Math.pow(1 - Math.sin(Math.PI * Math.min(1, panelT * 1.02)), 2.6);
+        // A thin rim, not a wash: the painting's outer panels are the palest
+        // thing on the animal, and holding a brown gradient over the last 40%
+        // of every rib turned the digit fan salmon.
+        const edge = smoothstep(0.80, 1.0, v);
+        // a few soft rays, not a 44-cycle comb — the fine version aliased into
+        // a starburst of hard lines across the sheet
+        const streak = Math.pow(Math.abs(Math.sin(v * 9.0 + ribF * 4.0)), 6) * (0.25 + 0.75 * v);
+        // The reference sheet is pale almost everywhere: the bones are dark
+        // lines *on* cream, not a brown wash over it. Weighting the vein this
+        // heavily (it used to be 0.72/0.62) turned the whole wing the colour of
+        // the bones.
+        const mixv = clamp(bone * 0.66 + edge * 0.24 + streak * 0.10, 0, 1);
+        r += (vein.r - r) * mixv;
+        g += (vein.g - g) * mixv;
+        b += (vein.b - b) * mixv;
+
+        // Thin hide lights from the inside: a soft bloom in the middle of each
+        // panel, away from the bones, following the panel rather than the
+        // sheet. That is what keeps the big pale areas from reading as paper.
+        const glow = Math.sin(Math.PI * panelT) * Math.sin(Math.PI * Math.min(1, v * 1.12));
+        r += 0.060 * glow; g += 0.048 * glow; b += 0.034 * glow;
+
+        // the very outer edge shade, so the silhouette reads defined — a thin
+        // rim, not a wash: at 0.62 over the last 14% it painted a brown border
+        // round every panel
+        const rim = smoothstep(0.93, 1.0, v) * 0.38;
+        r += (cc.r - r) * rim; g += (cc.g - g) * rim; b += (cc.b - b) * rim;
+
+        // mottling so the big sheet never reads as one flat colour swatch. The
+        // first term is deliberately low-frequency: on a six-unit wing the fine
+        // terms are sub-pixel and did nothing at chase distance, which is where
+        // the sheet read as a single flat peach silhouette.
+        const m = 1 + 0.060 * Math.sin(ribF * 6.3 + v * 4.1)
+          + 0.035 * Math.sin(ribF * 17.0 + v * 23.0) + 0.02 * Math.sin(v * 61.0);
+        col[i] = r * m; col[i + 1] = g * m; col[i + 2] = b * m;
+      }
+    }
+
+    this.geo.attributes.position.needsUpdate = true;
+    this.geo.attributes.color.needsUpdate = true;
+    this.geo.computeVertexNormals();
+    this.geo.computeBoundingSphere();
+  }
+}
+
+/**
+ * A row of dorsal spikes, all placed from the spine each frame.
+ *
+ * These are real 3D blades — a flattened cone swept back along the body — not
+ * single triangles. A flat triangle is degenerate from most angles (and reads
+ * as a hairline head-on), which is exactly how the first version vanished.
+ */
+export class SpikeStrip {
+  constructor(count, name = 'spikes', { sides = 5, rings = 5 } = {}) {
+    this.count = count;
+    this.sides = sides;
+    this.sidesN = sides;
+    this.ringsN = rings;
+    const per = sides * rings;
+    this.per = per;
+    const vertCount = count * per;
+    const pos = new Float32Array(vertCount * 3);
+    const nrm = new Float32Array(vertCount * 3);
+    const col = new Float32Array(vertCount * 3);
+    // the template: unit-length cone along +Z, unit base radius, tapering to a
+    // point. Every spike is this shape, placed by a basis built per frame.
+    this.local = new Float32Array(per * 3);
+    for (let r = 0; r < rings; r++) {
+      const t = r / (rings - 1);
+      const rad = Math.pow(1 - t, 0.85) * 0.5 + 0.002;
+      for (let s = 0; s < sides; s++) {
+        const a = (s / sides) * Math.PI * 2;
+        const k = (r * sides + s) * 3;
+        this.local[k] = Math.cos(a) * rad;
+        this.local[k + 1] = Math.sin(a) * rad;
+        this.local[k + 2] = t;
+      }
+    }
+    // Closed body: quads round the barrel plus a base cap, so no back face
+    // shows through when the blade is seen from below.
+    //
+    // Winding is the reverse of Tube's. Tube lays its ring out as
+    // (side, up, tangent); this one lays it out as (across, tangent, dir), and
+    // those two are opposite-handed — so the same triangle order that is
+    // outward-facing on a limb would put every crest blade inside-out and
+    // backface-cull the entire ridge away.
+    //
+    // One template, repeated per spike with the vertex block's offset baked in.
+    // Sharing a single un-offset template makes every blade draw the *first*
+    // spike's vertices, so the whole ridge collapses onto one spike at the tail.
+    const idx = [];
+    for (let i = 0; i < count; i++) {
+      const o = i * per;
+      for (let r = 0; r < rings - 1; r++) {
+        for (let s = 0; s < sides; s++) {
+          const s2 = (s + 1) % sides;
+          const a = o + r * sides + s;
+          const b = o + r * sides + s2;
+          const c = o + (r + 1) * sides + s2;
+          const d = o + (r + 1) * sides + s;
+          idx.push(a, b, c, a, c, d);
+        }
+      }
+      for (let s = 0; s < sides; s++) {
+        const s2 = (s + 1) % sides;
+        idx.push(o, o + s2, o + s);
+      }
+    }
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.BufferAttribute(pos, 3).setUsage(THREE.DynamicDrawUsage));
+    geo.setAttribute('normal', new THREE.BufferAttribute(nrm, 3).setUsage(THREE.DynamicDrawUsage));
+    geo.setAttribute('color', new THREE.BufferAttribute(col, 3).setUsage(THREE.DynamicDrawUsage));
+    geo.setIndex(idx);
+    this.geo = geo;
+    this.geometry = geo;
+    this.name = name;
+    this._x = new THREE.Vector3();
+    this._y = new THREE.Vector3();
+  }
+
+  /** bases/dirs/across: unit vectors in body space; heights/widths: number[] */
+  set(bases, dirs, across, heights, widths, color, colorTip) {
+    const pos = this.geo.attributes.position.array;
+    const col = this.geo.attributes.color.array;
+    const local = this.local;
+    const per = this.per;
+    for (let i = 0; i < this.count; i++) {
+      const b = bases[i];
+      const ty = this._y.copy(dirs[i]).normalize();
+      const tx = this._x.copy(across[i]);
+      tx.addScaledVector(ty, -tx.dot(ty));
+      if (tx.lengthSq() < 1e-8) tx.set(1, 0, 0).addScaledVector(ty, -ty.x);
+      tx.normalize();
+      // third axis so the blade has thickness across the ridge
+      const tz = new THREE.Vector3().crossVectors(ty, tx).normalize();
+      const h = heights[i];
+      // the section is an ellipse: thin across the body (tx), broad along it
+      // (tz), so the spike reads as a blade rather than a thorn
+      const halfWide = widths[i] * 0.5;
+      // 0.24 of the width, not 0.16: a blade seen from straight above is a
+      // hairline, and the chase camera spends most of its time looking down the
+      // back — the ridge read as a dashed line pencilled along the spine.
+      const halfThick = widths[i] * 0.24;
+      const o = i * per * 3;
+      for (let v = 0; v < per; v++) {
+        const k = v * 3;
+        const lx = local[k] * halfThick * 2, ly = local[k + 1] * halfWide * 2, lz = local[k + 2] * h;
+        const j = o + k;
+        pos[j] = b.x + tx.x * lx + tz.x * ly + ty.x * lz;
+        pos[j + 1] = b.y + tx.y * lx + tz.y * ly + ty.y * lz;
+        pos[j + 2] = b.z + tx.z * lx + tz.z * ly + ty.z * lz;
+        const t = local[k + 2];
+        const cr = color.r + (colorTip.r - color.r) * t;
+        const cg = color.g + (colorTip.g - color.g) * t;
+        const cb = color.b + (colorTip.b - color.b) * t;
+        col[j] = cr; col[j + 1] = cg; col[j + 2] = cb;
+      }
+    }
+    this.geo.attributes.position.needsUpdate = true;
+    this.geo.attributes.color.needsUpdate = true;
+    this.geo.computeVertexNormals();
+    this.geo.computeBoundingSphere();
+  }
+}
+
+/** static tapered cone/thorn, built once and re-used for claws, horns, teeth */
+export function makeCone({ length = 1, radius = 0.1, sides = 6, curve = 0.25, tipBend = 0 } = {}) {
+  const rings = 7;
+  const capped = true;
+  const path = [];
+  const radii = [];
+  for (let i = 0; i < rings; i++) {
+    const t = i / (rings - 1);
+    // curve is proportional to the cone's length, so a short claw curls a
+    // little and a long horn curls a lot
+    const bend = curve * length * t * t;
+    path.push(new THREE.Vector3(tipBend * t * t, bend, t * length));
+    radii.push(radius * Math.pow(1 - t, 0.85) + 0.004);
+  }
+  const tube = new Tube({ rings, sides, capStart: capped, capEnd: capped });
+  tube.set(path, {
+    radii,
+    radiiY: radii,
+    top: new THREE.Color('#ffffff'),
+    side: new THREE.Color('#ffffff'),
+    belly: new THREE.Color('#ffffff'),
+  });
+  return tube.geometry;
+}

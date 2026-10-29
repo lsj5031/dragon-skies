@@ -1,0 +1,162 @@
+import { clamp } from './dragon/util.js';
+
+/**
+ * Landmark tour: an autopilot that loops the ten named places while the camera
+ * follows. It is a *pilot*, not a rail — it feeds the same intent layer the
+ * keyboard does (turn / pitch / manual), so the flight model still does the
+ * banking, the wing beats and the terrain following. Nothing here teleports the
+ * animal; every leg is flown.
+ *
+ * The route is rebuilt from the dragon's current position each time the tour
+ * starts (nearest neighbour), because the gazetteer's own order zig-zags across
+ * the island and a fixed order can put a 1.5 km leg right after a 200 m one.
+ */
+
+const TAU = Math.PI * 2;
+const wrap = (a) => ((a + Math.PI) % TAU + TAU) % TAU - Math.PI;
+
+/** least-distance ordering of the landmarks from a starting point */
+function nearestNeighbour(places, from) {
+  const left = places.slice();
+  const order = [];
+  let x = from.x, z = from.z;
+  while (left.length) {
+    let best = 0, bestD = Infinity;
+    for (let i = 0; i < left.length; i++) {
+      const d = (left[i].x - x) ** 2 + (left[i].z - z) ** 2;
+      if (d < bestD) { bestD = d; best = i; }
+    }
+    const p = left.splice(best, 1)[0];
+    order.push(p);
+    x = p.x; z = p.z;
+  }
+  return order;
+}
+
+export function createTour({ dragon, map, places, playerInput, onToast = null }) {
+  const d = dragon.instance ?? dragon;
+  const flight = d.flight;
+
+  // The tour gets its own intent object and takes over `flight.input` while it
+  // is running. Writing into the keyboard layer's state would corrupt it: the
+  // player's `manual` flag and held-key set would then disagree until the next
+  // key event.
+  const input = { turn: 0, pitch: 0, sprint: false, manual: false };
+  const state = {
+    active: false,
+    order: [],
+    index: 0,
+    grace: 0,
+    // clearance over the taller of the ground here and at the landmark
+    altitude: 62,
+  };
+
+  const current = () => state.order[state.index] ?? null;
+
+  function announce() {
+    const p = current();
+    if (p && onToast) onToast(`${p.name} · ${state.index + 1}/${state.order.length}`);
+  }
+
+  function start() {
+    if (state.active || !places.length) return false;
+    if (flight.perched) flight.takeOff();
+    if (flight.landing) flight.landing = null;
+    state.order = nearestNeighbour(places, flight.position);
+    state.index = 0;
+    state.active = true;
+    // Starting with a flight key already down should not cancel the tour on
+    // the very next frame; the same key *pressed later* should.
+    state.grace = 0.5;
+    input.turn = 0;
+    input.pitch = 0;
+    input.sprint = false;
+    input.manual = true;
+    flight.input = input;
+    announce();
+    return true;
+  }
+
+  function stop(reason = null) {
+    if (!state.active) return;
+    state.active = false;
+    flight.input = playerInput;
+    input.turn = 0;
+    input.pitch = 0;
+    input.sprint = false;
+    input.manual = false;
+    if (reason && onToast) onToast(reason);
+  }
+
+  function advance() {
+    state.index = (state.index + 1) % state.order.length;
+    announce();
+  }
+
+  /**
+   * One simulation step of the autopilot. The caller runs this *before*
+   * `dragon.update`, so the same frame the tour writes is the frame the flight
+   * model reads.
+   */
+  function update(dt) {
+    if (!state.active) return;
+    state.grace = Math.max(0, state.grace - dt);
+    if (!state.order.length) return;
+    // A flight key takes the animal back. Checked on the intent layer rather
+    // than on raw key events, so holding W and tapping T starts the tour (grace)
+    // while a press *during* the tour cancels it.
+    if (state.grace <= 0 && playerInput.manual) { stop('Free flight'); return; }
+
+    let target = current();
+    input.turn = 0;
+    for (let guard = 0; guard < 2; guard++) {
+      const dx = target.x - flight.position.x;
+      const dz = target.z - flight.position.z;
+      const dist = Math.hypot(dx, dz);
+      const err = wrap(Math.atan2(dx, dz) - flight.heading);
+
+      // Arrive *inside* the discovery radius: the tour is also the easiest way
+      // to chart the island, and turning away at a polite distance would fly
+      // past every landmark without ever naming one.
+      const arrived = dist < Math.max(60, target.r * 0.8);
+      // passed it and it is now behind the wing: no point circling back through
+      // a 180-degree turn for a landmark the camera has already flown past
+      const behind = dist < 400 && Math.abs(err) > 2.4;
+      if (!arrived && !behind) {
+        input.turn = clamp(err * 1.8, -1, 1);
+        break;
+      }
+      advance();
+      target = current();
+      if (!target) return;
+    }
+
+    // Altitude is held against the landmark's own ground, not the ground below:
+    // a sea-level beacon and an ice palace on a 200 m shelf want the same
+    // clearance, and 62 m is above every spire on the route. Computed after the
+    // route check so a skipped landmark cannot leave one frame of pitch aimed
+    // at the place we are no longer going to.
+    const altHere = map.heightAt(flight.position.x, flight.position.z);
+    const altThere = map.heightAt(target.x, target.z);
+    const aimAlt = Math.max(altHere, altThere, 4) + state.altitude;
+    input.pitch = clamp((aimAlt - flight.position.y) * 0.030, -0.85, 0.85);
+    input.sprint = false;
+    input.manual = true;
+  }
+
+  return {
+    input,
+    state,
+    start,
+    stop,
+    update,
+    get active() { return state.active; },
+    get label() {
+      if (!state.active) return null;
+      const p = current();
+      return p ? `tour ${state.index + 1}/${state.order.length}` : 'tour';
+    },
+    /** the landmark the autopilot is currently flying toward */
+    get target() { return current(); },
+  };
+}

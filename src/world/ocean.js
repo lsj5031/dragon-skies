@@ -1,0 +1,193 @@
+import * as THREE from 'three';
+import { PAL, toLinearVec3 } from '../palette.js';
+
+/**
+ * Stylised ocean.
+ *
+ * Long swells are displaced in the vertex shader (wavelengths stay well above
+ * the mesh cell size, so nothing aliases). All the fine detail — glitter, chop,
+ * foam — happens per pixel in the fragment shader, faded out with distance so
+ * the far water melts into the sky.
+ */
+export function createOcean({ size = 5200, segments = 420, sunDir, center = new THREE.Vector3() } = {}) {
+  const uniforms = {
+    uTime: { value: 0 },
+    uDeep: { value: new THREE.Vector3(...toLinearVec3(PAL.ocean.deep)) },
+    uMid: { value: new THREE.Vector3(...toLinearVec3(PAL.ocean.mid)) },
+    uShallow: { value: new THREE.Vector3(...toLinearVec3(PAL.ocean.shallow)) },
+    uFoam: { value: new THREE.Vector3(...toLinearVec3(PAL.ocean.foam)) },
+    uGlint: { value: new THREE.Vector3(...toLinearVec3(PAL.ocean.glint)) },
+    uHaze: { value: new THREE.Vector3(...toLinearVec3(PAL.sky.horizon)) },
+    uSeaHaze: { value: new THREE.Vector3(...toLinearVec3(PAL.sky.sea)) },
+    uSunDir: { value: sunDir.clone().normalize() },
+    uWaves: { value: 1.0 },
+    uNearFade: { value: 1.0 },
+  };
+
+  const mat = new THREE.ShaderMaterial({
+    uniforms,
+    side: THREE.DoubleSide,
+    fog: false,
+    vertexShader: /* glsl */ `
+      uniform float uTime;
+      uniform float uWaves;
+      varying vec3 vWorld;
+      varying vec3 vNormal;
+      varying float vCrest;
+      varying float vDist;
+
+      const int NW = 6;
+
+      float waveSum(vec2 p, float t, float dcam, out vec2 grad) {
+        vec2 dirs[NW];
+        dirs[0] = normalize(vec2( 0.92,  0.38));
+        dirs[1] = normalize(vec2( 0.68, -0.73));
+        dirs[2] = normalize(vec2( 0.10,  1.00));
+        dirs[3] = normalize(vec2(-0.66,  0.75));
+        dirs[4] = normalize(vec2( 0.42,  0.90));
+        dirs[5] = normalize(vec2( 0.99, -0.12));
+        float lens[NW]; lens[0]=610.0; lens[1]=370.0; lens[2]=228.0; lens[3]=146.0; lens[4]=92.0; lens[5]=58.0;
+        float amps[NW]; amps[0]=1.75;  amps[1]=1.25;  amps[2]=0.90;  amps[3]=0.60;  amps[4]=0.38;  amps[5]=0.22;
+        float spds[NW]; spds[0]=0.62;  spds[1]=0.70;  spds[2]=0.78;  spds[3]=0.88;  spds[4]=1.00;  spds[5]=1.15;
+
+        float h = 0.0;
+        grad = vec2(0.0);
+        for (int i = 0; i < NW; i++) {
+          // short swells fade away with distance: keeps the horizon clean
+          float fade = 1.0 - smoothstep(lens[i] * 2.0, lens[i] * 9.0, dcam);
+          float k = 6.2831853 / lens[i];
+          float ph = dot(p, dirs[i]) * k + t * spds[i] * k * 3.0;
+          float s = sin(ph);
+          float c = cos(ph);
+          float sharp = s * (0.88 + 0.12 * s * s);
+          float ds = c * (0.88 + 0.36 * s * s);
+          float a = amps[i] * fade;
+          h += a * sharp;
+          grad += dirs[i] * (k * a * ds);
+        }
+        return h;
+      }
+
+      void main() {
+        vec4 wp = modelMatrix * vec4(position, 1.0);
+        vec2 p = wp.xz;
+        float dcam = length((viewMatrix * wp).xyz);
+        vec2 grad;
+        float h = waveSum(p, uTime, dcam, grad) * uWaves;
+
+        vec3 pos = wp.xyz;
+        pos.y += h;
+
+        vWorld = pos;
+        vNormal = normalize(vec3(-grad.x, 1.0, -grad.y));
+        vCrest = h;
+        vDist = dcam;
+        gl_Position = projectionMatrix * viewMatrix * vec4(pos, 1.0);
+      }
+    `,
+    fragmentShader: /* glsl */ `
+      precision highp float;
+      varying vec3 vWorld;
+      varying vec3 vNormal;
+      varying float vCrest;
+      varying float vDist;
+      uniform vec3 uDeep, uMid, uShallow, uFoam, uGlint, uHaze, uSeaHaze, uSunDir;
+      uniform float uTime;
+
+      float hash(vec2 p) {
+        p = fract(p * vec2(123.34, 456.21));
+        p += dot(p, p + 45.32);
+        return fract(p.x * p.y);
+      }
+      float noise(vec2 p) {
+        vec2 i = floor(p), f = fract(p);
+        f = f * f * (3.0 - 2.0 * f);
+        return mix(mix(hash(i), hash(i + vec2(1,0)), f.x),
+                   mix(hash(i + vec2(0,1)), hash(i + vec2(1,1)), f.x), f.y);
+      }
+      float fbm(vec2 p) {
+        float a = 0.5, s = 0.0;
+        for (int i = 0; i < 3; i++) { s += a * noise(p); p *= 2.07; a *= 0.5; }
+        return s;
+      }
+
+      void main() {
+        vec3 toCam = cameraPosition - vWorld;
+        float dist = length(toCam);
+        vec3 V = normalize(toCam);
+        vec3 N = normalize(vNormal);
+        float nearFade = 1.0 - smoothstep(300.0, 1500.0, dist);
+
+        // ---- per-pixel chop: two scrolling noise layers tilt the surface
+        float chop = 0.0;
+        if (nearFade > 0.001) {
+          vec2 uv = vWorld.xz;
+          float t = uTime;
+          float n1 = noise(uv * 0.32 + vec2(t * 0.30, t * 0.18)) - 0.5;
+          float n2 = noise(uv * 0.11 - vec2(t * 0.16, t * 0.10)) - 0.5;
+          float n3 = noise(uv * 1.15 + vec2(-t * 0.65, t * 0.45)) - 0.5;
+          float n4 = noise(uv * 3.10 - vec2(t * 0.9, t * 0.7)) - 0.5;
+          vec2 slope = vec2(n1 * 0.50 + n3 * 0.34 + n4 * 0.22, n2 * 0.42 - n3 * 0.26 - n4 * 0.16) * nearFade * 2.1;
+          N = normalize(N + vec3(slope.x, 0.0, slope.y));
+          chop = (n1 * 0.5 + n2 * 0.3 + n3 * 0.4 + n4 * 0.3);
+        }
+
+        // ---- body colour: deep troughs, pale jade crests
+        vec3 col = mix(uDeep, uMid, smoothstep(-1.6, 0.5, vCrest));
+        col = mix(col, uShallow, smoothstep(0.55, 1.8, vCrest) * 0.75);
+        float fres = pow(1.0 - clamp(dot(N, V), 0.0, 1.0), 3.2);
+        col = mix(col, uSeaHaze, fres * 0.55);
+
+        // ---- sun glitter: tight specular, broken up by the chop
+        vec3 H = normalize(normalize(uSunDir) + V);
+        float ndh = max(dot(N, H), 0.0);
+        float spec = pow(ndh, 260.0);
+        float sparkle = smoothstep(-0.10, 0.30, chop);
+        col += uGlint * spec * (0.5 + 2.2 * sparkle);
+        col += uGlint * pow(ndh, 22.0) * 0.05;
+
+        // ---- foam: only on real crests, thin and streaky
+        float fn = fbm(vWorld.xz * 0.16 + vec2(uTime * 0.16, -uTime * 0.11));
+        float crest = smoothstep(2.35, 3.6, vCrest + fn * 1.15 - 0.5);
+        crest *= smoothstep(0.25, 0.6, fn + 0.2);
+        float micro = smoothstep(0.55, 0.95, chop + 0.5) * 0.16 * nearFade;
+        col = mix(col, uFoam, clamp(crest + micro, 0.0, 1.0) * 0.7);
+
+        // ---- haze into the horizon
+        col = mix(col, uSeaHaze, smoothstep(900.0, 2400.0, dist) * 0.55);
+        col = mix(col, uHaze, smoothstep(1500.0, 3400.0, dist) * 0.95);
+
+        gl_FragColor = vec4(col, 1.0);
+        #include <colorspace_fragment>
+      }
+    `,
+  });
+
+  const geo = new THREE.PlaneGeometry(size, size, segments, segments);
+  geo.rotateX(-Math.PI / 2);
+  const mesh = new THREE.Mesh(geo, mat);
+  mesh.frustumCulled = false;
+  mesh.position.copy(center);
+  mesh.name = 'ocean';
+
+  const cell = size / segments;
+  let sx = null, sz = null;
+
+  return {
+    mesh,
+    uniforms,
+    /** keeps the wave field continuous by snapping the plane to its own grid */
+    update(dt, camera) {
+      uniforms.uTime.value += dt;
+      const x = Math.round(camera.position.x / cell) * cell;
+      const z = Math.round(camera.position.z / cell) * cell;
+      if (sx === null || sx !== x || sz !== z) {
+        sx = x; sz = z;
+        mesh.position.set(x, 0, z);
+      }
+    },
+    setSunDir(v) {
+      uniforms.uSunDir.value.copy(v).normalize();
+    },
+  };
+}

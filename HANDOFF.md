@@ -1,0 +1,238 @@
+# Handoff — Dragon Skies
+
+_Last updated: 2026-10-29_
+
+## What this is
+
+A single-page three.js dragon flight sandbox built around a painted reference
+dragon. There are no imported models or animation clips: the animal is generated
+geometry driven by a forward-kinematic rig, and everything moves from control
+values each frame.
+
+The world is a 1.7 km hand-traced continent with ten landmarks, seven kingdoms,
+seven collectible eggs and five lower-detail dragons offshore. The player can
+fly, breathe fire, roar, land/perch, and carry boulders.
+
+`README.md` is the design record — it explains *why* the anatomy, palette,
+camera and flight model are shaped the way they are. This note is the working
+state: what changed, how to verify it, and what is still rough.
+
+## Run it
+
+```bash
+npm install
+npm run dev          # http://127.0.0.1:5173
+npm run build        # production bundle
+npm run preview      # http://127.0.0.1:4173
+```
+
+Requires Node and a local Chrome for the headless tools. `tools/*.mjs` hardcode
+`/Applications/Google Chrome.app/Contents/MacOS/Google Chrome` (macOS); change
+`CHROME` in each tool on another platform.
+
+URL flags:
+
+- `?q=low` — lighter terrain, fewer trees, fewer distant dragons.
+- `?dragon=0` — world only, no player dragon.
+- `?cam=orbit|head|cinematic` — initial camera mode.
+
+## Controls
+
+| key | action |
+| --- | --- |
+| `A` / `D` (or arrows) | bank and turn left / right |
+| `W` / `S` | dive / climb |
+| `Shift` | tuck wings and sprint |
+| `Space` | hard wing-beat burst |
+| `F` (hold) | fire |
+| `R` | roar |
+| `E` | land / take off |
+| `G` | grab / drop a boulder |
+| `C` | cinematic chase ↔ free orbit |
+| `H` | head close-up camera |
+| `N` | re-roll the autopilot's mood |
+| `M` | toggle the atlas |
+| `T` | toggle the landmark tour |
+| `Esc` | close the atlas / end the tour |
+
+Mouse drag and wheel orbit only while `C` has selected orbit mode.
+
+## Current state — what works
+
+- **Flight** — wander/soar/climb/glide/cruise/swoop autopilot, coordinated turns,
+  terrain clearance ahead of the nose, deterministic fixed-step simulation.
+- **Actions** — fire particles + flickering light, roar rings + camera shake,
+  landing/perching, boulder carry/drop.
+- **Exploration** — egg collection, place and region discovery, minimap with
+  biome raster, egg rings, landmark dots and discovered region labels.
+- **Atlas (`M`)** — paused full-screen chart, click a charted landmark to fast
+  travel. Undiscovered places remain anonymous and unclickable.
+- **Landmark tour (`T`)** — nearest-neighbour autopilot loop over all ten
+  landmarks, flown through the normal flight model, with landmark discovery.
+- **HUD** — toasts, egg/place counters, mode line (`atlas`, `tour n/10`, or the
+  camera mode).
+
+## Changes in the most recent session
+
+### 1. Atlas mode (`M`)
+
+- `src/ui/hud.js` builds the overlay, lazily rasterises the island at 560 px on
+  first open (over a painted sea), then caches it.
+- Draws discovered regions, charted landmark names/dots, all eggs (hollow once
+  collected) and the dragon's heading arrow.
+- A real mouse click resolves the nearest landmark dot; charted places travel,
+  uncharted places show a warning note in the panel.
+- Pausing is implemented in `src/main.js`: `advance()` returns immediately when
+  `hud.atlasOpen` is true, so no simulation time accumulates while the chart is
+  open.
+- Fast travel is `travelTo()` in `src/main.js`: 150 m out along the current
+  heading, 58 m above the higher of the two ground samples, speed 20 m/s,
+  `nextModeIn = 10`, controls reset, camera snapped behind the animal.
+
+### 2. Landmark tour (`T`)
+
+- New `src/tour.js`. It does **not** teleport or animate on rails; it writes the
+  same `{ turn, pitch, sprint, manual }` intent object the keyboard writes.
+- The tour swaps `flight.input` to its own object while running and restores the
+  player's `input.state` on stop, so the keyboard layer's held-key state is never
+  corrupted.
+- Route: nearest-neighbour ordering from the dragon's position at start.
+- Leg ends when within `max(60, r * 0.8)` of the landmark (inside its discovery
+  radius), or when a skipped leg's target is already behind the wing.
+- Altitude target: 62 m above the taller of current ground and landmark ground.
+- Cancellation: any flight key (`playerInput.manual`), `T` again, or `Esc`.
+- Starting forces the cinematic camera and snaps it behind the dragon.
+
+### 3. Bank sign fix
+
+This was a real bug, not a tuning pass. The rig faces +Z, so local +X is the
+**left** wing. A positive rotation about +Z lifts the left wing, i.e. `+roll` is
+a *right* bank — but `roll` is driven by turn rate, and positive heading rate is
+a *left* turn. The animal was leaning out of every turn.
+
+- `FlightController._snapshot()` in `src/dragon/flight.js` now builds the Euler
+  with `-this.roll`.
+- The cinematic camera's small roll in `src/main.js` follows the body
+  (`-state.roll * 0.08`).
+- `state.roll` itself keeps its logical meaning: positive during a left turn.
+
+### 4. Easier egg pickup
+
+`src/world/eggs.js` replaced the old 13 m spherical test with a squat cylinder:
+26 m horizontal radius, 20 m vertical tolerance. The flight floor keeps the body
+~3.3 m above a ground egg, and the old sphere gave barely a second at cruise
+speed. The beam is 44 m tall, so the taller volume is consistent with the
+visual telegraph.
+
+### 5. Tests and docs
+
+- `tools/worldtest.mjs` gained checks for the bank direction, atlas paint,
+  frozen clock, atlas click/travel, Escape, tour start, 40 s of tour flight,
+  keyboard cancellation and the forgiving egg grab. Total is now **23 checks**.
+- `README.md` documents both modes, the bank sign, the new egg volume and the
+  updated test coverage.
+- `index.html` HUD hints list `M`, `T` and `Esc`.
+
+## Architecture map
+
+```
+src/main.js              renderer, lighting, world assembly, camera rig,
+                         mode keys, fast travel, test hooks
+src/tour.js              landmark-tour autopilot (route + intent injection)
+src/palette.js           every colour in the scene
+src/world/map.js         height field, biomes, river, forests, ground query
+src/world/places.js      kingdoms, landmarks, egg spots (single gazetteer)
+src/world/landmarks.js   palaces, dens, gates, beacon geometry
+src/world/eggs.js        egg meshes, beams, pickup volume
+src/world/ocean.js       swell / glitter / foam
+src/world/clouds.js      cloud impostors
+src/world/sky.js         gradient dome + sun bloom
+src/world/rocks.js       sea stacks, headland, surf
+src/ui/hud.js            minimap, atlas, toasts, discovery and counters
+src/dragon/dragon.js     materials, head, body, assembly, mesh writes
+src/dragon/anatomy.js    forward-kinematic rig
+src/dragon/parts.js      tube, membrane, crest, cones
+src/dragon/flight.js     behaviour, dynamics, clearance, landing
+src/dragon/input.js      keyboard intent layer
+src/dragon/actions.js    fire, roar, landing glue, carrying
+src/dragon/util.js       frames, resample, noise helpers
+```
+
+`tools/` are capture/inspection harnesses, not app dependencies. The most useful:
+
+```bash
+node tools/worldtest.mjs                  # features + world, pass/fail table
+node tools/flytest.mjs                    # keyboard flight table
+node tools/compare.mjs --time 20 --views side,top,hero
+node tools/shot.mjs shots/x.png --at 60,145,820,3.14
+node tools/dbg.mjs "window.__world.eggs.collected"
+node tools/bench.mjs 200 high
+```
+
+The page exposes deterministic hooks:
+
+- `__ready`, `__setTime(t)`, `__pause(bool)`
+- `__view(name, dist, fov, upright)`, `__cam(pos, look)`
+- `__teleport(x, y, z, heading)`, `__travel(place)`
+- `__key(key, down)`, `__stats()`, `__bench(frames)`
+- `__three`, `__world` (includes `tour`), `__dragon`
+
+The simulation is fixed-step at 1/120 s, so `__setTime` plus `__pause` reproduces
+frames deterministically. Note that `__setTime` steps the simulation directly and
+ignores the atlas pause; only `advance()` respects `hud.atlasOpen`. Tests that
+inspect the paused clock read `__setTime(0)`.
+
+## Latest verification
+
+Run on 2026-10-29:
+
+- `npx vite build` — clean (only the pre-existing chunk-size warning).
+- `node tools/worldtest.mjs` — **23/23 passed**, no page errors.
+  - Left turn: `Δh 0.65 rad`, roll `+0.398`, left wrist ~2.75 m below right.
+  - Atlas painted 313,600 canvas pixels; frozen clock unchanged across 350 ms of
+    real time; real mouse click travelled to 147 m from Queen Scarlet's Palace,
+    facing 1.00.
+  - Tour: 10 legs, input swap confirmed, advanced past two landmarks in 40 s,
+    cancelled by `A` with the player's turn immediately active.
+  - Egg: collected from 18 m out and 10 m above.
+- `node tools/flytest.mjs` — handling levels unchanged by the sign fix:
+  `A` → heading +0.37 rad / roll +0.35; `D` → heading -0.18 / roll -0.32.
+  `W` dive, `S` climb, sprint and release figures unchanged.
+
+The atlas was verified through canvas pixels, the paused clock and a real mouse
+click, not a visual screenshot pass. `tools/worldtest.mjs` writes its reference
+frames to `shots/`.
+
+## Known rough edges / decisions left alone
+
+- **Pitch mapping is inverted for arcade players**: `W` dives, `S` climbs. The
+  HUD and README say so, but most players expect the opposite. This was
+  deliberately not changed (the user selected only the bank fix).
+- **The autopilot reclaims control quickly**: `manualBlend` releases in ~0.3 s.
+  Letting go to look around turns the animal off course; in testing it swung 86°
+  in 8 s. Also deliberately left alone.
+- **Turns bleed energy**: a sustained bank drops speed from ~16.4 to ~11.4 m/s.
+  Turns feel heavy at cruise.
+- **No mouse/touch steering** — keyboard intent only.
+- **Atlas raster is a one-off hitch** on its first open (560×560 height/biome
+  samples) behind a “Surveying the continent…” note. It is cached afterwards.
+- **Tour pace is scenic**: ~11–13 m/s, roughly six to seven minutes per loop. It
+  can arrive high above a target when crossing a valley toward higher ground
+  (the altitude target uses the taller of the two), then swoops down.
+- **Atlas labels can crowd** where two charted landmarks sit close together;
+  layout is drawn at 11 px monospace with no collision avoidance.
+- **Repository** — initialised on `main` with a single initial commit.
+  `node_modules/`, `dist/` and the generated debug captures in `shots/` are
+  ignored; only the four images the README displays are tracked. Nothing has
+  been pushed, so amend or branch freely.
+
+## Sensible next steps
+
+1. Make pitch follow the common arcade convention (`W` climb, `S` dive), keeping
+   an opt-out flag for flight-sim feel.
+2. Give the player a short course hold after releasing keys (or require a longer
+   idle before the wander resumes), so looking around does not cost the heading.
+3. Preserve more speed through a bank (lower induced drag or add a little thrust
+   with bank) so turns stop feeling like braking.
+4. Add mouse/pointer-lock steering or a gamepad mapping for finer control.
+5. Add a hover legend to the atlas and collision-avoid place-name offsets.
