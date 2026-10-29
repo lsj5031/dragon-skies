@@ -491,7 +491,10 @@ export class FlightController {
       g.neckYaw = damp(g.neckYaw, -this.turnRate * 0.55 + wave(t * 0.17, s + 2) * 0.09, 1.0, dt);
 
       // head: looks where it is going, with a slow scan
-      g.headPitch = damp(g.headPitch, diving ? 0.10 - this.pitch * 0.25 : -this.pitch * 0.35 + wave(t * 0.12, s + 3) * 0.05, 1.4, dt);
+      const headAim = diving ? 0.10 - this.pitch * 0.25 : -this.pitch * 0.35 + wave(t * 0.12, s + 3) * 0.05;
+      // A pose offset belongs in the target, not a per-step accumulation:
+      // subtracting 0.1 each 120Hz step spun a sustained breath through the neck.
+      g.headPitch = damp(g.headPitch, headAim - this.fire * 0.10, 1.4, dt);
       g.headYaw = damp(g.headYaw, -this.turnRate * 0.9 + wave(t * 0.11, s + 6) * 0.22, 0.9, dt);
       g.headRoll = damp(g.headRoll, -this.roll * 0.35, 1.1, dt);
 
@@ -500,7 +503,6 @@ export class FlightController {
       // fire needs the mouth wide, and a touch of head-up so the jet clears the jaw
       if (this.fire > 0.01) {
         g.jaw = Math.max(g.jaw, 0.6 + 0.4 * this.fire);
-        g.headPitch -= this.fire * 0.10;
       }
 
       // torso keels with the bank, arches under load

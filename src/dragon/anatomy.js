@@ -315,7 +315,7 @@ export class DragonRig {
     // fan. The same bones/membranes blend continuously through touchdown.
     const folded = smoothstep(0.70, 0.96, c.wingFold);
     w.elbow.lerp(_v1.set(side * 0.90, -0.05, -0.75).applyQuaternion(bodyQ).add(shoulderBase), folded);
-    w.wrist.lerp(_v1.set(side * 0.60, 0.0, 0.18).applyQuaternion(bodyQ).add(shoulderBase), folded);
+    w.wrist.lerp(_v1.set(side * 0.60, -0.20, 0.18).applyQuaternion(bodyQ).add(shoulderBase), folded);
 
     // ------------------------------------------------------------ the hand
     // The reference's wing is not an arm with a sail behind it: it is a fan.
@@ -399,7 +399,8 @@ export class DragonRig {
         .addScaledVector(spanDir, sl)
         .addScaledVector(chordDir, cl)
         .addScaledVector(UP, rise);
-      tip.lerp(new THREE.Vector3(side * (0.55 + f * 0.045), -0.12 - f * 0.035, -2.4 + f * 0.14)
+      // Stack the hand below the folded forearm sheet, not inside its plane.
+      tip.lerp(new THREE.Vector3(side * (0.55 + f * 0.045), -0.44 - f * 0.035, -2.4 + f * 0.14)
         .applyQuaternion(bodyQ).add(shoulderBase), folded);
       w.fingers[f][0].copy(w.wrist);
       w.fingers[f][1].copy(w.wrist).lerp(tip, 0.36).addScaledVector(chordDir, 0.055).add(bow);
@@ -412,13 +413,12 @@ export class DragonRig {
     w.claw.quat.copy(wristQ);
 
     // ------------------------------------------------------------ membrane ribs
-    // rib 0 carries the whole leading edge (arm then digit 0); ribs 1..3 are
-    // the remaining digits out of the wrist; rib 4 runs back to the hip and is
-    // the wing's attachment to the body.
-    const leadPts = resample([w.shoulder, w.elbow, w.wrist,
-      w.fingers[0][1], w.fingers[0][2], w.fingers[0][3]], spans);
-    const foldedLead = resample(w.fingers[0], spans);
-    for (let i = 0; i < spans; i++) ribs[0][i].copy(leadPts[i]).lerp(foldedLead[i], folded);
+    // Ribs 0..4 follow the five digits from the wrist; rib 5 returns to the
+    // hip. The separate arm sheet meets that wrist→hip body attachment.
+    // The arm sheet already covers shoulder→wrist. Starting the digit web
+    // at the shoulder duplicated that sheet and pierced it during folding.
+    const leadPts = resample(w.fingers[0], spans);
+    for (let i = 0; i < spans; i++) ribs[0][i].copy(leadPts[i]);
     for (let f = 1; f < 5; f++) {
       const rs = resample([w.wrist, w.fingers[f][1], w.fingers[f][2], w.fingers[f][3]], spans);
       for (let i = 0; i < spans; i++) ribs[f][i].copy(rs[i]);

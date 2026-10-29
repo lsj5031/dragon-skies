@@ -1,6 +1,44 @@
 # Handoff — Dragon Skies
 
-_Last updated: 2026-10-29_
+_Last updated: 2026-10-30_
+
+## Round 4, 2026-10-30
+
+- Fixed a behavioral bug, not a fire palette change: the breath head offset
+  was subtracted every simulation step, accumulating to -8.28rad after3s.
+  It now belongs in the damped absolute target. New 120/60Hz held-breath
+  checks stay below0.074rad; actual twenty-step particle velocity/head-forward
+  dot is0.9937/0.99995 at the two tested headings, then particles expire.
+- The digit fan now always starts at the wrist; the arm owns shoulder→wrist.
+  Folded wrist/hand sit below the flank sheet instead of twisting through it.
+  Ribs/edges are pinned, ripple vanishes at boundaries, and a cached lag mask
+  makes free cloth approach rigid motion at shared edges. No mesh is hidden.
+  `tools/foldtest.mjs` detects actual interior triangle piercings between the
+  two patches: five ordered phases × two wings now0, baseline71–229 per side.
+  This is not proof of all-time, coplanar, within-sheet or body nonintersection.
+- Final geometry then passed **one real headed foreground180.20s** coastal
+  run, high1600×900, normal RAF, no simulated clock stepping: 21,557 samples,
+  mean8.359ms, p9510.20, p9910.40, max100.30;7 >16.67 and7 >25ms.
+  Hidden/focus-loss/input-ownership errors0; route elapsed180 and handed back.
+  The long frames coincide with screenshot phases and remain included.
+  GPU geometries216→234, textures1→1, programs25→25; heap44.46→19.00MB.
+  The18 geometry IDs were not individually traced, so this is not a zero-growth
+  or indefinite leak guarantee. Audio remained gesture-locked/sources0 in
+  this flight; it does not re-prove sound-on performance or human listening.
+- Screen lock state was read before the foreground batch: console/login true,
+  ScreenIsLocked key absent, not positive native unlock proof. Browser focus/
+  visibility were checked each sampled RAF. No power/lock policy was changed.
+- Existing world23/23, quality15, artpass28, arttest, partstest and build pass.
+  Added `tools/effecttest.mjs`, `tools/foldtest.mjs`, `tools/coastlive.mjs`;
+  each takes an absolute output directory, targets the existing5175 preview.
+  Do not repeat a passed sustained run merely to obtain a better number.
+- Chinese report, original-plan crosswalk, matched `before-after.jpg`, ordered
+  motion, real originals and failed attempts:
+  `/Users/liu/Code/.task-runs/wingsoffire-cycle4-20261030`.
+  Thin folded layers and local neck material transitions remain. Prior real
+  BFCache proof is retained. Cloud byte-parity and human listening remain
+  unverified; Blender bridge, pitch-invert and full-rig pooling stay deferred.
+  No route, audio source, controls, dependencies or external assets changed.
 
 ## Round 3, 2026-10-29
 

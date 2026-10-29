@@ -282,6 +282,10 @@ export class Membrane {
     this._tmp = new THREE.Vector3();
     this._dir = new THREE.Vector3();
     this._palette = Array.from({ length: 5 }, () => new THREE.Color(-1, -1, -1));
+    this._lagShape = Float32Array.from({ length: vertCount }, (_, i) => {
+      const c = Math.floor(i / spans), v = (i % spans) / (spans - 1);
+      return Math.sin(Math.PI * (c % cols) / cols) ** 2 * Math.sin(Math.PI * v) ** 2;
+    });
   }
 
   /**
@@ -356,8 +360,10 @@ export class Membrane {
           const tw = t;
           const rip = Math.sin(Math.PI * 3.1 * tw + 0.55) * 0.62
             + Math.sin(Math.PI * 5.3 * tw + 1.9) * 0.26;
-          const ends = Math.pow(Math.max(0, Math.sin(Math.PI * v)), 0.7);
-          tmp.addScaledVector(o.billow ?? ZERO, o.ripple * rip * ends);
+          // Zero slope at the shared edge as well as zero displacement.
+          // The old fractional power made an infinite-slope crease there.
+          const ends = Math.pow(Math.max(0, Math.sin(Math.PI * v)), 2);
+          tmp.addScaledVector(o.billow ?? ZERO, o.ripple * rip * ends * Math.sin(Math.PI * t));
         }
         const idx = (c * spans + k) * 3;
         this._cur[idx] = tmp.x;
@@ -381,8 +387,12 @@ export class Membrane {
       // flew out from under it.
       const lambda = o.lagLambda ?? 26;
       for (let i = 0; i < pos.length; i += 3) {
-        const lag = Math.max(0.05, o.lagFrac ? o.lagFrac[i / 3] : 0.3);
-        const w = 1 - Math.exp(-(lambda / lag) * dt);
+        const vertex = i / 3, column = Math.floor(vertex / spans), row = vertex % spans;
+        const pinned = column % cols === 0 || row === 0 || row === spans - 1;
+        // Free cloth lags; the neighborhood of a shared pinned edge must
+        // approach the same rigid motion on both independently meshed sides.
+        const lag = Math.max(0.05, (o.lagFrac ? o.lagFrac[i / 3] : 0.3) * this._lagShape[vertex]);
+        const w = pinned ? 1 : 1 - Math.exp(-(lambda / lag) * dt);
         this._prev[i] += (this._cur[i + 0] - this._prev[i]) * w;
         this._prev[i + 1] += (this._cur[i + 1] - this._prev[i + 1]) * w;
         this._prev[i + 2] += (this._cur[i + 2] - this._prev[i + 2]) * w;

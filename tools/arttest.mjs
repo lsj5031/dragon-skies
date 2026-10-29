@@ -38,3 +38,17 @@ const flyingSpan = Math.abs(j.wings[0].fingers[0][3].x - j.wings[1].fingers[0][3
 assert(flyingSpan > foldedSpan * 3, 'takeoff reopens the actual wing geometry');
 assert(maxJointStep < 0.6, 'no per-frame pose teleport during fold/takeoff');
 console.log(JSON.stringify({ passed: true, tailRange, foldedSpan, flyingSpan, maxJointStep }));
+const heldBreath = [120, 60].map(hz => {
+  const f = new FlightController({ start: new THREE.Vector3(0, 120, 0), ground: () => 0 });
+  f.fire = 1;
+  let maxPitch = 0;
+  for (let i = 0; i < hz * 3; i++) {
+    f.update(1 / hz);
+    maxPitch = Math.max(maxPitch, Math.abs(f.controls.headPitch));
+  }
+  assert(maxPitch < 0.45, 'held breath is a bounded head pose, not a cumulative neck rotation');
+  return { hz, maxPitch, finalPitch: f.controls.headPitch };
+});
+assert(Math.abs(heldBreath[0].finalPitch - heldBreath[1].finalPitch) < 0.025,
+  'breath posture does not accumulate with simulation frequency');
+console.log(JSON.stringify({ heldBreath }));
