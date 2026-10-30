@@ -202,7 +202,7 @@ const SKULL = [
   // painting's skull has no dome, and a rising top line above the eye made the
   // head read as a duck's.
   [-0.12, 0.292, 0.176, 0.125, 0.10],   // occiput, tucked into the neck
-  [-0.02, 0.340, 0.212, 0.187, 0.30],
+  [-0.02, 0.340, 0.212, 0.187, 0.12],
   [ 0.08, 0.364, 0.226, 0.226, 0.42],   // cranium
   // Narrower across than through: at 1:1 the skull's flat top was as wide as
   // the head was deep, and from the front it read as a brick with eyes at the
@@ -842,8 +842,12 @@ export function buildHead(skinMat = MAT.skinHead(), hornMat = MAT.horn()) {
     // rooted on the *crown*, not the cheek: at y=0.290 the base sat on the side
     // of the skull and the horn came out of the jaw hinge like a tusk.
     sweepHorn({
-      from: V(side * 0.152, 0.340, -0.060), to: V(side * 0.150, 0.452, -0.660),
-      ctrl: V(side * 0.258, 0.500, -0.280), r0: 0.062, ribs: 11, flare: 1.70, flat: 0.84,
+      // Root ball buried INSIDE the skull (center y 0.225 vs surface top ~0.316
+      // at z -0.06, x pulled to 0.118 off the side wall): the capped flare dome
+      // no longer sits on the crown as an abrupt dark-rimmed boss; the horn
+      // now emerges through the bone like a socketed root.
+      from: V(side * 0.118, 0.225, -0.060), to: V(side * 0.150, 0.452, -0.660),
+      ctrl: V(side * 0.258, 0.500, -0.280), r0: 0.062, ribs: 11, flare: 1.45, flat: 0.84,
     });
     // There used to be a third pair here: a pale cream spur meant to sit on the
     // cheekbone under the eye. Measured properly it is not there — the
@@ -868,14 +872,9 @@ export function buildHead(skinMat = MAT.skinHead(), hornMat = MAT.horn()) {
     // strongest dark stroke on the head. Sweeping it backwards put that stroke
     // over the neck instead, where it read as a second crown horn.
     sweepHorn({
-      // Out at the *outer* brow corner, not near the midline: at x 0.15 the
-      // two hooks met over the crown and from above the skull carried a deep
-      // dark slot down the middle of it.
-      // ...and it has to stay *on* the skull. Moved out for the midline slot it
-      // also ran its tip past the skull's own half-width (0.152 at z 0.42), so
-      // the forward end hung in the air as a thin dark needle lying across the
-      // cheek. The hook now ends inside the brow's outline.
-      from: V(side * 0.208, 0.332, 0.120), to: V(side * 0.166, 0.310, 0.396),
+      // Root sunk to y 0.314 (below the local brow surface) so the capped base
+      // is buried in the orbital rim instead of butting against it.
+      from: V(side * 0.208, 0.314, 0.120), to: V(side * 0.166, 0.310, 0.396),
       ctrl: V(side * 0.242, 0.366, 0.282), r0: 0.025, ribs: 8,
       flare: 1.30, flat: 0.52,
     });
@@ -885,7 +884,10 @@ export function buildHead(skinMat = MAT.skinHead(), hornMat = MAT.horn()) {
   // shows of the skull, and without it the head reads as a smooth lump
   for (let i = 0; i < 3; i++) {
     const z = 0.150 - i * 0.080;
-    const y = 0.408 - i * 0.014;
+    // Roots sunk to just under the local crown surface (top ~0.386 at z 0.150
+    // falling to ~0.338 by z -0.010): each nub now grows out of the skull
+    // instead of sitting on it as a capped dark bead.
+    const y = 0.352 - i * 0.024;
     // Rounded nubs, not fins: at flat 0.36 these were 9 mm wide and 36 mm tall,
     // so from above the three of them in a row read as one deep dark slot cut
     // down the middle of the skull.
@@ -1076,7 +1078,9 @@ export function buildHead(skinMat = MAT.skinHead(), hornMat = MAT.horn()) {
     surf.p.x *= side;
     const dir = new THREE.Vector3(side * 0.88, 0.34, 0.30).normalize();
     // sunk a little deeper than the rim so the brow actually shades it
-    const pos = surf.p.clone().addScaledVector(dir, -0.021);
+    // (-0.027: at -0.021 the dome read as mounted/protruding on top of the
+    // hide instead of seated inside its socket ring — review 1008)
+    const pos = surf.p.clone().addScaledVector(dir, -0.027);
     // orthonormal basis with +Z out of the socket, +Y up
     const zA = dir.clone();
     const xA = new THREE.Vector3(0, 1, 0).cross(zA).normalize();
@@ -1386,7 +1390,7 @@ export class Dragon {
     // carpal wrist boss, then tapers along the outer leading digit to a fine tip.
     this._leadProfile9 = [0.170, 0.161, 0.156, 0.168, 0.140, 0.119, 0.101, 0.086, 0.072];
     this._leadProfile24 = [
-      0.068, 0.142, 0.172, 0.168, 0.164, 0.160, 0.156, 0.155,
+      0.052, 0.142, 0.172, 0.168, 0.164, 0.160, 0.156, 0.155,
       0.160, 0.168, 0.156, 0.144, 0.134, 0.125, 0.118, 0.122,
       0.104, 0.088, 0.074, 0.062, 0.050, 0.038, 0.027, 0.017,
     ];
@@ -1703,11 +1707,12 @@ export class Dragon {
         const sh = liftInto(jw.shoulder, _leadCtrl7[1]);
         const el = liftInto(jw.elbow, _leadCtrl7[2]);
         liftInto(jw.wrist, _leadCtrl7[3]);
-        // Round the shoulder head of the leading arm coaxially along the humerus
-        // so the bone stays 100% aligned with the plagiopatagium leading edge
-        // while replacing the flat cylinder cap with a smooth deltoid dome.
+        // Bury the deltoid dome root 0.115 along the humerus INSIDE the
+        // scapular wall (was 0.055 with radius 0.068, i.e. a half-exposed
+        // ball against the torso); the tapered 0.052 root now enters the
+        // shoulder from inside the body and swells out as the deltoid cap.
         const humDir = _humDir.subVectors(el, sh).normalize();
-        _leadCtrl7[0].copy(sh).addScaledVector(humDir, -0.055);
+        _leadCtrl7[0].copy(sh).addScaledVector(humDir, -0.115);
         liftInto(jw.fingers[0][1], _leadCtrl7[4]);
         liftInto(jw.fingers[0][2], _leadCtrl7[5]);
         liftInto(jw.fingers[0][3], _leadCtrl7[6]);
