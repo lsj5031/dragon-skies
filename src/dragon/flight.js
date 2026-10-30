@@ -207,8 +207,9 @@ export class FlightController {
       top = Math.max(top, this._groundAt(this.position.x + dx, this.position.z + dz));
     }
     this.perchY = top;
-    this.position.y = this.perchY + 1.95;
-    this.pitch = 0.02;
+    // Keep the approach continuous; only upward ground recovery is immediate.
+    // The perched update settles height and pitch alongside the folding rig.
+    this.position.y = Math.max(this.position.y, this.perchY + 1.95);
     this.roll = 0;
     this.speed = 0;
     this.verticalSpeed = 0;
@@ -323,11 +324,11 @@ export class FlightController {
     c.flapAmp = damp(c.flapAmp, 0.02, 4, dt);
     c.alertness = damp(c.alertness, 0.3, 2, dt);
 
-    this.pitch = 0.02;
+    this.pitch = damp(this.pitch, 0.02, 4.5, dt);
     this.roll = 0;
     this.speed = 0;
     this.verticalSpeed = 0;
-    this.position.y = this.perchY + 1.95 + Math.sin(t * 0.9) * 0.015;
+    this.position.y = damp(this.position.y, this.perchY + 1.95 + Math.sin(t * 0.9) * 0.015, 4.5, dt);
     return this._snapshot();
   }
 
