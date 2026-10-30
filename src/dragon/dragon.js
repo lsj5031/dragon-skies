@@ -459,40 +459,20 @@ const SKULL = [
   // so the forehead does not end in a lifted hard plate.
   [ 0.328, 0.355, 0.217, 0.208, 0.40],
   [ 0.348, 0.338, 0.201, 0.184, 0.38],
-  // The muzzle is a **slab of near-constant depth**, not a wedge. Measured off
-  // the painting: from the stop to the nose pad the mouth's depth only goes
-  // from 75 to 65 (87%), and then the last 10% of the snout rounds off hard.
-  // Tapering the top and the underside together towards a point is what gave
-  // the head a collie's long tapering snout no matter how short the muzzle was.  // The muzzle is a *wedge* off a wide cheek: at 86% of the temple's width it
-  // had no step at the stop and the whole head read as an egg. The reference
-  // keeps roughly two thirds.
-  // Boxier than 0.48: the painting's muzzle is a flat-topped box with
-  // near-vertical sides, and at that exponent it shaded as a rounded tube.
-  // 9% longer than the old muzzle. The reference's snout is nearly half the
-  // head, and at 0.43 the cheek behind the eye was the dominant mass — the
-  // animal read as a bulldog with a nose stuck on.
-  // Constant depth down the whole muzzle, then a short vertical nose face.
-  // The old rows lost 17% of their depth by 0.80 and then rounded off over the
-  // last 0.07, which is a *dog's* snout: the painting's ends in a blunt, nearly
-  // square pad with the nostril sitting on top of it.
-  // Deeper than wide down the whole muzzle. A square section carries the same
-  // number of pixels whichever way the light comes, which is why the snout
-  // read as a brick from the front; the painting's muzzle is a narrow box,
-  // barely two thirds the width of the cheek, with the sides sloping down to
-  // the lip. `boxy` eases off too, so the top plane is a rounded ridge and not
-  // a table.
-  [ 0.46, 0.334, 0.184, 0.152, 0.62],   // nasal bridge
-  [ 0.53, 0.331, 0.183, 0.146, 0.60],
-  [ 0.60, 0.327, 0.181, 0.141, 0.58],
-  [ 0.67, 0.323, 0.179, 0.136, 0.56],
-  [ 0.74, 0.318, 0.177, 0.131, 0.54],
-  [ 0.80, 0.313, 0.174, 0.126, 0.52],
-  // The nose *pad*: the top line holds almost flat to z 0.895 and only then
-  // drops away over 0.03, so the muzzle ends in a short steep face with the
-  // nostril sitting on the plate above it. Rounded off evenly from 0.85 it
-  // closed in a dome, and no amount of surface detail on a dome reads as a pad.
-  [0.860, 0.308, 0.172, 0.122, 0.56],
-  [0.895, 0.304, 0.156, 0.112, 0.60],   // the pad's own shoulder
+  // Descend the roof toward the nose without lifting the bite line:
+  // each top reduction is twice the half-height reduction. Jaw, tongue and
+  // teeth remain registered while the side silhouette stops reading as a slab.
+  // Keep the original widths, rounded box sections and blunt nose pad.
+  [ 0.46, 0.322, 0.178, 0.152, 0.62],   // nasal bridge
+  [ 0.53, 0.309, 0.172, 0.146, 0.60],
+  [ 0.60, 0.295, 0.165, 0.141, 0.58],
+  [ 0.67, 0.281, 0.158, 0.136, 0.56],
+  [ 0.74, 0.268, 0.152, 0.131, 0.54],
+  [ 0.80, 0.257, 0.146, 0.126, 0.52],
+  // Carry the descending roof to the pad's shoulder, then turn down over a
+  // short steep face with the nostril on the plate above it, not a long dome.
+  [0.860, 0.248, 0.142, 0.122, 0.56],
+  [0.895, 0.244, 0.126, 0.112, 0.60],   // the pad's own shoulder
   // Three shrinking rings rather than one: a single big drop to a flat end
   // section is what put a cut face on the front of the snout. The muzzle now
   // runs 0.43 of the head past the brow; read off the painting's section it is
@@ -502,8 +482,8 @@ const SKULL = [
   // front of the snout became a flat plate with a ledge under it, which read as
   // a duck's bill from the front: blunt in profile comes from the *depth*
   // holding out to 0.85, not from squaring the tip.
-  [0.912, 0.288, 0.120, 0.086, 0.54],   // the pad's front face
-  [0.926, 0.262, 0.058, 0.062, 0.30],   // blunt tip, still a pad across
+  [0.912, 0.228, 0.090, 0.086, 0.54],   // the pad's front face
+  [0.926, 0.202, 0.028, 0.062, 0.30],   // blunt tip, still a pad across
 ].map(([z, top, h, w, boxy]) => [z, top, h, w, boxy * 0.65]);
 /** the mouth line: the underside of the skull's section at z */
 function biteAt(z) {
