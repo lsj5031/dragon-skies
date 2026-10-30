@@ -372,8 +372,8 @@ export function createMap({ quality = 'high' } = {}) {
   }
 
   // ---- mesh
-  const pos = new Float32Array(N * N * 3);
-  const col = new Float32Array(N * N * 3);
+  const pos = [];
+  const col = [];
   const tmpC = new THREE.Color();
   for (let j = 0; j < N; j++) {
     const z = z0 + (j / seg) * d;
@@ -390,20 +390,126 @@ export function createMap({ quality = 'high' } = {}) {
       col[k * 3] = tmpC.r; col[k * 3 + 1] = tmpC.g; col[k * 3 + 2] = tmpC.b;
     }
   }
-  const idx = new Uint32Array(seg * seg * 6);
-  let p = 0;
+  // Retain the original smooth normal field. Recomputing area-weighted normals
+  // across mixed-resolution cells would give their edges alternating dark tips.
+  const baseIdx = [];
   for (let j = 0; j < seg; j++) {
     for (let i = 0; i < seg; i++) {
       const a = j * N + i, b = a + 1, c = a + N, e = c + 1;
-      idx[p++] = a; idx[p++] = c; idx[p++] = b;
-      idx[p++] = b; idx[p++] = c; idx[p++] = e;
+      baseIdx.push(a, c, b, b, c, e);
+    }
+  }
+  const normalGeo = new THREE.BufferGeometry();
+  normalGeo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  normalGeo.setIndex(baseIdx);
+  normalGeo.computeVertexNormals();
+  const normals = Array.from(normalGeo.attributes.normal.array);
+  normalGeo.dispose();
+
+  // Resolve the steep coastal cells against the same bilinear surface used by
+  // heightAt. Keep the heightfield (and all placement/collision queries) intact.
+  // Shared edge samples and a transition fan prevent cracks at coarse cells.
+  const shoreCells = new Uint8Array(seg * seg);
+  for (let j = 0; j < seg; j++) {
+    for (let i = 0; i < seg; i++) {
+      const a = j * N + i;
+      const hs = [heights[a], heights[a + 1], heights[a + N], heights[a + N + 1]];
+      const x = x0 + (i + 0.5) / seg * w, z = z0 + (j + 0.5) / seg * d;
+      const L = landness(x, z);
+      shoreCells[j * seg + i] = Math.min(...hs) < 24 && Math.max(...hs) > -12
+        && L > 0 && L < 0.85 ? 1 : 0;
+    }
+  }
+  // Soften only the coastal normal field over one cell. This removes the
+  // alternating grid-diagonal lighting wedges without moving solid ground.
+  const baseNormals = normals.slice();
+  const shoreNormal = new THREE.Vector3();
+  for (let j = 1; j < seg; j++) {
+    for (let i = 1; i < seg; i++) {
+      if (![shoreCells[j * seg + i], shoreCells[j * seg + i - 1],
+        shoreCells[(j - 1) * seg + i], shoreCells[(j - 1) * seg + i - 1]].some(Boolean)) continue;
+      shoreNormal.set(0, 0, 0);
+      for (let dz = -1; dz <= 1; dz++) {
+        for (let dx = -1; dx <= 1; dx++) {
+          const k = ((j + dz) * N + i + dx) * 3;
+          const weight = (dx === 0 ? 2 : 1) * (dz === 0 ? 2 : 1);
+          shoreNormal.x += baseNormals[k] * weight;
+          shoreNormal.y += baseNormals[k + 1] * weight;
+          shoreNormal.z += baseNormals[k + 2] * weight;
+        }
+      }
+      shoreNormal.normalize().toArray(normals, (j * N + i) * 3);
+    }
+  }
+  const divisions = 2;
+  const samples = new Map();
+  const vertexAt = (u, v) => {
+    if (u % divisions === 0 && v % divisions === 0) return v / divisions * N + u / divisions;
+    const key = v * (seg * divisions + 1) + u;
+    if (samples.has(key)) return samples.get(key);
+    const x = x0 + u / (seg * divisions) * w;
+    const z = z0 + v / (seg * divisions) * d;
+    const y = heightAt(x, z);
+    const k = pos.length / 3;
+    pos.push(x, y, z);
+    const i = Math.floor(u / divisions), j = Math.floor(v / divisions);
+    const tx = u / divisions - i, tz = v / divisions - j;
+    const a = j * N + i, b = a + 1, c = a + N, e = c + 1;
+    const n = new THREE.Vector3();
+    for (let axis = 0; axis < 3; axis++) {
+      col.push(lerp(lerp(col[a * 3 + axis], col[b * 3 + axis], tx),
+        lerp(col[c * 3 + axis], col[e * 3 + axis], tx), tz));
+      n.setComponent(axis, lerp(lerp(normals[a * 3 + axis], normals[b * 3 + axis], tx),
+        lerp(normals[c * 3 + axis], normals[e * 3 + axis], tx), tz));
+    }
+    n.normalize();
+    normals.push(n.x, n.y, n.z);
+    samples.set(key, k);
+    return k;
+  };
+  const idx = [];
+  for (let j = 0; j < seg; j++) {
+    for (let i = 0; i < seg; i++) {
+      const a = j * N + i, b = a + 1, c = a + N, e = c + 1;
+      const u = i * divisions, v = j * divisions;
+      if (shoreCells[j * seg + i]) {
+        for (let dz = 0; dz < divisions; dz++) {
+          for (let dx = 0; dx < divisions; dx++) {
+            const aa = vertexAt(u + dx, v + dz), bb = vertexAt(u + dx + 1, v + dz);
+            const cc = vertexAt(u + dx, v + dz + 1), ee = vertexAt(u + dx + 1, v + dz + 1);
+            idx.push(aa, cc, bb, bb, cc, ee);
+          }
+        }
+      } else {
+        const edges = [
+          j > 0 && shoreCells[(j - 1) * seg + i],
+          i < seg - 1 && shoreCells[j * seg + i + 1],
+          j < seg - 1 && shoreCells[(j + 1) * seg + i],
+          i > 0 && shoreCells[j * seg + i - 1],
+        ];
+        if (!edges.some(Boolean)) {
+          idx.push(a, c, b, b, c, e);
+          continue;
+        }
+        const corners = [[u, v], [u + divisions, v], [u + divisions, v + divisions], [u, v + divisions]];
+        const ring = [];
+        for (let edge = 0; edge < 4; edge++) {
+          const start = corners[edge], end = corners[(edge + 1) % 4];
+          const steps = edges[edge] ? divisions : 1;
+          for (let s = 0; s < steps; s++) {
+            ring.push(vertexAt(lerp(start[0], end[0], s / steps), lerp(start[1], end[1], s / steps)));
+          }
+        }
+        const center = vertexAt(u + divisions / 2, v + divisions / 2);
+        for (let k = 0; k < ring.length; k++) idx.push(center, ring[(k + 1) % ring.length], ring[k]);
+      }
     }
   }
   const geo = new THREE.BufferGeometry();
-  geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
-  geo.setAttribute('color', new THREE.BufferAttribute(col, 3));
-  geo.setIndex(new THREE.BufferAttribute(idx, 1));
-  geo.computeVertexNormals();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  geo.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+  geo.setAttribute('normal', new THREE.Float32BufferAttribute(normals, 3));
+  geo.setIndex(idx);
   geo.computeBoundingSphere();
 
   const terrainMat = new THREE.MeshStandardMaterial({
@@ -411,7 +517,7 @@ export function createMap({ quality = 'high' } = {}) {
   });
   // per-pixel grain: at 7 m between vertices the colours alone read as poured
   // clay, so a little world-space noise breaks up the smooth gradients
-  terrainMat.customProgramCacheKey = () => 'terrain-grain-v2';
+  terrainMat.customProgramCacheKey = () => 'terrain-grain-v3';
   terrainMat.onBeforeCompile = (shader) => {
     shader.vertexShader = 'varying vec3 vWPos;\nvarying vec3 vWNrm;\n' + shader.vertexShader.replace(
       '#include <begin_vertex>',
@@ -430,6 +536,9 @@ export function createMap({ quality = 'high' } = {}) {
         float strata = sin(vWPos.y * 0.55 + broad * 2.4 + sin(q.x * 0.09 - q.y * 0.08) * 1.6);
         float cliffBand = smoothstep(0.18, 0.52, steep) * strata * 0.075;
         diffuseColor.rgb *= 1.0 + broad * 0.052 + mid * 0.032 + fine * 0.015 + cliffBand;
+        // A continuous damp toe follows elevation, not the coarse vertex grid.
+        float wetShore = (1.0 - smoothstep(1.1, 5.5, vWPos.y)) * smoothstep(-3.0, 0.6, vWPos.y);
+        diffuseColor.rgb *= mix(vec3(1.0), vec3(0.72, 0.79, 0.80), wetShore * 0.65);
         // Warm golden sunlight grazing on upper slopes, cooler ambient shadow in deep valleys
         float alt = smoothstep(-8.0, 155.0, vWPos.y);
         diffuseColor.rgb *= vec3(0.945 + alt * 0.075, 0.950 + alt * 0.055, 0.965 + alt * 0.030);
