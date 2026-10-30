@@ -1126,7 +1126,7 @@ export function createHeadAsset() {
 
 // ------------------------------------------------------------------ dragon
 export class Dragon {
-  constructor({ lod = 'near', behaviour = 'wander', seed = 1, scale = 1, start, heading = 0, circle, ground = null, headGlb = null } = {}) {
+  constructor({ lod = 'near', behaviour = 'wander', seed = 1, scale = 1, start, heading = 0, circle, ground = null, collision = null, headGlb = null } = {}) {
     this.lod = lod;
     this.rig = new DragonRig({ lod });
     this.flight = new FlightController({
@@ -1137,6 +1137,7 @@ export class Dragon {
       circleRadius: circle?.radius ?? 260,
       circleCenter: circle?.center ?? new THREE.Vector3(),
       ground,
+      collision,
     });
 
     const fine = lod === 'near';
@@ -2236,7 +2237,7 @@ const TAIL_RAMP = [
 ];
 
 // ------------------------------------------------------------------ entry
-export function createDragon({ scene, sunDir, quality = 'high', count = quality === 'low' ? 2 : 5, ground = null, start = null, heading = 0.35, headGlb = null } = {}) {
+export function createDragon({ scene, sunDir, quality = 'high', count = quality === 'low' ? 2 : 5, ground = null, collision = null, start = null, heading = 0.35, headGlb = null } = {}) {
   setMembraneSun(sunDir);
   const flock = [];
 
@@ -2247,6 +2248,7 @@ export function createDragon({ scene, sunDir, quality = 'high', count = quality 
     start: start ?? new THREE.Vector3(-40, 52, -120),
     heading,
     ground,
+    collision,
     headGlb,
   });
   scene.add(main.group);
@@ -2268,6 +2270,7 @@ export function createDragon({ scene, sunDir, quality = 'high', count = quality 
         center: new THREE.Vector3(0, 165 + i * 16, 0),
       },
       ground,
+      collision,
     });
     d.group.scale.setScalar(0.55 + (i % 3) * 0.12);
     scene.add(d.group);

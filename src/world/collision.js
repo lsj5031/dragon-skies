@@ -9,8 +9,10 @@ import * as THREE from 'three';
  * this module the animal flew straight through palaces, towers and sea stacks.
  *
  * This module bakes the *actual solid meshes* (landmark batches, rock spires)
- * into a uniform XZ grid of world-space triangles and resolves a body sphere
- * against them every fixed simulation step. What is deliberately NOT baked:
+ * into a uniform XZ grid of world-space triangles. The flight controller
+ * resolves its body sphere; after posing, protectObject covers the player's
+ * actual animated triangles with small spheres, including the wing sheets.
+ * What is deliberately NOT baked:
  * trees (foliage), surf, ocean, clouds, eggs and their beams — the dragon may
  * pass through those by design, and flying under the delta bridge or through
  * the Jade Mountain arch stays legal because collision follows triangle
@@ -20,36 +22,39 @@ import * as THREE from 'three';
  * clamp the body advances at most ~0.28 m between collision queries — far
  * below the 3.4 m body radius and below the thinnest solid wall (0.45 m
  * crenellation caps). A sphere query at the post-integration position is
- * therefore a bounded-substep continuous check; nothing can step over a solid
- * between queries, and `advance()` already drops time debt beyond 10 steps.
+ * therefore bounds body translation between queries. `advance()` drops time
+ * debt beyond 10 steps rather than integrating one oversized step. Animated
+ * extents are checked after each pose; this is not a continuous deforming-mesh
+ * solver and does not establish clearance between arbitrary pose changes.
  *
  * Pushout is winding-agnostic: the rock columns are wound so their face
  * normals point *inward* (they render `DoubleSide`), so the resolve never
  * trusts winding. "Outside" pushes along (centre − nearest surface point);
- * "inside" (measured by a +Y ray-parity test, cheap: only the centre's own
- * grid cell) exits through the nearest surface point, which also recovers a
- * travel/teleport arrival embedded in a spire.
+ * "inside" uses actual +Y ray-hit heights and nonzero winding per connected
+ * shell. Reversing a whole shell's winding leaves containment unchanged;
+ * inconsistent winding or open shells are not guaranteed solid volumes.
  */
-
-const UP_CROSS_LIMIT = 8; // metres of XZ slack for the parity cell lookup
 
 export function createCollision({
   sources = [],
   radius = 3.4,
   cell = 24,
-  iterations = 3,
+  iterations = 12,
 } = {}) {
   const cells = new Map();
   let triCount = 0;
+  let componentCount = 0;
 
   const key = (gx, gz) => gx * 100000 + gz;
 
-  const addTriangle = (ax, ay, az, bx, by, bz, cx, cy, cz) => {
+  const addTriangle = (ax, ay, az, bx, by, bz, cx, cy, cz, component) => {
     const nx = (by - ay) * (cz - az) - (bz - az) * (cy - ay);
     const ny = (bz - az) * (cx - ax) - (bx - ax) * (cz - az);
     const nz = (bx - ax) * (cy - ay) - (by - ay) * (cx - ax);
-    const nl = Math.hypot(nx, ny, nz) || 1;
-    const rec = new Float64Array(12);
+    const nl = Math.hypot(nx, ny, nz);
+    if (nl < 1e-10) return;
+    const rec = new Float64Array(13);
+    rec[12] = component;
     rec[0] = ax; rec[1] = ay; rec[2] = az;
     rec[3] = bx; rec[4] = by; rec[5] = bz;
     rec[6] = cx; rec[7] = cy; rec[8] = cz;
@@ -73,14 +78,32 @@ export function createCollision({
       const pos = o.geometry.attributes.position;
       const idx = o.geometry.index;
       const n = idx ? idx.count : pos.count;
+      // Material batches merge unrelated closed primitives. Recover connected
+      // shells by welded vertices, then test their union, not XOR of all shells.
+      const parents = Array.from({ length: n / 3 }, (_, i) => i);
+      const find = (i) => {
+        while (parents[i] !== i) { parents[i] = parents[parents[i]]; i = parents[i]; }
+        return i;
+      };
+      const vertices = new Map();
+      for (let i = 0; i < n; i++) {
+        const vi = idx ? idx.getX(i) : i;
+        const k = [pos.getX(vi), pos.getY(vi), pos.getZ(vi)].map(v => Math.round(v * 1e5)).join(',');
+        const ti = Math.floor(i / 3);
+        if (vertices.has(k)) parents[find(ti)] = find(vertices.get(k));
+        else vertices.set(k, ti);
+      }
+      const components = new Map();
       for (let i = 0; i < n; i += 3) {
+        const root = find(i / 3);
+        if (!components.has(root)) components.set(root, componentCount++);
         const i0 = idx ? idx.getX(i) : i, i1 = idx ? idx.getX(i + 1) : i + 1, i2 = idx ? idx.getX(i + 2) : i + 2;
         _v.fromBufferAttribute(pos, i0).applyMatrix4(o.matrixWorld);
         const ax = _v.x, ay = _v.y, az = _v.z;
         _v.fromBufferAttribute(pos, i1).applyMatrix4(o.matrixWorld);
         const bx = _v.x, by = _v.y, bz = _v.z;
         _v.fromBufferAttribute(pos, i2).applyMatrix4(o.matrixWorld);
-        addTriangle(ax, ay, az, bx, by, bz, _v.x, _v.y, _v.z);
+        addTriangle(ax, ay, az, bx, by, bz, _v.x, _v.y, _v.z, components.get(root));
       }
     });
   };
@@ -153,21 +176,111 @@ export function createCollision({
     return found ? Math.sqrt(bd) : -1;
   };
 
-  /** winding-agnostic +Y ray parity: is p inside the solid column above it? */
+  /** +Y ray intersections, one cell and one crossing per shell at shared edges. */
   const insideAbove = (p) => {
-    const arrs = candidateArrays(p.x, p.z, UP_CROSS_LIMIT);
-    let cross = 0;
-    for (const a of arrs) for (const t of a) {
-      if (Math.max(t[1], t[4], t[7]) <= p.y) continue;
+    const a = cells.get(key(Math.floor(p.x / cell), Math.floor(p.z / cell)));
+    if (!a) return false;
+    const hits = new Map();
+    for (const t of a) {
+      if (Math.abs(t[10]) < 1e-10) continue; // ray parallel to vertical face
+      const y = t[1] - (t[9] * (p.x - t[0]) + t[11] * (p.z - t[2])) / t[10];
+      if (y <= p.y + 1e-7) continue;
       const e0 = (t[3] - t[0]) * (p.z - t[2]) - (t[5] - t[2]) * (p.x - t[0]);
       const e1 = (t[6] - t[3]) * (p.z - t[5]) - (t[8] - t[5]) * (p.x - t[3]);
       const e2 = (t[0] - t[6]) * (p.z - t[8]) - (t[2] - t[8]) * (p.x - t[6]);
-      if ((e0 >= 0 && e1 >= 0 && e2 >= 0) || (e0 <= 0 && e1 <= 0 && e2 <= 0)) cross++;
+      if ((e0 >= -1e-8 && e1 >= -1e-8 && e2 >= -1e-8) || (e0 <= 1e-8 && e1 <= 1e-8 && e2 <= 1e-8)) {
+        let ys = hits.get(t[12]);
+        if (!ys) { ys = []; hits.set(t[12], ys); }
+        const sign = Math.sign(t[10]);
+        if (!ys.some(v => Math.abs(v.y - y) < 1e-6 && v.sign === sign)) ys.push({ y, sign });
+      }
     }
-    return (cross & 1) === 1;
+    // Nonzero winding also handles touching shells welded into one component:
+    // coincident opposite-facing internal faces cancel instead of adding a cut.
+    return [...hits.values()].some(ys => ys.reduce((sum, hit) => sum + hit.sign, 0) !== 0);
   };
 
   const _dir = new THREE.Vector3();
+  const projectSphere = (position, r = radius) => {
+    const inside = insideAbove(position);
+    const d = nearest(position, inside ? 256 : r);
+    if (d < 0) return null;
+    _dir.copy(inside ? _point : position).sub(inside ? position : _point);
+    if (_dir.lengthSq() < 1e-12) _dir.copy(_normal);
+    else _dir.normalize();
+    const delta = _dir.clone().multiplyScalar((inside ? d + r : r - d) + 0.002);
+    position.add(delta);
+    return delta;
+  };
+
+  // Cover actual animated triangles, rather than a wingspan-sized body sphere.
+  // Quantized centroid spheres contain each entire triangle (including sheets).
+  // Only build the cover near solids; no rig/visual code or pose changes.
+  const coverCache = new WeakMap();
+  const protectObject = (group, f) => {
+    const started = performance.now();
+    if (nearest(f.position, 24) < 0) return { ms: performance.now() - started, spheres: 0, pushes: 0 };
+    group.updateMatrixWorld(true);
+    const cover = [], a = new THREE.Vector3(), b = a.clone(), c = a.clone(), center = a.clone();
+    group.traverseVisible(o => {
+      if (!o.isMesh || !o.visible || !o.geometry?.attributes.position) return;
+      const p = o.geometry.attributes.position, idx = o.geometry.index;
+      let cached = coverCache.get(o.geometry);
+      if (!cached || cached.version !== p.version) {
+        const bins = new Map();
+        for (let i = 0, n = idx ? idx.count : p.count; i < n; i += 3) {
+          a.fromBufferAttribute(p, idx ? idx.getX(i) : i);
+          b.fromBufferAttribute(p, idx ? idx.getX(i + 1) : i + 1);
+          c.fromBufferAttribute(p, idx ? idx.getX(i + 2) : i + 2);
+          center.copy(a).add(b).add(c).multiplyScalar(1 / 3);
+          const x = Math.round(center.x / 0.8), y = Math.round(center.y / 0.8), z = Math.round(center.z / 0.8);
+          center.set(x * 0.8, y * 0.8, z * 0.8);
+          const r2 = Math.max(center.distanceToSquared(a), center.distanceToSquared(b), center.distanceToSquared(c));
+          const k = `${x},${y},${z}`, prev = bins.get(k);
+          if (!prev) bins.set(k, { center: center.clone(), r2 });
+          else if (r2 > prev.r2) prev.r2 = r2;
+        }
+        cached = { version: p.version, spheres: [...bins.values()].map(s => ({ center: s.center, r: Math.sqrt(s.r2) + 0.03 })) };
+        coverCache.set(o.geometry, cached);
+      }
+      const scale = o.matrixWorld.getMaxScaleOnAxis();
+      for (const s of cached.spheres) cover.push({ center: s.center.clone().applyMatrix4(o.matrixWorld), r: s.r * scale });
+    });
+    const offset = new THREE.Vector3(), point = new THREE.Vector3();
+    let pushes = 0;
+    for (let pass = 0; pass < iterations; pass++) {
+      let deepest = null;
+      for (const s of cover) {
+        point.copy(s.center).add(offset);
+        const d = nearest(point, s.r);
+        if (d < 0) continue;
+        const delta = projectSphere(point, s.r);
+        if (delta && (!deepest || delta.lengthSq() > deepest.lengthSq())) deepest = delta;
+      }
+      if (!deepest || deepest.lengthSq() < 1e-8) break;
+      offset.add(deepest); pushes++;
+    }
+    f.position.add(offset);
+    if (f.state) f.state.altitude = f.position.y;
+    group.position.add(offset);
+    group.updateMatrixWorld(true);
+    if (pushes) {
+      f.targetAlt = Math.max(f.targetAlt, f.position.y);
+      f.verticalSpeed = Math.max(0, f.verticalSpeed);
+    }
+    return { ms: performance.now() - started, spheres: cover.length, pushes, displacement: offset.length(), maxRadius: Math.max(0, ...cover.map(s => s.r)) };
+  };
+
+  const clipCamera = (origin, position, r = 0.8) => {
+    const distance = origin.distanceTo(position);
+    if (nearest(origin, distance + r) < 0) return;
+    const end = position.clone(), test = origin.clone();
+    const steps = Math.max(1, Math.ceil(distance / (r * 0.5)));
+    for (let i = 1; i <= steps; i++) {
+      test.lerpVectors(origin, end, i / steps);
+      if (projectSphere(test, r)) { position.copy(test); return; }
+    }
+  };
 
   /**
    * Resolve one fixed step for a FlightController-like body:
@@ -177,9 +290,9 @@ export function createCollision({
   const resolve = (f, dt) => {
     let contact = null;
     for (let i = 0; i < iterations; i++) {
-      const d = nearest(f.position, radius);
-      if (d < 0) break;
       const inside = insideAbove(f.position);
+      const d = nearest(f.position, inside ? 256 : radius);
+      if (d < 0) break;
       if (inside) {
         // embedded: exit through the nearest surface point
         if (d > 1e-4) _dir.copy(_point).sub(f.position).normalize();
@@ -190,7 +303,7 @@ export function createCollision({
         if (_dir.lengthSq() > 1e-8) _dir.normalize();
         else _dir.copy(_normal);
       }
-      f.position.copy(_point).addScaledVector(_dir, radius);
+      f.position.copy(_point).addScaledVector(_dir, radius + 0.002);
       contact = contact ?? { normal: _dir.clone(), depth: radius - d, inside };
     }
     if (!contact) return null;
@@ -228,10 +341,14 @@ export function createCollision({
 
   return {
     resolve,
+    projectSphere,
+    protectObject,
+    clipCamera,
     nearest: (p, maxDist) => nearest(p, maxDist),
     insideAbove: (p) => insideAbove(p),
     radius,
     get triCount() { return triCount; },
     get cellCount() { return cells.size; },
+    get componentCount() { return componentCount; },
   };
 }
