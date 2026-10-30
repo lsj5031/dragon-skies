@@ -23,73 +23,115 @@ export function makeSpire({
   height = 60,
   baseRadius = 18,
   topRadius = 4,
-  rings = 14,
-  sides = 9,
+  rings = 20,
+  sides = 16,
   seed = 1,
   wobble = 0.22,
   lean = new THREE.Vector2(0.1, -0.05),
+  withButtresses = true,
 } = {}) {
-  const rng = mulberry(seed);
+  const rng = mulberry(Math.floor(seed * 1000) + 17);
   const positions = [];
   const colors = [];
   const base = new THREE.Color(PAL.rock.base);
   const lit = new THREE.Color(PAL.rock.lit);
   const shade = new THREE.Color(PAL.rock.shade);
   const dark = new THREE.Color(PAL.rock.dark);
-
-  const ringPts = [];
-  const jitter = [];
-  for (let s = 0; s < sides; s++) jitter.push(0.72 + rng() * 0.6);
-  const ringJitter = [];
-  for (let r = 0; r < rings; r++) ringJitter.push(0.82 + rng() * 0.4);
-
-  for (let r = 0; r < rings; r++) {
-    const t = r / (rings - 1);
-    // narrower at the top, with a squat flared foot
-    const radius = topRadius + (baseRadius - topRadius) * Math.pow(1 - t, 1.7);
-    const y = height * t - height * 0.35;
-    const cx = lean.x * height * t + Math.sin(t * 5.0 + seed) * wobble * baseRadius * 0.5 * t;
-    const cz = lean.y * height * t + Math.cos(t * 4.0 + seed * 1.7) * wobble * baseRadius * 0.5 * t;
-    const row = [];
-    for (let s = 0; s < sides; s++) {
-      const a = (s / sides) * Math.PI * 2;
-      const rr = radius * jitter[s] * ringJitter[r];
-      row.push(new THREE.Vector3(cx + Math.cos(a) * rr, y, cz + Math.sin(a) * rr));
-    }
-    ringPts.push(row);
-  }
+  const wet = dark.clone().multiplyScalar(0.68);
+  const moss = new THREE.Color('#5a6d52').lerp(base, 0.45);
 
   const pushTri = (a, b, c) => {
-    // colour by height + how much the face turns away from the sun
     const ys = (a.y + b.y + c.y) / 3;
     const hN = THREE.MathUtils.clamp((ys + height * 0.35) / height, 0, 1);
     const n = new THREE.Vector3().subVectors(b, a).cross(new THREE.Vector3().subVectors(c, a)).normalize();
     const facing = THREE.MathUtils.clamp(n.x * 0.6 + n.y * 0.75 - n.z * 0.2, -1, 1) * 0.5 + 0.5;
-    const col = base.clone().lerp(lit, facing * 0.75).lerp(shade, (1 - hN) * 0.35).lerp(dark, (1 - facing) * 0.2);
+    const strataBand = 0.5 + 0.5 * Math.sin(ys * 0.55 + seed * 2.1);
+    const col = base.clone()
+      .lerp(lit, facing * 0.78)
+      .lerp(shade, (1 - hN) * 0.35 + (1 - strataBand) * 0.12)
+      .lerp(dark, (1 - facing) * 0.24);
+    // Wet intertidal basalt band near sea level (y in -3..+4.5)
+    const wetMask = THREE.MathUtils.smoothstep(4.8, -1.5, ys);
+    col.lerp(wet, wetMask * 0.48);
+    // Coastal lichen/moss on upper sun-facing ledges
+    if (hN > 0.58 && n.y > 0.42) {
+      col.lerp(moss, (hN - 0.58) * n.y * 0.65);
+    }
     for (const p of [a, b, c]) {
       positions.push(p.x, p.y, p.z);
       colors.push(col.r, col.g, col.b);
     }
   };
 
-  for (let r = 0; r < rings - 1; r++) {
-    for (let s = 0; s < sides; s++) {
-      const s2 = (s + 1) % sides;
-      const a = ringPts[r][s], b = ringPts[r][s2], c = ringPts[r + 1][s2], d = ringPts[r + 1][s];
-      pushTri(a, b, c);
-      pushTri(a, c, d);
-      // back faces too, so spires read solid from both sides
-      pushTri(c, b, a);
-      pushTri(d, c, a);
+  const buildColumn = (colH, colBaseR, colTopR, colRings, colSides, ox, oz, colLeanX, colLeanZ, colSeed) => {
+    const crng = mulberry(Math.floor(colSeed * 1000) + 101);
+    const jitter = [];
+    for (let s = 0; s < colSides; s++) {
+      const a = (s / colSides) * Math.PI * 2;
+      const rib = 1.0 + 0.16 * Math.cos(a * 4 + colSeed) + 0.10 * Math.sin(a * 7 - colSeed * 1.3);
+      jitter.push((0.82 + crng() * 0.34) * rib);
     }
-  }
-  // jagged tip
-  const tip = ringPts[rings - 1][0].clone();
-  tip.y += height * 0.10;
-  for (let s = 0; s < sides; s++) {
-    const s2 = (s + 1) % sides;
-    pushTri(ringPts[rings - 1][s], ringPts[rings - 1][s2], tip);
-    pushTri(ringPts[rings - 1][s2], ringPts[rings - 1][s], tip);
+    const ringPts = [];
+    for (let r = 0; r < colRings; r++) {
+      const t = r / (colRings - 1);
+      // Stepped geological strata profile + flared intertidal wave-cut foot
+      const stepT = t + 0.022 * Math.sin(t * Math.PI * 10.0 + colSeed);
+      const shelfFlare = t < 0.42 ? 1.0 + 0.24 * Math.pow(1 - t / 0.42, 1.8) : 1.0;
+      const radius = (colTopR + (colBaseR - colTopR) * Math.pow(1 - THREE.MathUtils.clamp(stepT, 0, 1), 1.65)) * shelfFlare;
+      const rJit = (0.90 + crng() * 0.20) * (1.0 + 0.06 * Math.cos(t * 24.0 + colSeed));
+      const y = colH * t - height * 0.35;
+      const cx = ox + colLeanX * colH * t + Math.sin(t * 4.5 + colSeed) * wobble * colBaseR * 0.42 * t;
+      const cz = oz + colLeanZ * colH * t + Math.cos(t * 3.8 + colSeed * 1.7) * wobble * colBaseR * 0.42 * t;
+      const row = [];
+      for (let s = 0; s < colSides; s++) {
+        const a = (s / colSides) * Math.PI * 2 + 0.08 * Math.sin(t * 6.0 + colSeed);
+        const facetNotch = 1.0 + 0.08 * Math.sin(a * 3 + t * 9.0);
+        const rr = radius * jitter[s] * rJit * facetNotch;
+        const ledgeY = y + 0.025 * colH * (1 - t) * Math.sin(a * 4 + colSeed);
+        row.push(new THREE.Vector3(cx + Math.cos(a) * rr, ledgeY, cz + Math.sin(a) * rr));
+      }
+      ringPts.push(row);
+    }
+    for (let r = 0; r < colRings - 1; r++) {
+      for (let s = 0; s < colSides; s++) {
+        const s2 = (s + 1) % colSides;
+        const a = ringPts[r][s], b = ringPts[r][s2], c = ringPts[r + 1][s2], d = ringPts[r + 1][s];
+        pushTri(a, b, c);
+        pushTri(a, c, d);
+      }
+    }
+    // Sculpted craggy crown peak
+    const topRow = ringPts[colRings - 1];
+    const tip = new THREE.Vector3();
+    for (const p of topRow) tip.add(p);
+    tip.multiplyScalar(1 / colSides);
+    tip.y += colH * 0.085;
+    for (let s = 0; s < colSides; s++) {
+      const s2 = (s + 1) % colSides;
+      pushTri(topRow[s], topRow[s2], tip);
+    }
+  };
+
+  buildColumn(height, baseRadius, topRadius, rings, sides, 0, 0, lean.x, lean.y, seed);
+  if (withButtresses) {
+    const nBut = 2;
+    for (let k = 0; k < nBut; k++) {
+      const ang = (k * 2.4 + rng() * 1.1) + seed;
+      const dist = baseRadius * (0.42 + 0.16 * rng());
+      const bh = height * (0.52 + 0.22 * rng());
+      const br = baseRadius * (0.48 + 0.14 * rng());
+      const tr = topRadius * (0.45 + 0.20 * rng());
+      buildColumn(
+        bh, br, tr,
+        Math.max(10, Math.floor(rings * 0.7)),
+        Math.max(10, Math.floor(sides * 0.75)),
+        Math.cos(ang) * dist,
+        Math.sin(ang) * dist,
+        lean.x + Math.cos(ang) * 0.08,
+        lean.y + Math.sin(ang) * 0.08,
+        seed + (k + 1) * 19.3,
+      );
+    }
   }
 
   const geo = new THREE.BufferGeometry();
@@ -109,7 +151,7 @@ export function createRocks({ seed = 3, center = new THREE.Vector3(), avoid = nu
 
   const mat = new THREE.MeshStandardMaterial({
     vertexColors: true,
-    roughness: 0.96,
+    roughness: 0.94,
     metalness: 0.0,
     flatShading: true,
     side: THREE.DoubleSide,
@@ -123,8 +165,8 @@ export function createRocks({ seed = 3, center = new THREE.Vector3(), avoid = nu
       height: h,
       baseRadius: 34 + rng() * 62,
       topRadius: 9 + rng() * 22,
-      rings: 12,
-      sides: 8,
+      rings: 18,
+      sides: 14,
       seed: rng() * 100,
       wobble: 0.18,
       lean: new THREE.Vector2((rng() - 0.5) * 0.16, (rng() - 0.5) * 0.16),
@@ -147,8 +189,8 @@ export function createRocks({ seed = 3, center = new THREE.Vector3(), avoid = nu
       height: h,
       baseRadius: 5 + rng() * 9,
       topRadius: 1.5 + rng() * 4,
-      rings: 12,
-      sides: 7,
+      rings: 18,
+      sides: 14,
       seed: rng() * 100,
       wobble: 0.3,
       lean: new THREE.Vector2((rng() - 0.5) * 0.5, (rng() - 0.5) * 0.5),
@@ -281,7 +323,7 @@ export function createSurf({ rocks, seed = 9 } = {}) {
     `,
   });
 
-  const padGeo = new THREE.PlaneGeometry(1, 1, 18, 18);
+  const padGeo = new THREE.PlaneGeometry(1, 1, 28, 28);
   padGeo.rotateX(-Math.PI / 2);
 
   rocks.traverse((o) => {

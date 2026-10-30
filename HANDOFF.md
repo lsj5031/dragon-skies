@@ -2,6 +2,60 @@
 
 _Last updated: 2026-10-30_
 
+## Cycle 11: low-poly fidelity pass (`wingsoffire-cycle11-fidelity-20261030`)
+
+- Completed a full, quality-first procedural geometry refinement across both the
+  dragon (`src/dragon/parts.js`, `src/dragon/dragon.js`) and nearby world forms
+  (`src/world/map.js`, `src/world/rocks.js`, `src/world/landmarks.js`), preserving
+  the warm hand-painted `reference/dragon.png` identity, palette, 46 teeth with
+  anterior canine dominance, five fingers, and complete double wing membranes.
+- **Dragon fidelity (`32,584` -> `64,624` triangles, `17,177` -> `33,366` vertices)**:
+  - `bodyTube` (`27×32` -> `53×48`, `4,992` tris): Catmull-Rom midpoint spline
+    upsampling over the 27-ring kinematic rig (keeping `this.rig` and `this._prof`
+    untouched) with anatomical cross-section sculpting (`keel`, `pectoral`,
+    `spineGroove`, `girdle`), 8-ring neck-to-skull fairing, and finite-difference
+    normal refinement.
+  - `skull` (`77×64` -> `77×96`, `14,784` tris): exact `2×` circumferential
+    multiple of `bodyTube.sides = 48` for a seamless neck port; `jaw` (`10×14` ->
+    `28×36`, `2,016` tris) with mandibular symphysis keel and masseteric ramus
+    swell while preserving exact linear bite-line interpolation (`0` intersections
+    across `jawControl` in `[0, 0.72, 1]`); `chin` (`3×6` -> `9×16`, `288` tris);
+    `cav` (`13×24`, `624` tris); `tongue` (`13×18`, `468` tris with median lingual
+    groove); `sweepHorn` (`22×18`, `792` tris/horn with longitudinal keratin
+    fluting); `frill` (`17×9`, `256` tris/side with raised 3D ray struts and
+    scalloped margins).
+  - `SpikeStrip` (`25×5×6` -> `36×8×10`, `5,400` tris): falcate scimitar dorsal
+    blades with flared basal scale collars and lateral mid-rib flutes.
+  - `w.lead` (`9×8` -> `24×18`, `864` tris/wing), `w.fingers` (`5×6` -> `11×12`,
+    `264` tris/digit), `w.tendon` (`7×6` -> `13×10`, `260` tris/wing), and
+    `leg.tube` (`5×16` -> `18×20`, `720` tris/limb) sampled via chord-scaled
+    Hermite segments (`sampleSegments`), with a coaxial deltoid dome on `w.lead`,
+    internal pectoral/pelvic limb roots, 3 articulated `toes` (`6×10`, `120`
+    tris/toe) per near-LOD foot, and `12×10` ungual talons (`makeCone`).
+- **World fidelity**:
+  - `treeGeo` (`328` -> `1,440` tris across `1,700` deterministic instances):
+    `12×6` buttressed fluted bark trunk, `3` lower timber collar branches, and
+    `6` multi-harmonic scalloped conifer canopy skirts (`18×5`/tier).
+  - `rockGeo` (`20` -> `180` tris): second-order stratified crag outcrops.
+  - `rocks.js` (`6,946` -> `19,000` tris across `20` sea stacks): `18×14` main
+    column + `2` flanking basalt buttress columns per spire, stepped horizontal
+    strata ledges, wet basalt base, sun-facing moss, and `28×28` surf foam pads.
+  - `landmarks.js` (`6,374` -> `28,686` tris across `13` material batches):
+    `makeSculptedSpire`, `makeFlutedDrum`, and capstone `crenellate` battlements
+    across `icePalace`, `scarletPalace`, `stronghold`, `dens`, `gate`, `jade`,
+    `delta`, and `beacon`.
+- **Verification & Headed 120.0 Hz RAF**:
+  - `foldtest.mjs --sweep` (237/237 poses, `0` intersections on both wings),
+    `headtest.mjs` (46 teeth), `profiletest.mjs` (`0` jaw intersections),
+    `arttest.mjs`, `partstest.mjs`, `worldtest.mjs` (23/23), `qualitytest.mjs`
+    (14/14), and `npm run build` + `dist/` zero `window.__*` leakage all pass.
+  - Headed foreground `1600×900` `?q=high` `rafcheck.mjs` (`locked: false`,
+    `onConsole: true`, `hidden: 0`, `unfocused: 0`): `3,601` samples, `meanMs`
+    `8.3333 ms` -> `8.3332 ms` (**120.0 Hz**), `p95Ms` `9.20 ms` -> `8.70 ms`,
+    `p99Ms` `9.30 ms` -> `10.30 ms`, `over16_67: 0`.
+  - Artifacts, 18-view uncropped `1200×700` before/after suite, collages, and
+    Chinese reports: `/Users/liu/Code/.task-runs/wingsoffire-cycle11-fidelity-20261030`.
+
 ## Cycle 5: active egg grabs and evidence closure
 
 - Latest user correction **replaces automatic egg collection**: G deliberately

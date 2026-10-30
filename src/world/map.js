@@ -515,19 +515,57 @@ export function createMap({ quality = 'high' } = {}) {
   river.frustumCulled = false;
   group.add(river);
 
-  // ---- forests: multi-tier asymmetric fluted conifers with rich canopy variation
+  // ---- forests: multi-tier asymmetric fluted conifers with buttressed roots & branches
   const rng = mulberry(91);
   const treeGeo = (() => {
-    const trunk = new THREE.CylinderGeometry(0.22, 0.48, 2.9, 7);
-    trunk.translate(0, 1.40, 0);
-    const trunkCols = new Float32Array(trunk.attributes.position.count * 3);
-    for (let i = 0; i < trunkCols.length; i += 3) {
-      trunkCols[i] = 0.27; trunkCols[i + 1] = 0.18; trunkCols[i + 2] = 0.12;
+    const trunk = new THREE.CylinderGeometry(0.16, 0.56, 3.6, 12, 6);
+    trunk.translate(0, 1.75, 0);
+    const tp = trunk.attributes.position;
+    const trunkCols = new Float32Array(tp.count * 3);
+    for (let i = 0; i < tp.count; i++) {
+      let vx = tp.getX(i), vy = tp.getY(i), vz = tp.getZ(i);
+      const u = clamp(vy / 3.6, 0, 1);
+      const rad = Math.hypot(vx, vz);
+      let buttress = 0;
+      if (rad > 1e-4) {
+        const ang = Math.atan2(vz, vx);
+        // 5 flared root buttresses at the base + vertical bark flutes along the trunk
+        buttress = Math.pow(Math.max(0, Math.cos(ang * 5 + 0.4)), 2) * Math.pow(1 - u, 2.2) * 0.48;
+        const barkFlute = 0.06 * Math.sin(ang * 7 + vy * 1.4);
+        const scale = 1 + buttress + barkFlute;
+        vx = vx * scale + 0.08 * Math.sin(u * Math.PI);
+        vz = vz * scale - 0.05 * u;
+      }
+      tp.setXYZ(i, vx, vy, vz);
+      const barkShade = (0.72 + 0.28 * u) * (0.88 + 0.22 * buttress);
+      trunkCols[i * 3] = 0.30 * barkShade;
+      trunkCols[i * 3 + 1] = 0.20 * barkShade;
+      trunkCols[i * 3 + 2] = 0.13 * barkShade;
     }
+    trunk.computeVertexNormals();
     trunk.setAttribute('color', new THREE.BufferAttribute(trunkCols, 3));
 
-    const makeBough = (r, h, yLift, ox, oz, rx, rz, ry, baseMul, topMul, flutes = 5) => {
-      const geo = new THREE.ConeGeometry(r, h, 10, 3);
+    const makeBranch = (len, r0, r1, y0, angY, tiltZ) => {
+      const br = new THREE.CylinderGeometry(r1, r0, len, 8, 3);
+      br.translate(0, len * 0.5, 0);
+      br.rotateZ(tiltZ);
+      br.rotateY(angY);
+      br.translate(0, y0, 0);
+      const bp = br.attributes.position;
+      const bCols = new Float32Array(bp.count * 3);
+      for (let i = 0; i < bp.count; i++) {
+        bCols[i * 3] = 0.26; bCols[i * 3 + 1] = 0.17; bCols[i * 3 + 2] = 0.11;
+      }
+      br.computeVertexNormals();
+      br.setAttribute('color', new THREE.BufferAttribute(bCols, 3));
+      return br;
+    };
+    const br1 = makeBranch(0.82, 0.13, 0.05, 1.05, 0.4, -1.08);
+    const br2 = makeBranch(0.76, 0.12, 0.05, 1.25, 2.5, -1.04);
+    const br3 = makeBranch(0.70, 0.11, 0.04, 1.42, -1.7, -1.00);
+
+    const makeBough = (r, h, yLift, ox, oz, rx, rz, ry, baseMul, topMul, flutes = 6) => {
+      const geo = new THREE.ConeGeometry(r, h, 18, 5);
       const p = geo.attributes.position;
       const cols = new Float32Array(p.count * 3);
       const hHalf = h * 0.5;
@@ -535,20 +573,28 @@ export function createMap({ quality = 'high' } = {}) {
         let vx = p.getX(i), vy = p.getY(i), vz = p.getZ(i);
         const u = clamp((vy + hHalf) / Math.max(0.1, h), 0, 1);
         const rad = Math.hypot(vx, vz);
+        let frond = 0;
         if (rad > 1e-4) {
           const ang = Math.atan2(vz, vx);
-          const flute = 1.0 + (1.0 - u) * (0.16 * Math.sin(ang * flutes + ry) + 0.09 * Math.cos(ang * 3 - ry * 1.7));
-          vx *= flute;
-          vz *= flute;
-          // Scalloped drooping bough tips near the skirt rim
-          vy -= (1.0 - u) * 0.26 * (0.5 + 0.5 * Math.sin(ang * flutes + ry));
+          const bell = Math.pow(1.0 - u, 0.80);
+          frond = 0.20 * Math.sin(ang * flutes + ry)
+            + 0.09 * Math.cos(ang * (flutes * 2) - ry * 1.6)
+            + 0.08 * Math.sin(ang * 3 + u * 4.0 + ry * 0.7);
+          const flare = (1.0 + 0.14 * Math.sin(u * Math.PI)) * (1.0 + bell * frond);
+          vx *= flare;
+          vz *= flare;
+          // Scalloped drooping bough tips near the skirt rim with upturned tips
+          const droop = bell * 0.32 * (0.55 + 0.45 * Math.sin(ang * flutes + ry));
+          const tipLift = Math.max(0, frond) * 0.14 * (1.0 - u);
+          vy += tipLift - droop;
         }
         p.setXYZ(i, vx, vy, vz);
-        const rimLight = rad > 0.2 ? 0.06 * (1.0 - u) : 0.0;
-        const shade = lerp(baseMul, topMul, smoothstep(0.0, 1.0, u)) + rimLight;
-        cols[i * 3] = shade * (0.94 + 0.10 * u);
+        const rimLight = rad > 0.2 ? (0.07 * (1.0 - u) + 0.06 * Math.max(0, frond)) : 0.0;
+        const innerAO = rad < r * 0.28 && u < 0.25 ? -0.10 : 0.0;
+        const shade = clamp(lerp(baseMul, topMul, smoothstep(0.0, 1.0, u)) + rimLight + innerAO, 0.28, 1.28);
+        cols[i * 3] = shade * (0.93 + 0.11 * u);
         cols[i * 3 + 1] = shade;
-        cols[i * 3 + 2] = shade * (1.04 - 0.08 * u);
+        cols[i * 3 + 2] = shade * (1.05 - 0.09 * u);
       }
       geo.rotateX(rx);
       geo.rotateZ(rz);
@@ -559,13 +605,16 @@ export function createMap({ quality = 'high' } = {}) {
       return geo;
     };
 
-    const c1 = makeBough(2.55, 4.2, 3.6,  0.08, -0.06,  0.04, -0.03, 0.00, 0.56, 0.90, 5);
-    const c2 = makeBough(2.10, 3.7, 5.4, -0.14,  0.10, -0.05,  0.04, 0.65, 0.66, 0.98, 5);
-    const c3 = makeBough(1.62, 3.3, 7.1,  0.11,  0.09,  0.04,  0.05, 1.35, 0.74, 1.06, 4);
-    const c4 = makeBough(1.12, 2.8, 8.7, -0.06, -0.08, -0.03, -0.04, 2.10, 0.84, 1.15, 4);
-    // Side sub-crown lobe so rotating each tree gives a distinct asymmetric silhouette
-    const lobe = makeBough(1.38, 2.7, 4.8, 0.78, -0.42, 0.12, -0.14, 2.80, 0.62, 0.96, 4);
-    return mergeGeometries([trunk, c1, c2, c3, c4, lobe]);
+    const c1 = makeBough(2.62, 3.8, 3.3,  0.08, -0.06,  0.04, -0.03, 0.00, 0.52, 0.88, 7);
+    const c2 = makeBough(2.26, 3.5, 4.7, -0.14,  0.10, -0.05,  0.04, 0.65, 0.60, 0.94, 7);
+    const c3 = makeBough(1.90, 3.2, 6.0,  0.12,  0.08,  0.04,  0.05, 1.35, 0.68, 1.01, 6);
+    const c4 = makeBough(1.54, 2.9, 7.2, -0.09, -0.08, -0.03, -0.04, 2.10, 0.75, 1.07, 6);
+    const c5 = makeBough(1.18, 2.5, 8.4,  0.06,  0.05,  0.03, -0.02, 2.75, 0.82, 1.13, 5);
+    const c6 = makeBough(0.80, 2.1, 9.5, -0.03,  0.03, -0.02,  0.02, 3.40, 0.88, 1.18, 5);
+    const parts = [trunk, br1, br2, br3, c1, c2, c3, c4, c5, c6];
+    const merged = mergeGeometries(parts);
+    for (const g of parts) g.dispose();
+    return merged;
   })();
 
   const treeCount = quality === 'low' ? 700 : 1700;
@@ -652,11 +701,40 @@ export function createMap({ quality = 'high' } = {}) {
   trees.frustumCulled = false;
   group.add(trees);
 
-  // ---- scattered rock outcrops
+  // ---- scattered rock outcrops: stratified geological crags with basal talus
   const rockCount = quality === 'low' ? 45 : 100;
-  const rockGeo = new THREE.IcosahedronGeometry(1, 0);
+  const rockGeo = (() => {
+    const geo = new THREE.IcosahedronGeometry(1, 2);
+    const p = geo.attributes.position;
+    const cols = new Float32Array(p.count * 3);
+    const baseCol = new THREE.Color(PAL.map.rock);
+    const topCol = new THREE.Color(PAL.map.grassDark).lerp(baseCol, 0.72);
+    const darkCol = baseCol.clone().multiplyScalar(0.62);
+    const cTmp = new THREE.Color();
+    for (let i = 0; i < p.count; i++) {
+      let vx = p.getX(i), vy = p.getY(i), vz = p.getZ(i);
+      const ang = Math.atan2(vz, vx);
+      // Stratified horizontal bedding ledges + angular fracture ribs
+      const strata = 0.08 * Math.sin(vy * 9.5 + ang * 2.0);
+      const crag = 1.0 + 0.16 * Math.cos(ang * 3 + vy * 2.4) + 0.10 * Math.sin(ang * 5 - vy * 3.1) + strata;
+      const talusFlare = vy < 0 ? 1.0 + 0.28 * Math.pow(-vy, 1.3) : 1.0 - 0.10 * vy;
+      vx *= crag * talusFlare;
+      vz *= crag * talusFlare;
+      vy = vy < -0.45 ? -0.45 + (vy + 0.45) * 0.35 : vy * 0.92 + 0.05 * Math.abs(Math.cos(ang * 2.5));
+      p.setXYZ(i, vx, vy, vz);
+      const u = clamp((vy + 0.55) / 1.50, 0, 1);
+      cTmp.copy(darkCol).lerp(baseCol, smoothstep(0.0, 0.55, u)).lerp(topCol, smoothstep(0.62, 0.98, u));
+      const strShade = 0.94 + 0.08 * Math.sin(vy * 11.0);
+      cols[i * 3] = cTmp.r * strShade;
+      cols[i * 3 + 1] = cTmp.g * strShade;
+      cols[i * 3 + 2] = cTmp.b * strShade;
+    }
+    geo.computeVertexNormals();
+    geo.setAttribute('color', new THREE.BufferAttribute(cols, 3));
+    return geo;
+  })();
   const rocks = new THREE.InstancedMesh(rockGeo, new THREE.MeshStandardMaterial({
-    color: new THREE.Color(PAL.map.rock), roughness: 0.95, flatShading: true,
+    vertexColors: true, roughness: 0.92, flatShading: true,
   }), rockCount);
   rocks.name = 'outcrops';
   let rp = 0, ra = 0;

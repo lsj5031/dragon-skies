@@ -565,7 +565,7 @@ function buildHead(skinMat, hornMat) {
     return SKULL[a].map((v, j) => THREE.MathUtils.lerp(v, SKULL[a + 1][j], t));
   });
   const rings = stations.length;
-  const skull = new Tube({ rings, sides: 64, name: 'skull', capStart: true, capEnd: true });
+  const skull = new Tube({ rings, sides: 96, name: 'skull', capStart: true, capEnd: true });
   const path = [], radii = [], radiiY = [], square = [];
   for (const [z, top, h, w, sq] of stations) {
     path.push(new THREE.Vector3(0, top - h, z));
@@ -792,20 +792,35 @@ function buildHead(skinMat, hornMat) {
   // ---- lower jaw, hinged where the mouth line meets the skull ----------
   const jawPivot = new THREE.Group();
   jawPivot.position.set(0, JAW_PIVOT_Y, 0.140);
-  const jr = JAW.length;
-  const jaw = new Tube({ rings: jr, sides: 14, name: 'jaw', capStart: true, capEnd: true });
-  const jpath = [], jr1 = [], jr2 = [], jsq = [];
-  for (const [z, top, h, w, sq] of JAW) {
+  const jawStations = Array.from({ length: (JAW.length - 1) * 3 + 1 }, (_, i) => {
+    const a = Math.min(JAW.length - 2, Math.floor(i / 3)), t = (i - a * 3) / 3;
+    const s = t * t * (3 - 2 * t);
+    return [
+      THREE.MathUtils.lerp(JAW[a][0], JAW[a + 1][0], t),
+      THREE.MathUtils.lerp(JAW[a][1], JAW[a + 1][1], t),
+      THREE.MathUtils.lerp(JAW[a][2], JAW[a + 1][2], s),
+      THREE.MathUtils.lerp(JAW[a][3], JAW[a + 1][3], t),
+      THREE.MathUtils.lerp(JAW[a][4], JAW[a + 1][4], s),
+    ];
+  });
+  const jr = jawStations.length;
+  const jaw = new Tube({ rings: jr, sides: 36, name: 'jaw', capStart: true, capEnd: true });
+  const jpath = [], jr1 = [], jr2 = [], jsq = [], jKeel = [], jPec = [];
+  for (const [z, top, h, w, sq] of jawStations) {
     jpath.push(new THREE.Vector3(0, top - h, z));
     jr1.push(w);
     jr2.push(h);
     jsq.push(sq);
+    // Ventral mandibular keel along the symphysis and rear angular ramus swell
+    jKeel.push(0.08 * smoothstep(0.20, 0.56, z) * (1 - 0.5 * smoothstep(0.64, 0.72, z)));
+    jPec.push(0.10 * (1 - smoothstep(0.16, 0.34, z)));
   }
   // Only the *underside* of the jaw is pale. Painting the whole jaw in the
   // throat colour made it read as a separate object bolted to the skull; the
   // side has to carry the same rust as the cheek.
   jaw.set(jpath, {
     radii: jr1, radiiY: jr2, square: jsq,
+    keel: jKeel, pectoral: jPec,
     // The top of this tube *is* the floor of the mouth: with the jaw open it
     // was the widest, brightest surface in the head, so the open mouth read as
     // a pale slab with red only at the corners. Dark maroon here, rust on the
@@ -814,7 +829,7 @@ function buildHead(skinMat, hornMat) {
     // shade darker than the cheek. Painted in the cheek's own orange it became
     // the brightest, largest thing in the face — a duck's bill.
     top: C(PAL.dragon.mouthDeep), side: C('#ac592c'), belly: C('#a97c52'),
-    stripe: JAW.map((s, i) => (i < 2 ? 0.22 : 0.06)),
+    stripe: jawStations.map((s) => (s[0] < 0.19 ? 0.22 : 0.06)),
   });
   const jawMesh = new THREE.Mesh(jaw.geometry, skinMat);
   jawMesh.frustumCulled = false;
@@ -825,16 +840,22 @@ function buildHead(skinMat, hornMat) {
   // the jaw's own top is derived from the bite. Hand-placed heights put it
   // 0.05 below the jaw's floor, which from the front was a pale nub floating
   // in the middle of the open mouth.
-  const chin = new Tube({ rings: 3, sides: 6, name: 'chin', capStart: true, capEnd: true });
-  const chinZ = [0.46, 0.57, 0.66];
+  const chinZ = [0.34, 0.39, 0.44, 0.49, 0.54, 0.58, 0.62, 0.66, 0.695];
+  const chin = new Tube({ rings: chinZ.length, sides: 16, name: 'chin', capStart: true, capEnd: true });
   chin.set(
-    chinZ.map((z) => new THREE.Vector3(
-      0, sampleTable(JAW, z, 1) - 2 * sampleTable(JAW, z, 2) + 0.008, z,
-    )),
+    chinZ.map((z, i) => {
+      const u = i / (chinZ.length - 1);
+      const tuck = 0.008 + 0.005 * Math.sin(u * Math.PI);
+      return new THREE.Vector3(
+        0, sampleTable(JAW, z, 1) - 2 * sampleTable(JAW, z, 2) + tuck, z,
+      );
+    }),
     {
-      radii: [0.050, 0.030, 0.010], radiiY: [0.020, 0.015, 0.006],
+      radii: [0.056, 0.054, 0.049, 0.042, 0.034, 0.026, 0.019, 0.013, 0.007],
+      radiiY: [0.018, 0.021, 0.021, 0.019, 0.016, 0.013, 0.010, 0.007, 0.004],
+      keel: [0.06, 0.10, 0.14, 0.16, 0.15, 0.12, 0.08, 0.04, 0.0],
       top: C(PAL.dragon.back), side: C(PAL.dragon.jaw), belly: C(PAL.dragon.jaw),
-      stripe: [0.1, 0.05, 0],
+      stripe: [0.10, 0.09, 0.08, 0.07, 0.05, 0.04, 0.02, 0.01, 0],
     }
   );
   const chinMesh = new THREE.Mesh(chin.geometry, skinMat);
@@ -849,12 +870,21 @@ function buildHead(skinMat, hornMat) {
   // rictus commissure bridges upper skull and lower mandible; forward of z = 0.45
   // the cavity tucks up into the maxillary palate so no pouch hangs into the
   // anterior open bite in side profile.
-  const cavZ = [0.14, 0.22, 0.30, 0.38, 0.47, 0.60, 0.74];
-  const cavRoofLift = [0.078, 0.074, 0.066, 0.056, 0.044, 0.030, 0.016];
-  const cavFloorDrop = [0.026, 0.022, 0.016, 0.010, 0.004, 0.000, 0.000];
-  const cavFrontPinch = [0.0, 0.0, 0.08, 0.46, 0.92, 1.0, 1.0];
-  const cavRadiiX = [0.114, 0.118, 0.106, 0.088, 0.068, 0.048, 0.026];
-  const cav = new Tube({ rings: cavZ.length, sides: 14, name: 'mouth', capStart: true, capEnd: true });
+  const cavBaseZ = [0.14, 0.22, 0.30, 0.38, 0.47, 0.60, 0.74];
+  const cavBaseRoof = [0.078, 0.074, 0.066, 0.056, 0.044, 0.030, 0.016];
+  const cavBaseFloor = [0.026, 0.022, 0.016, 0.010, 0.004, 0.000, 0.000];
+  const cavBasePinch = [0.0, 0.0, 0.08, 0.46, 0.92, 1.0, 1.0];
+  const cavBaseRX = [0.114, 0.118, 0.106, 0.088, 0.068, 0.048, 0.026];
+  const cavZ = [], cavRoofLift = [], cavFloorDrop = [], cavFrontPinch = [], cavRadiiX = [];
+  for (let i = 0; i < (cavBaseZ.length - 1) * 2 + 1; i++) {
+    const a = Math.min(cavBaseZ.length - 2, Math.floor(i / 2)), t = (i - a * 2) / 2;
+    cavZ.push(THREE.MathUtils.lerp(cavBaseZ[a], cavBaseZ[a + 1], t));
+    cavRoofLift.push(THREE.MathUtils.lerp(cavBaseRoof[a], cavBaseRoof[a + 1], t));
+    cavFloorDrop.push(THREE.MathUtils.lerp(cavBaseFloor[a], cavBaseFloor[a + 1], t));
+    cavFrontPinch.push(THREE.MathUtils.lerp(cavBasePinch[a], cavBasePinch[a + 1], t));
+    cavRadiiX.push(THREE.MathUtils.lerp(cavBaseRX[a], cavBaseRX[a + 1], t));
+  }
+  const cav = new Tube({ rings: cavZ.length, sides: 24, name: 'mouth', capStart: true, capEnd: true });
   const computeCavFrame = (jawAngle) => {
     const ca = Math.cos(jawAngle), sa = Math.sin(jawAngle);
     const pts = [], ry = [];
@@ -906,19 +936,29 @@ function buildHead(skinMat, hornMat) {
   g.add(mouthMesh);
 
   // ---- tongue, riding in the lower jaw
-  const tongue = new Tube({ rings: 6, sides: 10, name: 'tongue', capStart: true, capEnd: true });
+  const tongueZ = [0.22, 0.27, 0.32, 0.37, 0.42, 0.47, 0.52, 0.57, 0.61, 0.65, 0.69, 0.72, 0.75];
+  const tongue = new Tube({ rings: tongueZ.length, sides: 18, name: 'tongue', capStart: true, capEnd: true });
   tongue.set(
     // Seated along the floor of the mandible with a muscular dorsal arch in
-    // the middle and a tapered reptilian tip so it reads as an organic tongue
-    // inside the dark oral cavity rather than a flat pipe.
-    [0.24, 0.35, 0.46, 0.56, 0.65, 0.73].map((z, idx) => new THREE.Vector3(
-      0, biteAt(z) + [0.018, 0.026, 0.028, 0.024, 0.018, 0.012][idx] - JAW_PIVOT_Y, z - 0.14,
-    )),
+    // the middle, median lingual sulcus, and a tapered reptilian tip so it
+    // reads as an organic tongue inside the dark oral cavity.
+    tongueZ.map((z, idx) => {
+      const u = idx / (tongueZ.length - 1);
+      const lift = 0.016 + 0.013 * Math.sin(u * Math.PI * 0.92) - 0.006 * u * u;
+      return new THREE.Vector3(0, biteAt(z) + lift - JAW_PIVOT_Y, z - 0.14);
+    }),
     {
-      radii: [0.062, 0.060, 0.052, 0.042, 0.028, 0.013],
-      radiiY: [0.018, 0.024, 0.023, 0.018, 0.012, 0.006],
+      radii: tongueZ.map((_, idx) => {
+        const u = idx / (tongueZ.length - 1);
+        return 0.064 * Math.pow(1 - u * 0.88, 0.85) * (1 + 0.08 * Math.sin(u * Math.PI));
+      }),
+      radiiY: tongueZ.map((_, idx) => {
+        const u = idx / (tongueZ.length - 1);
+        return (0.017 + 0.008 * Math.sin(u * Math.PI)) * (1 - 0.72 * u * u);
+      }),
+      spineGroove: tongueZ.map((_, idx) => 0.18 * Math.sin((idx / (tongueZ.length - 1)) * Math.PI)),
       top: C(PAL.dragon.tongue), side: C('#9a3e2c'), belly: C('#6e261b'),
-      stripe: new Array(6).fill(0.14),
+      stripe: new Array(tongueZ.length).fill(0.14),
     }
   );
   const tongueMesh = new THREE.Mesh(tongue.geometry, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.78 }));
@@ -986,8 +1026,8 @@ function buildHead(skinMat, hornMat) {
   // per-ring stripe value, so all of that still lands in one draw call.
   const hornParts = [];
   const sweepHorn = ({ from, to, ctrl, r0 = 0.05, rTip = 0.003, ribs = 9, ribAmp = 0.075, flare = 1.55, flat = 1, pale = false, cols = null }) => {
-    const rings = 13;
-    const path = [], radii = [], stripe = [];
+    const rings = 22;
+    const path = [], radii = [], stripe = [], flute = [];
     for (let i = 0; i < rings; i++) {
       const t = i / (rings - 1);
       const u = 1 - t;
@@ -1009,10 +1049,11 @@ function buildHead(skinMat, hornMat) {
       // horn rendered as a dark chocolate blade against the sky where the
       // painting's is a mid-taupe with a darker crease along its underside.
       stripe.push(pale ? 0.10 : 0.45 * Math.pow(1 - t, 0.95));
+      flute.push(0.032 * (1 - t) * (1 - 0.5 * t));
     }
-    const tube = new Tube({ rings, sides: 9, name: 'horn', capStart: true, capEnd: true });
+    const tube = new Tube({ rings, sides: 18, name: 'horn', capStart: true, capEnd: true });
     tube.set(path, {
-      radii: radii.map((r) => r * flat), radiiY: radii,
+      radii: radii.map((r) => r * flat), radiiY: radii, flute,
       top: C(cols ? cols[0] : pale ? '#ceb591' : PAL.dragon.spikeTip),
       side: C(cols ? cols[1] : pale ? '#c8ae8b' : PAL.dragon.horn),
       belly: C(cols ? cols[2] : pale ? '#b49b78' : '#6d4c34'),
@@ -1102,7 +1143,7 @@ function buildHead(skinMat, hornMat) {
   // in, which is what gives the scalloped edge without a second topology.
   const frillGeos = [];
   for (let side = -1; side <= 1; side += 2) {
-    const RAYS = 9, STEPS = 5;
+    const RAYS = 17, STEPS = 9;
     // 0.212, not 0.256: the skull is narrower across now, and a fan rooted
     // that far out hung off the cheek on a stalk.
     const root = new THREE.Vector3(side * 0.212, 0.056, -0.030);
@@ -1130,22 +1171,24 @@ function buildHead(skinMat, hornMat) {
       const th = -0.46 + 1.05 * u;
       const dir = back.clone().multiplyScalar(Math.cos(th))
         .addScaledVector(up, Math.sin(th)).normalize();
-      // even indices are the rays (full length), odd ones the web between them
-      const isRay = j % 2 === 0;
-      // 0.86 for the web, not 0.90: a tenth of a radius is a ripple, not a
-      // scallop — but at 0.80 the notches were so deep that the fan read as a
-      // gear, since each ray occupies a ninth of its width.
-      const R = 0.105 * (isRay ? 1 : 0.86) * (0.90 + 0.18 * Math.sin(Math.PI * u));
+      // 5 main cartilaginous rays across the 17 angular stations (every 4th station)
+      // with smooth parabolic scalloped web arches between them
+      const bayPhase = (j % 4) / 4;
+      const rayBlend = Math.pow(Math.cos(bayPhase * Math.PI), 6);
+      const scallop = 1 - 0.14 * Math.sin(bayPhase * Math.PI);
+      const R = 0.106 * scallop * (0.90 + 0.18 * Math.sin(Math.PI * u));
       for (let i = 0; i < STEPS; i++) {
         const t = i / (STEPS - 1);
         const p = root.clone().addScaledVector(dir, R * Math.pow(t, 0.86));
-        // bow the sheet off its own plane a little so it catches light like a
-        // fin instead of reading as two flat triangles
-        p.addScaledVector(dish, 0.018 * Math.sin(Math.PI * t) * (0.55 + 0.45 * u));
+        // bow the sheet off its own plane + raised 3D strut along the rays
+        const strutLift = 0.0042 * rayBlend * Math.sin(Math.PI * Math.pow(t, 0.75));
+        p.addScaledVector(dish, 0.018 * Math.sin(Math.PI * t) * (0.55 + 0.45 * u) + strutLift);
         pos.push(p.x, p.y, p.z);
         // the rays stay dark to the tip; the web only darkens at the rim, which
         // is what gives the fan its striped read from above
-        const c = (isRay ? ray : warm).clone().lerp(edge, isRay ? 0.12 + 0.22 * t : 0.10 + 0.62 * t);
+        const baseCol = warm.clone().lerp(ray, rayBlend);
+        const edgeMix = THREE.MathUtils.lerp(0.10 + 0.62 * t, 0.12 + 0.22 * t, rayBlend);
+        const c = baseCol.lerp(edge, edgeMix);
         col.push(c.r, c.g, c.b);
       }
     }
@@ -1340,15 +1383,17 @@ export class Dragon {
     this.mats = { skinMat, boneMat, hornMat, clawMat };
 
     // ---- body
-    this.bodyTube = new Tube({ rings: this.rig.rings, sides: fine ? BODY.SIDES : 10, name: 'body' });
+    this.bodyRings = fine ? (this.rig.rings - 1) * 2 + 1 : this.rig.rings;
+    this.bodyTube = new Tube({ rings: this.bodyRings, sides: fine ? 48 : 12, name: 'body' });
     this.bodyMesh = new THREE.Mesh(this.bodyTube.geometry, skinMat);
     this.bodyMesh.name = 'body';
     this.bodyMesh.frustumCulled = false;
     this.group.add(this.bodyMesh);
+    this._bodyPath = Array.from({ length: this.bodyRings }, () => new THREE.Vector3());
 
     // ---- dorsal blades
-    const spikeCount = this.rig.rings - 2;
-    this.spikes = new SpikeStrip(spikeCount, 'spikes', { sides: fine ? 6 : 4, rings: fine ? 5 : 3 });
+    const spikeCount = fine ? 36 : this.rig.rings - 2;
+    this.spikes = new SpikeStrip(spikeCount, 'spikes', { sides: fine ? 10 : 4, rings: fine ? 8 : 3 });
     this.spikeMesh = new THREE.Mesh(this.spikes.geometry, MAT.crest());
     this.spikeMesh.name = 'crest';
     this.spikeMesh.frustumCulled = false;
@@ -1385,6 +1430,10 @@ export class Dragon {
 
     // ---- wings
     this.wings = [];
+    const leadRings = fine ? 24 : 9;
+    const leadSides = fine ? 18 : 8;
+    const fingerRings = fine ? 11 : 5;
+    const fingerSides = fine ? 12 : 6;
     for (let s = 0; s < 2; s++) {
       const mem = new Membrane({
         ribs: BODY.MEM_RIBS, spans: this.rig.WING_SPANS, cols: BODY.MEM_COLS,
@@ -1404,7 +1453,7 @@ export class Dragon {
       memArmMesh.frustumCulled = false;
       this.group.add(memArmMesh);
 
-      const lead = new Tube({ rings: 9, sides: 8, name: `leading${s}`, capStart: true, capEnd: true });
+      const lead = new Tube({ rings: leadRings, sides: leadSides, name: `leading${s}`, capStart: true, capEnd: true });
       const leadMesh = new THREE.Mesh(lead.geometry, boneMat);
       leadMesh.name = `leading${s}`;
       leadMesh.frustumCulled = false;
@@ -1419,7 +1468,7 @@ export class Dragon {
       // background animals, where the seam is a couple of pixels wide
       let tendon = null;
       if (fine) {
-        tendon = new Tube({ rings: 7, sides: 6, name: `tendon${s}`, capStart: true, capEnd: true });
+        tendon = new Tube({ rings: 13, sides: 10, name: `tendon${s}`, capStart: true, capEnd: true });
         const tendonMesh = new THREE.Mesh(tendon.geometry, boneMat);
         tendonMesh.name = `tendon${s}`;
         tendonMesh.frustumCulled = false;
@@ -1428,27 +1477,21 @@ export class Dragon {
 
       const fingers = [];
       for (let f = 0; f < 4; f++) {
-        const t = new Tube({ rings: 5, sides: 6, name: `finger${s}-${f}`, capStart: true, capEnd: true });
+        const t = new Tube({ rings: fingerRings, sides: fingerSides, name: `finger${s}-${f}`, capStart: true, capEnd: true });
         const tMesh = new THREE.Mesh(t.geometry, boneMat);
         tMesh.name = `finger${s}-${f}`;
         tMesh.frustumCulled = false;
         this.group.add(tMesh);
         fingers.push(t);
       }
-      const clawGeo = makeCone({ length: 0.15, radius: 0.032, sides: 6, curve: 0.5 });
+      const clawGeo = makeCone({ length: 0.15, radius: 0.032, sides: fine ? 12 : 6, rings: fine ? 10 : 5, curve: 0.5 });
       const claw = new THREE.Mesh(clawGeo, clawMat);
       claw.name = `wingclaw${s}`;
       claw.frustumCulled = false;
       this.group.add(claw);
       // every digit ends in a hooked claw standing proud of the sheet — the
-      // painting shows four of them as dark points along the margin. Smaller
-      // than the wrist hook (0.095 against 0.15): measured off the painting a
-      // tip claw is about a sixteenth of the wing's chord, and at the wrist
-      // cone's gauge they read as four black needles fringing the margin.
-      // The painting's digit tips end in dark talons that stand clear of the
-      // margin — about a tenth of the hand's own length. At 0.095 (scaled 0.85)
-      // they were 2.5% and vanished into the sheet at any camera distance.
-      const tipClawGeo = makeCone({ length: 0.20, radius: 0.030, sides: 6, curve: 0.55 });
+      // painting shows four of them as dark points along the margin.
+      const tipClawGeo = makeCone({ length: 0.20, radius: 0.030, sides: fine ? 12 : 6, rings: fine ? 10 : 5, curve: 0.55 });
       const tipClaws = [];
       for (let f = 0; f < 4; f++) {
         const tc = new THREE.Mesh(tipClawGeo, clawMat);
@@ -1462,44 +1505,38 @@ export class Dragon {
 
     // ---- legs
     this.legs = [];
+    this.claws = [];
+    const legRings = fine ? 18 : 8;
+    const legSides = fine ? 20 : 7;
     for (let i = 0; i < 4; i++) {
-      // 8 sides reads as a faceted block on a haunch this big
-      const t = new Tube({ rings: 8, sides: fine ? 11 : 7, name: `leg${i}`, capStart: true, capEnd: true });
+      const t = new Tube({ rings: legRings, sides: legSides, name: `leg${i}`, capStart: true, capEnd: true });
       const mesh = new THREE.Mesh(t.geometry, skinMat);
       mesh.name = `leg${i}`;
       mesh.frustumCulled = false;
       this.group.add(mesh);
-      const clawGeo = makeCone({ length: 0.17, radius: 0.035, sides: 6, curve: 0.75 });
+      const clawGeo = makeCone({ length: 0.17, radius: 0.035, sides: fine ? 12 : 6, rings: fine ? 10 : 5, curve: 0.75 });
       const claws = [];
+      const toes = [];
       for (let k = 0; k < 3; k++) {
+        if (fine) {
+          const toe = new Tube({ rings: 6, sides: 10, name: `toe${i}-${k}`, capStart: true, capEnd: true });
+          const toeMesh = new THREE.Mesh(toe.geometry, skinMat);
+          toeMesh.name = `toe${i}-${k}`;
+          toeMesh.frustumCulled = false;
+          this.group.add(toeMesh);
+          toes.push(toe);
+        }
         const cl = new THREE.Mesh(clawGeo, clawMat);
         cl.name = `footclaw${i}-${k}`;
         cl.frustumCulled = false;
         this.group.add(cl);
         claws.push(cl);
+        this.claws.push(cl);
       }
-      this.legs.push({ tube: t, mesh, claws });
+      this.legs.push({ tube: t, mesh, toes, claws });
     }
 
     this._memOpts = {
-      // 0.30, not 0.68: the scallop pulls toward the wrist, so on the margin it
-      // *shortens* each digit ray. At 0.68 it ate a quarter of the ray and the
-      // web between two claws read as a shark's tooth.
-      // A membrane under tension leaves a tip almost tangentially and bows in
-      // between, so the margin is a shallow arc, not a bite. At 0.30 the arcs
-      // were nearly semicircles and the hand read as a tulip petal.
-      // 0.26, not 0.13: the scallop is an *absolute* bite toward the wrist, not
-      // a fraction of the panel, so 0.13 was 2% of a 6-unit half span — the
-      // margin was four straight lines and the fan read as a kite. The
-      // painting's webs bow in by about a tenth of the tip spacing.
-      // Measured off the painting's margin: the web between two tips bows in
-      // by about a seventh of the gap between them, and the digit rays stay
-      // nearly straight. 0.26 was nearly a third, which turned each web into a
-      // semicircular bite and the hand into a tulip petal.
-      // Measured off the painting's margin the web dips in about 0.25 of the
-      // gap between two tips, and the tips stand out as sharp corners. Below
-      // ~0.10 the margin straightens into a chord and the fan loses the
-      // scalloped silhouette that says "bat wing" before anything else does.
       scallop: 0.15, lagLambda: 42, sag: 0.46,
       cNear: C(PAL.dragon.membrane), cFar: C(PAL.dragon.membraneDeep),
       cEdge: C(PAL.dragon.membraneEdge), cDeep: C(PAL.dragon.membraneRoot),
@@ -1507,7 +1544,7 @@ export class Dragon {
     };
     this._chestOffset = new THREE.Vector3(0, 0.10, 0.92);
 
-    // radius profile resampled once for this rig's ring count
+    // radius profile resampled once for this rig's ring count (27 rings)
     const R = this.rig.rings;
     this._prof = { radii: [], radiiY: [], stripe: [], flatten: [], square: [] };
     for (let i = 0; i < R; i++) {
@@ -1522,23 +1559,52 @@ export class Dragon {
     // the rig needs the same silhouette table to attach the wing membrane to
     // the flank rather than to a point on the spine
     this.rig.prof = this._prof;
+
+    // High-density anatomical profile for the rendered bodyTube (53 rings on near LOD)
+    const B_R = this.bodyRings;
+    this._tubeProf = {
+      radii: [], radiiY: [], stripe: [], flatten: [], square: [],
+      keel: [], pectoral: [], spineGroove: [], girdle: [],
+    };
+    for (let i = 0; i < B_R; i++) {
+      const t = i / (B_R - 1);
+      const src = t * (BODY_R.length - 1);
+      const i0 = Math.floor(src), i1 = Math.min(BODY_R.length - 1, i0 + 1), fr = src - i0;
+      const frSmooth = fr * fr * (3 - 2 * fr);
+      this._tubeProf.radii.push(lerpArr(BODY_R, i0, i1, frSmooth));
+      this._tubeProf.radiiY.push(lerpArr(BODY_RY, i0, i1, frSmooth));
+      this._tubeProf.stripe.push(lerpArr(BODY_ST, i0, i1, fr));
+      this._tubeProf.flatten.push(lerpArr(BODY_FL, i0, i1, frSmooth));
+      this._tubeProf.square.push(lerpArr(BODY_SQ, i0, i1, frSmooth));
+      const neckFade = 1 - smoothstep(0.80, 0.89, t);
+      this._tubeProf.keel.push(
+        (0.15 * Math.exp(-Math.pow((t - 0.55) / 0.11, 2))
+          + 0.05 * Math.exp(-Math.pow((t - 0.22) / 0.14, 2))) * neckFade
+      );
+      this._tubeProf.pectoral.push(
+        (0.17 * Math.exp(-Math.pow((t - 0.56) / 0.10, 2))
+          + 0.12 * Math.exp(-Math.pow((t - 0.43) / 0.075, 2))) * neckFade
+      );
+      this._tubeProf.spineGroove.push(
+        0.14 * smoothstep(0.14, 0.34, t) * neckFade
+      );
+      this._tubeProf.girdle.push(
+        (0.16 * Math.exp(-Math.pow((t - 0.58) / 0.075, 2))
+          + 0.15 * Math.exp(-Math.pow((t - 0.43) / 0.065, 2))) * neckFade
+      );
+    }
+
     this._spikeCol = C(PAL.dragon.spike);
     this._spikeTip = C(PAL.dragon.spikeTip);
-    // The arm is a tapered limb, not a beam: at 0.150 it was a 30 cm bar
-    // floating over a 1.47 m torso and it read as a separate object.
-    // Thicker than 0.112: at that gauge the arm vanished against a 6-unit half
-    // span and the wing read as a sail hung on a wire. The painting's humerus
-    // is nearly a third of the torso's depth where it leaves the shoulder.
-    // A rod, not a spike. Measured off the painting the arm is about 9% of its
-    // own length across at the shoulder and still 6% at the wrist; this table
-    // ran 9.6% down to 1.6%, so the leading edge — the strongest line on the
-    // whole wing — faded out two thirds of the way along and the outer wing
-    // read as bare membrane, where the painting's is a heavy dark rod all the
-    // way to the bend.
-    // The wrist is a joint, not a taper: bumping the ring that lands on it puts
-    // a visible boss where the four digits and the thumb meet, which is the
-    // strongest landmark on the painting's wing after the arm itself.
-    this._leadProfile = [0.170, 0.161, 0.156, 0.168, 0.140, 0.119, 0.101, 0.086, 0.072];
+    // Leading wing arm profile: starts inside the scapular/deltoid shoulder wall,
+    // swells over the deltoid cap, runs heavy through the humerus to the elbow and
+    // carpal wrist boss, then tapers along the outer leading digit to a fine tip.
+    this._leadProfile9 = [0.170, 0.161, 0.156, 0.168, 0.140, 0.119, 0.101, 0.086, 0.072];
+    this._leadProfile24 = [
+      0.068, 0.142, 0.172, 0.168, 0.164, 0.160, 0.156, 0.155,
+      0.160, 0.168, 0.156, 0.144, 0.134, 0.125, 0.118, 0.122,
+      0.104, 0.088, 0.074, 0.062, 0.050, 0.038, 0.027, 0.017,
+    ];
   }
 
   get controls() { return this.flight.controls; }
@@ -1563,16 +1629,35 @@ export class Dragon {
 
     // ---------------------------------------------------------- body tube
     const R = this.rig.rings;
-    // the tail gets its own ramp: see TAIL_RAMP
-    const tailRings = this.rig.TAIL_N;
-    this.bodyTube.set(j.body, {
-      ...this._prof,
-      ramp: (i) => (i <= tailRings ? TAIL_RAMP : BODY_RAMP),
+    const B_R = this.bodyRings;
+    const fine = this.rig.fine;
+    let bodyPath = j.body;
+    if (fine && B_R === (R - 1) * 2 + 1) {
+      for (let k = 0; k < R; k++) {
+        this._bodyPath[2 * k].copy(j.body[k]);
+        if (k < R - 1) {
+          const p0 = j.body[Math.max(0, k - 1)];
+          const p1 = j.body[k];
+          const p2 = j.body[k + 1];
+          const p3 = j.body[Math.min(R - 1, k + 2)];
+          const dst = this._bodyPath[2 * k + 1];
+          dst.x = -0.0625 * p0.x + 0.5625 * p1.x + 0.5625 * p2.x - 0.0625 * p3.x;
+          dst.y = -0.0625 * p0.y + 0.5625 * p1.y + 0.5625 * p2.y - 0.0625 * p3.y;
+          dst.z = -0.0625 * p0.z + 0.5625 * p1.z + 0.5625 * p2.z - 0.0625 * p3.z;
+        }
+      }
+      bodyPath = this._bodyPath;
+    }
+    const tailRingsTube = fine ? this.rig.TAIL_N * 2 : this.rig.TAIL_N;
+    this.bodyTube.set(bodyPath, {
+      ...this._tubeProf,
+      ramp: (i) => (i <= tailRingsTube ? TAIL_RAMP : BODY_RAMP),
       top: C(PAL.dragon.top), side: C(PAL.dragon.back), belly: C(PAL.dragon.belly),
     });
     const neck = this.bodyTube.geometry.attributes;
-    for (let i = R - 4; i < R; i++) {
-      const blend = smoothstep(R - 5, R - 1, i);
+    const neckBlendRings = fine ? 8 : 4;
+    for (let i = B_R - neckBlendRings; i < B_R; i++) {
+      const blend = smoothstep(B_R - neckBlendRings - 1, B_R - 1, i);
       for (let s = 0; s < this.bodyTube.sides; s++) {
         const at = i * this.bodyTube.sides + s, port = this._neckPort[s];
         const target = this._neckPoint.copy(port.p).applyQuaternion(j.head.quat).add(j.head.pos);
@@ -1590,50 +1675,26 @@ export class Dragon {
     // ---------------------------------------------------------- dorsal blades
     const count = this.spikes.count;
     for (let i = 0; i < count; i++) {
-      const b = j.body[i + 1];
-      const up = j.bodyUp[i + 1];
-      const t = (i + 1) / (R - 1);
-      const ry = this._prof.radiiY[i + 1];
-      // the blades sit on the skin, not on the spine: deep enough that the base
-      // is buried, shallow enough that the whole blade shows
-      this._spikeBases[i].copy(b).addScaledVector(up, ry * 0.94);
-      this._spikeAcross[i].copy(j.bodySide[i + 1]);
-      // blades lean back along the spine, tallest over the shoulders and neck
+      const u = 1 + (i / Math.max(1, count - 1)) * (R - 3);
+      const k0 = Math.floor(u), k1 = Math.min(R - 1, k0 + 1), fr = u - k0;
+      const p0 = j.body[Math.max(0, k0 - 1)], p1 = j.body[k0], p2 = j.body[k1], p3 = j.body[Math.min(R - 1, k1 + 1)];
+      const b = this._spikeBases[i];
+      catmullVec3(p0, p1, p2, p3, fr, b);
+      const up = this._spikeDirs[i].copy(j.bodyUp[k0]).lerp(j.bodyUp[k1], fr).normalize();
+      this._spikeAcross[i].copy(j.bodySide[k0]).lerp(j.bodySide[k1], fr).normalize();
+      const tang = _tmpTang.copy(j.bodyTangent[k0]).lerp(j.bodyTangent[k1], fr).normalize();
+      const t = u / (R - 1);
+      const ry = lerpArr(this._prof.radiiY, k0, k1, fr);
+      b.addScaledVector(up, ry * 0.93);
       const lean = 0.62;
-      const dir = this._spikeDirs[i].copy(up).multiplyScalar(1 - lean * 0.4);
-      dir.addScaledVector(j.bodyTangent[i + 1], -lean).normalize();
-      // a sawtooth: tallest over the neck and shoulders, shrinking down the tail
-      // — but the painting's tail is serrated from the rump to the tip, and
-      // with the ridge dying out behind the hips the tail read as a bare spike.
-      // Two Gaussians left the whole *back* bare between the shoulders and the
-      // rump — the widest, most sunlit part of the animal, and the one place a
-      // continuous ridge is most visible. The painting's sawtooth runs unbroken
-      // from the nape to the tail tip.
+      up.multiplyScalar(1 - lean * 0.4).addScaledVector(tang, -lean).normalize();
       const crest = Math.exp(-Math.pow((t - 0.78) / 0.30, 2))
         + 0.62 * Math.exp(-Math.pow((t - 0.22) / 0.26, 2))
         + 0.46 * Math.exp(-Math.pow((t - 0.50) / 0.22, 2));
-      // a little irregularity, so the ridge is not a row of identical needles
       const jitter = 1 + 0.14 * Math.sin(i * 2.399) + 0.07 * Math.sin(i * 5.13);
-      // The reference's spines are a fine sawtooth, not sails: roughly a
-      // quarter of the body's own half-height. They were reading as the most
-      // prominent thing on the animal, which is exactly backwards.
-      // Halved again from 0.055/0.140: measured off the painting, the tail's
-      // ridge teeth stand about 0.19 of the tail's own width, and 0.140 of
-      // silhouette on a 0.19-radius tail was nearly 0.4 — a stegosaurus plate
-      // where the reference has a serrated keel.
       const want = (0.026 + 0.070 * crest) * (1 - 0.30 * Math.max(0, t - 0.45)) * jitter;
-      // never let a blade outgrow the limb it sits on — unchecked, the taper
-      // down the tail turns into a row of needles on a pencil
-      // 1.15 rather than 0.85: the cap is there to stop a row of needles on a
-      // pencil, but it was also clipping the tail's ridge to two thirds of the
-      // height the crest profile asks for — and on the painting the serrated
-      // tail is one of the strongest silhouette cues.
       this._spikeH[i] = Math.min(want, ry * 1.15);
-      // Flattened into a blade: thin across the ridge, broad along it. Capped
-      // near the ring spacing, but wider than tall — at 0.80 of the height the
-      // 25 blades sat 0.25 apart as isolated needles, where the painting's
-      // ridge is a sawtooth with the teeth nearly touching.
-      this._spikeW[i] = Math.min(this._spikeH[i] * 1.5, 0.19);
+      this._spikeW[i] = Math.min(this._spikeH[i] * 1.45, 0.175);
     }
     this.spikes.set(this._spikeBases, this._spikeDirs, this._spikeAcross,
       this._spikeH, this._spikeW, this._spikeCol, this._spikeTip);
@@ -1641,72 +1702,74 @@ export class Dragon {
     // ---------------------------------------------------------- head
     this.headGroup.position.copy(j.head.pos);
     this.headGroup.quaternion.copy(j.head.quat);
-    // the reference holds the jaws just parted most of the time; a 30-degree
-    // gape turns the whole head into a letterbox
-    // The rig idles its jaw control around 0.58, so any linear map leaves the
-    // mouth ajar the whole time — and a 4-degree gape is 40 mm of red mouth at
-    // mid-snout. Deadband the idle away; only a roar opens the jaw.
-    // the reference flies with the mouth open and the red interior showing, so
-    // the idle pose gets ~10 degrees and a roar takes it past 20
-    // 0.30 rad is 17 degrees at rest. The painting flies with the jaws wide
-    // open — the red interior and the tooth rows are a third of what the head
-    // reads as — and a 7-degree idle put the whole mouth on one dark line.
-    // 0.48 rad is 27.5 degrees, which is what the painting actually holds: its
-    // gape is 0.23 of the head's own length at mid-mouth. At 7 or 17 degrees
-    // the whole mouth collapsed into one dark line along the lip.
-    // 0.48 rad was a 28-degree gape that turned the head into a letterbox;
-    // the painting holds about 20.
-    // 0.20 at the idle control, opening to ~24 degrees at a full roar: the
-    // painting's flying gape, measured between the lip lines, is about 25.
     this.jawPivot.rotation.x = 0.200 + Math.max(0, j.jaw - 0.25) * 0.72;
     this._updateOralCavity?.(this.jawPivot.rotation.x);
 
     // ---------------------------------------------------------- wings
     const c = this.flight.controls;
+    const boneTop = this._boneTop ??= C(PAL.dragon.boneLit);
+    const boneSide = this._boneSide ??= C(PAL.dragon.bone);
+    const boneDark = this._boneDark ??= C(PAL.dragon.boneDark);
+    const hideTop = this._hideTop ??= C(PAL.dragon.back);
+    const hideSide = this._hideSide ??= C(PAL.dragon.flank);
+    const hideBelly = this._hideBelly ??= C(PAL.dragon.belly);
     for (let s = 0; s < 2; s++) {
       const w = this.wings[s];
       const jw = j.wings[s];
-      // The bones ride *in* the sheet, not on top of it: a tube centred on the
-      // rib line reads as a bone from above and as a dark ridge from below,
-      // which is how the reference shows the structure from either side.
       const nrm = this._wingNormal(jw);
       const lift = (p) => p.clone().addScaledVector(nrm, 0.008);
-      const leadPts = resample([
-        lift(jw.shoulder), lift(jw.elbow), lift(jw.wrist),
-        lift(jw.fingers[0][1]), lift(jw.fingers[0][2]), lift(jw.fingers[0][3]),
-      ], 9);
-      const leadR = this._leadProfile;
-      // A bone is a round rod: lit along its ridge, dark underneath. Painting
-      // all three stops the same flat rust left the whole leading edge a
-      // silhouette cut-out with no volume at all.
-      const boneTop = this._boneTop ??= C(PAL.dragon.boneLit);
-      const boneSide = this._boneSide ??= C(PAL.dragon.bone);
-      const boneDark = this._boneDark ??= C(PAL.dragon.boneDark);
-      w.lead.set(leadPts, {
-        radii: leadR, radiiY: this._leadR ??= leadR.map((r) => r * 0.82),
-        top: boneTop, side: boneSide, belly: boneDark,
-        stripe: new Array(9).fill(0.25 + 0.3 * Math.max(0, 1 - Math.abs(c.flapPhase - Math.PI))),
-      });
+      if (fine) {
+        const sh = lift(jw.shoulder);
+        const el = lift(jw.elbow);
+        const wr = lift(jw.wrist);
+        // Round the shoulder head of the leading arm coaxially along the humerus
+        // so the bone stays 100% aligned with the plagiopatagium leading edge
+        // while replacing the flat cylinder cap with a smooth deltoid dome.
+        const humDir = new THREE.Vector3().subVectors(el, sh).normalize();
+        const shRoot = sh.clone().addScaledVector(humDir, -0.055);
+        const leadCtrl = [
+          shRoot, sh, el, wr,
+          lift(jw.fingers[0][1]), lift(jw.fingers[0][2]), lift(jw.fingers[0][3]),
+        ];
+        const leadPts = sampleSegments(leadCtrl, [2, 7, 6, 3, 3, 2], 0.08);
+        const leadR = this._leadProfile24;
+        const stripeVal = 0.25 + 0.3 * Math.max(0, 1 - Math.abs(c.flapPhase - Math.PI));
+        w.lead.set(leadPts, {
+          radii: leadR,
+          radiiY: this._leadRY24 ??= leadR.map((r, k) => r * (k < 4 ? 0.92 : 0.82)),
+          top: boneTop, side: boneSide, belly: boneDark,
+          stripe: new Array(24).fill(stripeVal),
+        });
+      } else {
+        const leadPts = resample([
+          lift(jw.shoulder), lift(jw.elbow), lift(jw.wrist),
+          lift(jw.fingers[0][1]), lift(jw.fingers[0][2]), lift(jw.fingers[0][3]),
+        ], 9);
+        const leadR = this._leadProfile9;
+        w.lead.set(leadPts, {
+          radii: leadR, radiiY: this._leadRY9 ??= leadR.map((r) => r * 0.82),
+          top: boneTop, side: boneSide, belly: boneDark,
+          stripe: new Array(9).fill(0.25 + 0.3 * Math.max(0, 1 - Math.abs(c.flapPhase - Math.PI))),
+        });
+      }
 
+      const fingerRR = fine
+        ? [0.040, 0.044, 0.042, 0.040, 0.044, 0.038, 0.034, 0.032, 0.034, 0.024, 0.015]
+        : [0.038, 0.045, 0.036, 0.028, 0.019];
+      const fingerRRY = fingerRR.map((r) => r * 0.85);
+      const fingerStripe = new Array(fingerRR.length).fill(0.2);
       for (let f = 0; f < 4; f++) {
-        const pts = resample([
-          lift(jw.wrist), lift(jw.fingers[f + 1][1]),
-          lift(jw.fingers[f + 1][2]), lift(jw.fingers[f + 1][3]),
-        ], 5);
-        // The arm is the heavy dark bar; the digits are *fine* rods across a
-        // pale sheet. Measured on the painting a finger is about 1.3% of the
-        // half span at the wrist and under 1% at the tip, where the arm is
-        // 3.6% at the shoulder — a 3:1 contrast in weight. These ran 0.110 to
-        // 0.040 against a 0.170 arm, i.e. two thirds of the arm's gauge, so
-        // every wing read as a fan of four fat bones rather than as a sail
-        // stretched on a frame.
-        const rr = [0.038, 0.045, 0.036, 0.028, 0.019];
+        const wr = lift(jw.wrist);
+        const f1 = lift(jw.fingers[f + 1][1]);
+        const f2 = lift(jw.fingers[f + 1][2]);
+        const f3 = lift(jw.fingers[f + 1][3]);
+        const pts = fine
+          ? sampleSegments([wr, f1, f2, f3], [4, 4, 2], 0.28)
+          : resample([wr, f1, f2, f3], 5);
         w.fingers[f].set(pts, {
-          radii: rr, radiiY: rr.map((r) => r * 0.85),
-          top: this._boneTop ??= C(PAL.dragon.boneLit),
-          side: this._boneSide ??= C(PAL.dragon.bone),
-          belly: this._boneDark ??= C(PAL.dragon.boneDark),
-          stripe: new Array(5).fill(0.2),
+          radii: fingerRR, radiiY: fingerRRY,
+          top: boneTop, side: boneSide, belly: boneDark,
+          stripe: fingerStripe,
         });
       }
 
@@ -1715,28 +1778,14 @@ export class Dragon {
       o.wrist = jw.wrist;
       o.hinge = jw;
       o.hingeSide = 1;
-      // a permanent bow in the sheet, deepened as the wing drives down. It acts
-      // along the wing's own down-normal so the bow travels with the sheet.
       o.billow = this._down.copy(nrm).multiplyScalar(-1);
-      // a light camber. At 0.34 the sheet bowed a fifth of its own chord and
-      // the panel boundaries read as hard creases — folded paper, not hide.
       const folded = smoothstep(0.70, 0.96, c.wingFold);
-      // Folded web widths are centimeters, not the airborne meters: keep
-      // camber below that spacing so neighboring panels cannot corrugate.
       o.sag = (0.22 + 0.10 * c.flapAmp + 0.30 * c.flapAmp * Math.max(0, Math.sin(c.flapPhase + Math.PI))) * (1 - 0.97 * folded);
       o.scallop = 0.15 * (1 - 0.85 * folded);
       o.lagFrac = this.rig.j.wings[s].lagFrac;
       w.mem.update(jw.ribPoints, o, dt);
 
-      // the arm sheet is one big panel: no scallop at all, and a paler wash
-      // running back from the leading edge to the flank
-      // The arm sheet and the digit fan share the wrist -> hip edge, so their
-      // rim colours have to match there or the seam shows up as a tonal step
-      // (one patch greyer than the other) instead of a fold.
       const oa = this._memArmOpts ??= {
-        // 0.22 of bow, not 0.10: the plagiopatagium is the biggest pale panel on
-        // the animal and at a tenth of a unit of sag it lit as a single flat
-        // plane with one hard crease across it, which is what read as paper.
         scallop: 0, lagLambda: 42, sag: 0.22, ripple: 0.13, isArm: true,
         cNear: C(PAL.dragon.membrane), cFar: C(PAL.dragon.membraneDeep),
         cEdge: C(PAL.dragon.membraneEdge), cDeep: C(PAL.dragon.membraneRoot),
@@ -1754,20 +1803,17 @@ export class Dragon {
 
       // the seam tendon, riding in the sheet on the shared wrist -> hip edge
       if (w.tendon) {
-        const seam = resample(jw.ribPoints[BODY.MEM_RIBS - 1], 7);
+        const seam = smoothPolyline(jw.ribPoints[BODY.MEM_RIBS - 1], 13);
         for (const p of seam) p.addScaledVector(nrm, 0.004);
         w.tendon.set(seam, {
-          radii: [0.030, 0.026, 0.022, 0.018, 0.014, 0.011, 0.008],
-          radiiY: [0.024, 0.021, 0.018, 0.015, 0.012, 0.009, 0.007],
-          top: this._boneTop ??= C(PAL.dragon.boneLit),
-          side: this._boneSide ??= C(PAL.dragon.bone),
-          belly: this._boneDark ??= C(PAL.dragon.boneDark),
-          stripe: new Array(7).fill(0.25),
+          radii: [0.032, 0.029, 0.026, 0.024, 0.021, 0.019, 0.017, 0.015, 0.013, 0.011, 0.010, 0.008, 0.007],
+          radiiY: [0.025, 0.023, 0.021, 0.019, 0.017, 0.015, 0.014, 0.012, 0.010, 0.009, 0.008, 0.007, 0.006],
+          top: boneTop, side: boneSide, belly: boneDark,
+          stripe: new Array(13).fill(0.25),
         });
       }
 
       // wrist claw
-      // thumb claw: points forward off the wrist, as a hook
       const dir = new THREE.Vector3().subVectors(jw.wrist, jw.elbow).normalize();
       const fwd = new THREE.Vector3().subVectors(jw.fingers[0][1], jw.wrist).normalize();
       const clawDir = fwd.clone().addScaledVector(dir, 0.3).normalize();
@@ -1775,18 +1821,11 @@ export class Dragon {
       w.claw.quaternion.copy(lookQuat(clawDir));
       w.claw.scale.setScalar(1);
 
-      // A small claw at the end of each free digit. It must *hook*, not spike:
-      // a cone sent straight down the ray and curled about the world vertical
-      // sticks out of the sheet as a black needle, while the painting's tips
-      // are dark talons lying on the margin and curling toward the leading
-      // edge. So the cone's own +Z runs down the ray and its curl axis (+Y) is
-      // the margin tangent, which bends the tip across the web.
       for (let f = 0; f < 4; f++) {
         const a = jw.fingers[f + 1][2];
         const b = jw.fingers[f + 1][3];
         const tc = w.tipClaws[f];
         _clawDir.subVectors(b, a).normalize();
-        // toward the digit ahead of this one, i.e. along the margin
         _clawTang.subVectors(jw.fingers[f][3], b);
         if (_clawTang.lengthSq() < 1e-8) _clawTang.subVectors(jw.wrist, b);
         tc.position.copy(b).addScaledVector(_clawDir, -0.018);
@@ -1798,34 +1837,71 @@ export class Dragon {
     // ---------------------------------------------------------- legs
     for (let i = 0; i < 4; i++) {
       const leg = this.legs[i];
-      const LOD_SCALE = this.rig.fine ? 1 : 1.35;
       const jl = j.legs[i];
-      const pts = resample(jl.joints, 8);
-      // A limb is not a tapered stick. The reference's hind leg is a heavy
-      // haunch at the hip, a sharp step in to a slim shin, then a foot with
-      // some bulk of its own — so the profile bulges, necks down and swells
-      // again. The front pair is the same shape at about half the mass.
-      const rr = i < 2
-        ? [0.168, 0.150, 0.118, 0.090, 0.074, 0.066, 0.060, 0.052]
-        : [0.300, 0.268, 0.176, 0.116, 0.094, 0.088, 0.080, 0.070];
-      const rrY = rr.map((r, k) => r * (k < 2 ? 1.06 : 1));
-      leg.tube.set(pts, {
-        radii: rr, radiiY: rrY,
-        // Flat, and deliberately so. A limb that hangs down has its frames
-        // rotated 90 degrees out of the body's: framesAlong falls back to +X
-        // as the reference axis, so the tube's "spine" colour lands on the
-        // *outer face of one leg and the inner face of the other* — one side
-        // taupe, one side orange, on the same animal. A near-uniform rust with
-        // the shader's scales on top is what the reference shows anyway.
-        top: C(PAL.dragon.flankHi), side: C(PAL.dragon.flank), belly: C(PAL.dragon.flank),
-        stripe: [0.10, 0.16, 0.14, 0.10, 0.06, 0.03, 0.0, 0.0],
-      });
-      for (let k = 0; k < 3; k++) {
-        const cj = jl.claws[k];
-        const splay = (k - 1) * 0.22;
-        leg.claws[k].position.copy(cj.pos);
-        leg.claws[k].quaternion.copy(cj.quat).multiply(frameQuat(-0.35, splay, 0));
-        leg.claws[k].scale.setScalar(i < 2 ? 0.75 : 1.1);
+      const [hip, knee, ankle, paw] = jl.joints;
+      if (fine) {
+        // Root the upper limb inside the pectoral/pelvic torso wall (|x| + r < 0.24)
+        // and curve over a muscular shoulder/haunch dome through the anatomical hip
+        // so no flat cylinder cap is ever exposed outside the flank.
+        const girdleRoot = i < 2
+          ? new THREE.Vector3(hip.x * 0.45, hip.y + 0.14, hip.z - 0.01)
+          : new THREE.Vector3(hip.x * 0.36, hip.y + 0.24, hip.z - 0.02);
+        const haunchCrest = i < 2
+          ? new THREE.Vector3(hip.x * 0.68, hip.y + 0.08, hip.z - 0.01)
+          : new THREE.Vector3(hip.x * 0.76, hip.y + 0.11, hip.z - 0.01);
+        const pts = sampleSegments([girdleRoot, haunchCrest, hip, knee, ankle, paw], [1, 2, 5, 5, 4], 0.24);
+        const rr = i < 2
+          ? [0.045, 0.095, 0.140, 0.168, 0.162, 0.148, 0.132, 0.118, 0.112, 0.104, 0.094, 0.084, 0.074, 0.068, 0.064, 0.068, 0.064, 0.052]
+          : [0.095, 0.210, 0.272, 0.298, 0.286, 0.258, 0.222, 0.188, 0.168, 0.156, 0.140, 0.122, 0.106, 0.094, 0.090, 0.098, 0.092, 0.070];
+        const rrY = rr.map((r, k) => r * (k < 6 ? 1.08 : (k > 14 ? 0.74 : 1.0)));
+        const legFlankHi = this._legFlankHi ??= C(PAL.dragon.flankHi);
+        const legFlank = this._legFlank ??= C(PAL.dragon.flank);
+        leg.tube.set(pts, {
+          radii: rr, radiiY: rrY,
+          flatten: rr.map((_, k) => (k > 13 ? 0.35 : 0.0)),
+          top: legFlankHi, side: legFlank, belly: legFlank,
+          stripe: [0.04, 0.08, 0.12, 0.16, 0.15, 0.13, 0.11, 0.09, 0.08, 0.06, 0.05, 0.04, 0.03, 0.02, 0.02, 0.01, 0.0, 0.0],
+        });
+        const toeScale = i < 2 ? 0.78 : 1.08;
+        const toeRR = [0.038, 0.035, 0.032, 0.030, 0.026, 0.019].map((r) => r * toeScale);
+        const toeRRY = toeRR.map((r) => r * 0.82);
+        for (let k = 0; k < 3; k++) {
+          const cj = jl.claws[k];
+          const splay = (k - 1) * 0.22;
+          const q = cj.quat.clone().multiply(frameQuat(-0.35, splay, 0));
+          const toeDir = new THREE.Vector3(0, 0, 1).applyQuaternion(q).normalize();
+          const toeRoot = paw.clone().add(new THREE.Vector3((k - 1) * 0.026 * toeScale, -0.012, -0.025));
+          const toeMid = toeRoot.clone().lerp(cj.pos, 0.52).add(new THREE.Vector3(0, 0.018 * toeScale, 0));
+          const toeTip = cj.pos.clone().addScaledVector(toeDir, 0.022 * toeScale);
+          if (leg.toes[k]) {
+            leg.toes[k].set(smoothPolyline([toeRoot, toeMid, toeTip], 6), {
+              radii: toeRR, radiiY: toeRRY,
+              top: legFlankHi, side: legFlank, belly: legFlank,
+              stripe: [0.04, 0.06, 0.05, 0.04, 0.02, 0.0],
+            });
+          }
+          leg.claws[k].position.copy(toeTip);
+          leg.claws[k].quaternion.copy(q);
+          leg.claws[k].scale.setScalar(i < 2 ? 0.75 : 1.1);
+        }
+      } else {
+        const pts = resample(jl.joints, 8);
+        const rr = i < 2
+          ? [0.168, 0.150, 0.118, 0.090, 0.074, 0.066, 0.060, 0.052]
+          : [0.300, 0.268, 0.176, 0.116, 0.094, 0.088, 0.080, 0.070];
+        const rrY = rr.map((r, k) => r * (k < 2 ? 1.06 : 1));
+        leg.tube.set(pts, {
+          radii: rr, radiiY: rrY,
+          top: C(PAL.dragon.flankHi), side: C(PAL.dragon.flank), belly: C(PAL.dragon.flank),
+          stripe: [0.10, 0.16, 0.14, 0.10, 0.06, 0.03, 0.0, 0.0],
+        });
+        for (let k = 0; k < 3; k++) {
+          const cj = jl.claws[k];
+          const splay = (k - 1) * 0.22;
+          leg.claws[k].position.copy(cj.pos);
+          leg.claws[k].quaternion.copy(cj.quat).multiply(frameQuat(-0.35, splay, 0));
+          leg.claws[k].scale.setScalar(i < 2 ? 0.75 : 1.1);
+        }
       }
     }
   }
@@ -1868,6 +1944,79 @@ function lookQuat(dir) {
 }
 
 function lerpArr(a, i0, i1, t) { return a[i0] + (a[i1] - a[i0]) * t; }
+
+const _tmpTang = new THREE.Vector3();
+
+function catmullVec3(p0, p1, p2, p3, t, out = new THREE.Vector3()) {
+  const t2 = t * t, t3 = t2 * t;
+  const b0 = 0.5 * (-t3 + 2 * t2 - t);
+  const b1 = 0.5 * (3 * t3 - 5 * t2 + 2);
+  const b2 = 0.5 * (-3 * t3 + 4 * t2 + t);
+  const b3 = 0.5 * (t3 - t2);
+  return out.set(
+    b0 * p0.x + b1 * p1.x + b2 * p2.x + b3 * p3.x,
+    b0 * p0.y + b1 * p1.y + b2 * p2.y + b3 * p3.y,
+    b0 * p0.z + b1 * p1.z + b2 * p2.z + b3 * p3.z,
+  );
+}
+
+function smoothPolyline(pts, count) {
+  const n = pts.length;
+  if (n < 2) return pts.map((p) => p.clone());
+  const out = [];
+  for (let i = 0; i < count; i++) {
+    const u = (i / Math.max(1, count - 1)) * (n - 1);
+    const k = Math.min(n - 2, Math.floor(u));
+    const t = u - k;
+    const p0 = pts[Math.max(0, k - 1)];
+    const p1 = pts[k];
+    const p2 = pts[k + 1];
+    const p3 = pts[Math.min(n - 1, k + 2)];
+    out.push(catmullVec3(p0, p1, p2, p3, t, new THREE.Vector3()));
+  }
+  return out;
+}
+
+/**
+ * Chord-scaled Hermite spline sampler across explicit per-segment step counts.
+ * Scaling each endpoint tangent by the local chord length guarantees zero
+ * Catmull-Rom overshoot even when a short root-fairing segment meets a long bone.
+ */
+function sampleSegments(pts, segSteps, tension = 0.28) {
+  const n = pts.length;
+  const dirs = [];
+  for (let i = 0; i < n - 1; i++) {
+    dirs.push(new THREE.Vector3().subVectors(pts[i + 1], pts[i]).normalize());
+  }
+  const tangs = [];
+  for (let i = 0; i < n; i++) {
+    if (i === 0) tangs.push(dirs[0].clone());
+    else if (i === n - 1) tangs.push(dirs[n - 2].clone());
+    else tangs.push(new THREE.Vector3().addVectors(dirs[i - 1], dirs[i]).normalize());
+  }
+  const out = [pts[0].clone()];
+  for (let s = 0; s < n - 1; s++) {
+    const p0 = pts[s], p1 = pts[s + 1];
+    const len = p0.distanceTo(p1) * tension;
+    const m0x = tangs[s].x * len, m0y = tangs[s].y * len, m0z = tangs[s].z * len;
+    const m1x = tangs[s + 1].x * len, m1y = tangs[s + 1].y * len, m1z = tangs[s + 1].z * len;
+    const steps = segSteps[s] ?? 1;
+    for (let k = 1; k <= steps; k++) {
+      const t = k / steps;
+      const t2 = t * t, t3 = t2 * t;
+      const h00 = 2 * t3 - 3 * t2 + 1;
+      const h10 = t3 - 2 * t2 + t;
+      const h01 = -2 * t3 + 3 * t2;
+      const h11 = t3 - t2;
+      out.push(new THREE.Vector3(
+        h00 * p0.x + h10 * m0x + h01 * p1.x + h11 * m1x,
+        h00 * p0.y + h10 * m0y + h01 * p1.y + h11 * m1y,
+        h00 * p0.z + h10 * m0z + h01 * p1.z + h11 * m1z,
+      ));
+    }
+  }
+  return out;
+}
 
 /*
  * Half-width profile down the spine, tail tip -> head base. A denser spec than

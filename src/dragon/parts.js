@@ -134,6 +134,13 @@ export class Tube {
       const cTop = o.top, cSide = o.side, cBelly = o.belly;
 
       const sq = o.square ? o.square[i] : 0;
+      const keel = o.keel ? o.keel[i] : 0;
+      const pect = o.pectoral ? o.pectoral[i] : 0;
+      const groove = o.spineGroove ? o.spineGroove[i] : 0;
+      const girdle = o.girdle ? o.girdle[i] : 0;
+      const flute = o.flute ? o.flute[i] : 0;
+      const hasSculpt = (keel !== 0) || (pect !== 0) || (groove !== 0) || (girdle !== 0) || (flute !== 0) || !!o.sculpt;
+
       for (let j = 0; j < sides; j++) {
         const th = (j / sides) * Math.PI * 2;
         const ccu = Math.cos(th), csu = Math.sin(th);
@@ -149,8 +156,55 @@ export class Tube {
         let rr = 1;
         const down = clamp(-cu, 0, 1);
         rr *= 1 + flat * down * 0.55;
-        tmp.copy(f.up).multiplyScalar(cu * ry * rr + offY)
-          .addScaledVector(f.side, su * rx * rr);
+
+        let sx = su * rx * rr;
+        let sy = cu * ry * rr + offY;
+
+        if (hasSculpt) {
+          const absSu = Math.abs(csu);
+          // Sternal keel ridge along ventral midline (ccu ~ -1, csu ~ 0)
+          if (keel !== 0 && ccu < -0.15) {
+            const kMask = Math.pow(clamp((-ccu - 0.15) / 0.85, 0, 1), 1.8) * Math.exp(-csu * csu * 10.0);
+            sy -= keel * ry * kMask;
+          }
+          // Paired pectoral / ventrolateral muscle bellies flanking the sternum
+          if (pect !== 0 && ccu < 0.25) {
+            const pLat = Math.exp(-Math.pow(absSu - 0.56, 2) * 14.0);
+            const pVert = smoothstep(0.25, -0.35, ccu) * smoothstep(-0.98, -0.42, ccu);
+            const pSw = pect * pLat * pVert;
+            sx += (csu < 0 ? -1 : 1) * rx * pSw * 0.55;
+            sy -= ry * pSw * 0.75;
+          }
+          // Dorsal epaxial muscle ridges & shallow median vertebral trough
+          if (groove !== 0 && ccu > 0.25) {
+            const gVert = Math.pow(clamp((ccu - 0.25) / 0.75, 0, 1), 1.5);
+            const paraRidge = Math.exp(-Math.pow(absSu - 0.34, 2) * 28.0) * 0.65;
+            const midDip = Math.exp(-csu * csu * 36.0) * 0.48;
+            sy += groove * ry * gVert * (paraRidge - midDip);
+          }
+          // Dorsolateral scapular / pelvic muscular girdle bosses
+          if (girdle !== 0) {
+            const gLat = Math.exp(-Math.pow(ccu - 0.22, 2) * 7.5) * Math.exp(-Math.pow(absSu - 0.86, 2) * 10.0);
+            sx += (csu < 0 ? -1 : 1) * girdle * rx * gLat * 0.85;
+            sy += girdle * ry * gLat * 0.42;
+          }
+          // Circumferential muscular/tendon fluting on limbs, horns, or tail
+          if (flute !== 0) {
+            const fl = 1 + flute * (0.65 * Math.cos(th * 4) + 0.35 * Math.cos(th * 6));
+            sx *= fl;
+            sy = (sy - offY) * fl + offY;
+          }
+          if (o.sculpt) {
+            const d = o.sculpt(i, th, ccu, csu, rx, ry);
+            if (d) {
+              sx += d.dx || 0;
+              sy += d.dy || 0;
+            }
+          }
+        }
+
+        tmp.copy(f.up).multiplyScalar(sy)
+          .addScaledVector(f.side, sx);
         // Surface normal from the section's own gradient, not from the radial
         // direction. On a round section the two are identical, so this is a
         // no-op for every limb and horn; on a slab-sided one (the skull) they
@@ -208,6 +262,48 @@ export class Tube {
         }
         const dark = 1 - stripe * 0.85;
         col[k] = r * dark; col[k + 1] = g * dark; col[k + 2] = b * dark;
+      }
+    }
+    // Refine normals across circumferential and longitudinal neighbors when anatomical sculpting is active
+    if (o.computeNormals || o.keel || o.pectoral || o.spineGroove || o.girdle || o.flute || o.sculpt) {
+      const dTheta = new THREE.Vector3();
+      const dLong = new THREE.Vector3();
+      const nCalc = new THREE.Vector3();
+      for (let i = 0; i < rings; i++) {
+        const iPrev = Math.max(0, i - 1);
+        const iNext = Math.min(rings - 1, i + 1);
+        for (let j = 0; j < sides; j++) {
+          const jPrev = (j - 1 + sides) % sides;
+          const jNext = (j + 1) % sides;
+          const k = (i * sides + j) * 3;
+          const kPrevJ = (i * sides + jPrev) * 3;
+          const kNextJ = (i * sides + jNext) * 3;
+          const kPrevI = (iPrev * sides + j) * 3;
+          const kNextI = (iNext * sides + j) * 3;
+          dTheta.set(
+            pos[kNextJ] - pos[kPrevJ],
+            pos[kNextJ + 1] - pos[kPrevJ + 1],
+            pos[kNextJ + 2] - pos[kPrevJ + 2],
+          );
+          dLong.set(
+            pos[kNextI] - pos[kPrevI],
+            pos[kNextI + 1] - pos[kPrevI + 1],
+            pos[kNextI + 2] - pos[kPrevI + 2],
+          );
+          nCalc.crossVectors(dLong, dTheta);
+          if (nCalc.lengthSq() > 1e-10) {
+            nCalc.normalize();
+            // Ensure outward orientation matches the analytical section normal
+            if (nCalc.x * nrm[k] + nCalc.y * nrm[k + 1] + nCalc.z * nrm[k + 2] < 0) {
+              nCalc.negate();
+            }
+            nrm[k] = nrm[k] * 0.35 + nCalc.x * 0.65;
+            nrm[k + 1] = nrm[k + 1] * 0.35 + nCalc.y * 0.65;
+            nrm[k + 2] = nrm[k + 2] * 0.35 + nCalc.z * 0.65;
+            const len = Math.hypot(nrm[k], nrm[k + 1], nrm[k + 2]) || 1;
+            nrm[k] /= len; nrm[k + 1] /= len; nrm[k + 2] /= len;
+          }
+        }
       }
     }
     // cap centres
@@ -535,7 +631,7 @@ export class Membrane {
  * as a hairline head-on), which is exactly how the first version vanished.
  */
 export class SpikeStrip {
-  constructor(count, name = 'spikes', { sides = 5, rings = 5 } = {}) {
+  constructor(count, name = 'spikes', { sides = 10, rings = 8 } = {}) {
     this.count = count;
     this.sides = sides;
     this.sidesN = sides;
@@ -546,17 +642,23 @@ export class SpikeStrip {
     const pos = new Float32Array(vertCount * 3);
     const nrm = new Float32Array(vertCount * 3);
     const col = new Float32Array(vertCount * 3);
-    // the template: unit-length cone along +Z, unit base radius, tapering to a
-    // point. Every spike is this shape, placed by a basis built per frame.
+    // Falcate dorsal horn-scale blade template: flared basal scale collar,
+    // pinched anterior/posterior keel edge, lateral mid-rib flute, and swept-back scimitar tip.
     this.local = new Float32Array(per * 3);
     for (let r = 0; r < rings; r++) {
       const t = r / (rings - 1);
-      const rad = Math.pow(1 - t, 0.85) * 0.5 + 0.002;
+      const collar = Math.exp(-t * 11.0) * 0.24;
+      const rad = (Math.pow(1 - t, 0.80) * 0.5 + collar * 0.5) + 0.002;
+      const sweep = -0.34 * t * t - 0.08 * t * t * t;
       for (let s = 0; s < sides; s++) {
         const a = (s / sides) * Math.PI * 2;
+        const ca = Math.cos(a), sa = Math.sin(a);
+        // Lateral mid-rib ridge + pinched sharp keel along fore/aft blade edges
+        const rib = 1 + 0.16 * Math.cos(2 * a) * (1 - 0.65 * t);
+        const edgePinch = 1 - 0.24 * Math.pow(Math.abs(sa), 1.6) * smoothstep(0.15, 0.95, t);
         const k = (r * sides + s) * 3;
-        this.local[k] = Math.cos(a) * rad;
-        this.local[k + 1] = Math.sin(a) * rad;
+        this.local[k] = ca * rad * rib * edgePinch;
+        this.local[k + 1] = sa * rad * (1 + collar * 0.35) + sweep;
         this.local[k + 2] = t;
       }
     }
@@ -634,9 +736,10 @@ export class SpikeStrip {
         pos[j + 1] = b.y + tx.y * lx + tz.y * ly + ty.y * lz;
         pos[j + 2] = b.z + tx.z * lx + tz.z * ly + ty.z * lz;
         const t = local[k + 2];
-        const cr = color.r + (colorTip.r - color.r) * t;
-        const cg = color.g + (colorTip.g - color.g) * t;
-        const cb = color.b + (colorTip.b - color.b) * t;
+        const collarShade = 0.84 + 0.16 * smoothstep(0.0, 0.25, t);
+        const cr = (color.r + (colorTip.r - color.r) * Math.pow(t, 0.85)) * collarShade;
+        const cg = (color.g + (colorTip.g - color.g) * Math.pow(t, 0.85)) * collarShade;
+        const cb = (color.b + (colorTip.b - color.b) * Math.pow(t, 0.85)) * collarShade;
         col[j] = cr; col[j + 1] = cg; col[j + 2] = cb;
       }
     }
@@ -648,26 +751,31 @@ export class SpikeStrip {
 }
 
 /** static tapered cone/thorn, built once and re-used for claws, horns, teeth */
-export function makeCone({ length = 1, radius = 0.1, sides = 6, curve = 0.25, tipBend = 0 } = {}) {
-  const rings = 7;
+export function makeCone({ length = 1, radius = 0.1, sides = 12, rings = 10, curve = 0.25, tipBend = 0 } = {}) {
   const capped = true;
   const path = [];
   const radii = [];
+  const radiiY = [];
+  const keel = [];
   for (let i = 0; i < rings; i++) {
     const t = i / (rings - 1);
-    // curve is proportional to the cone's length, so a short claw curls a
-    // little and a long horn curls a lot
-    const bend = curve * length * t * t;
+    // Ungual talon arch: gentle proximal shaft curving into a sharp distal hook
+    const bend = curve * length * (0.32 * t * t + 0.68 * t * t * t);
     path.push(new THREE.Vector3(tipBend * t * t, bend, t * length));
-    radii.push(radius * Math.pow(1 - t, 0.85) + 0.004);
+    const collar = Math.exp(-t * 14.0) * 0.14;
+    const r = radius * (Math.pow(1 - t, 0.82) + collar) + 0.003;
+    radii.push(r * 0.86);
+    radiiY.push(r * 1.16);
+    keel.push(0.18 * (1 - t));
   }
   const tube = new Tube({ rings, sides, capStart: capped, capEnd: capped });
   tube.set(path, {
     radii,
-    radiiY: radii,
+    radiiY,
+    keel,
     top: new THREE.Color('#ffffff'),
-    side: new THREE.Color('#ffffff'),
-    belly: new THREE.Color('#ffffff'),
+    side: new THREE.Color('#f4ead8'),
+    belly: new THREE.Color('#d8c6a8'),
   });
   return tube.geometry;
 }
