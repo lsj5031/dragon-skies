@@ -43,25 +43,30 @@ const ISLETS = [
   { x: 736, z: 248, rx: 24, rz: 30 },
 ];
 
-// The river is sampled off a spline with a slow lateral meander, so it curves
-// like water instead of running as a straight band across the map.
+// The river is sampled off a spline with natural S-curve valley meanders and
+// pool-riffle width modulation, passing cleanly under the Diamond Spray bridge.
 const RIVER_CTRL = [
-  [24, -220], [82, -182], [140, -142], [190, -98], [242, -56], [298, -18],
-  [358, 16], [422, 44], [490, 62], [558, 78], [622, 94], [688, 112],
+  [24, -220], [76, -194], [130, -126], [194, -110], [252, -36], [318, -30],
+  [376, 36], [444, 22], [520, 86], [590, 68], [648, 114], [700, 108],
 ];
+function sampleRiverSpec(curve, t) {
+  const p = curve.getPoint(t);
+  const tan = curve.getTangent(t);
+  const nx = -tan.z, nz = tan.x;
+  const bridgePin = 1.0 - 0.78 * Math.exp(-(((t - 0.73) / 0.075) ** 2));
+  const meander = (Math.sin(t * Math.PI * 5.0 + 0.35) * 13.5 + Math.sin(t * Math.PI * 11.0 - 0.7) * 3.8) * bridgePin;
+  const flare = 1 + 1.05 * Math.pow(smoothstep(0.80, 1.0, t), 1.45);
+  const poolRiffle = 0.86 + 0.28 * Math.sin(t * Math.PI * 9.0 + 0.6) + 0.16 * Math.cos(t * Math.PI * 5.0);
+  const w = (2.6 + 5.8 * Math.pow(t, 0.88)) * poolRiffle * flare * smoothstep(0.0, 0.06, t);
+  return { x: p.x + nx * meander, z: p.z + nz * meander, nx, nz, w, t };
+}
 const RIVER = (() => {
   const curve = new THREE.CatmullRomCurve3(RIVER_CTRL.map(([x, z]) => new THREE.Vector3(x, 0, z)));
-  const n = 56;
+  const n = 72;
   const out = [];
   for (let i = 0; i < n; i++) {
-    const t = i / (n - 1);
-    const p = curve.getPoint(t);
-    const tan = curve.getTangent(t);
-    const nx = -tan.z, nz = tan.x;
-    const meander = Math.sin(t * Math.PI * 2.7 + 0.4) * 2.8;
-    const flare = 1 + 0.9 * Math.pow(smoothstep(0.84, 1.0, t), 1.5);
-    const w = (2.4 + 5.2 * t) * flare * smoothstep(0.0, 0.07, t);
-    out.push([p.x + nx * meander, p.z + nz * meander, w]);
+    const s = sampleRiverSpec(curve, i / (n - 1));
+    out.push([s.x, s.z, s.w]);
   }
   return out;
 })();
@@ -174,6 +179,14 @@ function sampleHeight(x, z) {
   const spine = spineAt(x, z) * inland;
   h += spine * (12 + 158 * (0.20 + 0.80 * ridge(x * 0.0058, z * 0.0058, 5)));
   h += spine * 14 * ridge(x * 0.021, z * 0.021, 3);
+  // Natural alpine rock summit terrace beneath Queen Scarlet's Palace (-128, -322)
+  // so the western edge of the 50x38m fortress sits on a craggy rock shoulder at ~166m
+  // without raising the central keep's summit elevation (~169m).
+  const scarletPad = gauss(x, z, -134, -322, 38) * inland;
+  const terraceH = 165.5 + 4.5 * ridge(x * 0.028, z * 0.028, 3);
+  if (scarletPad > 0.01 && h < terraceH) {
+    h = lerp(h, terraceH, Math.min(1, scarletPad * 1.15));
+  }
   // crumple: fine ridges so the range does not read as poured clay
   h += (ridge(x * 0.038, z * 0.038, 3) - 0.35) * (1.0 + spine * 7.0 + iceAt(x, z) * 3.2) * inland;
 
@@ -228,7 +241,8 @@ function paint(x, z, h, slope, out) {
   out.lerp(C.dune, smoothstep(0.55, 0.92, sand) * 0.4 * (0.5 + 0.5 * Math.sin(x * 0.05 + z * 0.03)));
 
   // exposed rock on the steeps and above the tree line
-  const rockW = smoothstep(0.55, 1.0, slope) * 0.85 + smoothstep(130, 176, h) * 0.6;
+  const scarletRock = gauss(x, z, -134, -322, 56) * 0.65;
+  const rockW = smoothstep(0.55, 1.0, slope) * 0.85 + smoothstep(130, 176, h) * 0.6 + scarletRock;
   out.lerp(C.rock, clamp(rockW, 0, 0.95));
 
   // snow only on the very tops; the ice lobe is permanent ice
@@ -285,30 +299,24 @@ export function createMap({ quality = 'high' } = {}) {
   // where the terrain rises and falls, leaving a flat ribbon floating high in
   // the air across valleys or climbing uphill over ridges.
   const rCurve = new THREE.CatmullRomCurve3(RIVER_CTRL.map(([x, z]) => new THREE.Vector3(x, 0, z)));
-  const rFineN = 180;
+  const rFineN = 200;
   const rFine = [];
   for (let i = 0; i < rFineN; i++) {
     const t = i / (rFineN - 1);
-    const p = rCurve.getPoint(t);
-    const tan = rCurve.getTangent(t);
-    const nx = -tan.z, nz = tan.x;
-    const meander = Math.sin(t * Math.PI * 2.7 + 0.4) * 2.8;
-    const flare = 1 + 0.9 * Math.pow(smoothstep(0.84, 1.0, t), 1.5);
-    const rw = (2.4 + 5.2 * t) * flare * smoothstep(0.0, 0.07, t);
-    const rx = p.x + nx * meander, rz = p.z + nz * meander;
-    rFine.push({ x: rx, z: rz, nx, nz, w: rw, t, rawH: heightAt(rx, rz), bedY: 0 });
+    const s = sampleRiverSpec(rCurve, t);
+    rFine.push({ ...s, rawH: heightAt(s.x, s.z), bedY: 0 });
   }
   // Smooth downstream envelope so the riverbed never climbs uphill
   let runY = Math.min(54, rFine[0].rawH - 2.2);
   for (let i = 0; i < rFineN; i++) {
     const f = rFine[i];
     const target = Math.min(f.rawH - 1.8, 54 * Math.pow(1 - f.t, 1.35) + 0.4);
-    runY = Math.min(runY - 0.06, Math.max(0.35, target));
+    runY = Math.min(runY - 0.055, Math.max(0.35, target));
     f.bedY = runY;
   }
   for (let pass = 0; pass < 4; pass++) {
     for (let i = 1; i < rFineN - 1; i++) {
-      rFine[i].bedY = Math.min(rFine[i - 1].bedY - 0.03,
+      rFine[i].bedY = Math.min(rFine[i - 1].bedY - 0.025,
         0.25 * rFine[i - 1].bedY + 0.5 * rFine[i].bedY + 0.25 * rFine[i + 1].bedY);
     }
   }
@@ -328,8 +336,8 @@ export function createMap({ quality = 'high' } = {}) {
         if (dist < bestD) { bestD = dist; bestF = f; }
       }
       if (!bestF) continue;
-      const chW = Math.max(bestF.w * 2.7, 24.0);
-      const valW = Math.max(bestF.w * 5.2, 64.0);
+      const chW = Math.max(bestF.w * 1.85, 14.5);
+      const valW = Math.max(bestF.w * 4.8, 56.0);
       if (bestD < valW) {
         const gorgeInland = smoothstep(2.2, 7.5, h0);
         let carvedH = h0;
@@ -433,32 +441,36 @@ export function createMap({ quality = 'high' } = {}) {
   terrain.frustumCulled = false;
   group.add(terrain);
 
-  // ---- river / delta: grounded 5-column ribbon inside the carved gorge
+  // ---- river / delta: winding S-bend channel with pool-riffle width & current ripples
   const ribPos = [];
   const ribCol = [];
+  const ribUv = [];
   const ribIdx = [];
-  const cDeep = new THREE.Color('#1f6f8b');
+  const cDeep = new THREE.Color('#195d78');
   const cMid = new THREE.Color(PAL.map.river);
-  const cBank = new THREE.Color('#78c6d4');
-  const colsAcross = 5;
+  const cBank = new THREE.Color('#8cd7e3');
+  const colsAcross = 7;
   for (let i = 0; i < rFine.length; i++) {
     const f = rFine[i];
-    const width = Math.max(f.w * 1.38, 12.0);
+    const width = Math.max(f.w * 1.48, 8.2 + 3.2 * f.t);
+    const bendBias = Math.sin(f.t * Math.PI * 5.0 + 0.35) * 0.22;
     let hMax = f.bedY;
     for (const frac of [-1.05, -0.7, -0.35, 0, 0.35, 0.7, 1.05]) {
       hMax = Math.max(hMax, heightAt(f.x + f.nx * width * frac, f.z + f.nz * width * frac));
     }
-    const yWater = Math.max(0.92, hMax + 0.95);
+    const yWater = Math.max(0.92, hMax + 0.92);
     for (let c = 0; c < colsAcross; c++) {
       const s = (c / (colsAcross - 1)) * 2 - 1; // -1 .. +1
       const wx = f.x + f.nx * width * s;
       const wz = f.z + f.nz * width * s;
       const edgeT = Math.abs(s);
-      const wy = Math.max(heightAt(wx, wz) + 0.65, edgeT > 0.8 ? Math.max(0.85, yWater - 0.10) : yWater);
+      const thalweg = clamp(Math.abs(s - bendBias) / 1.15, 0, 1);
+      const wy = Math.max(heightAt(wx, wz) + 0.62, edgeT > 0.82 ? Math.max(0.85, yWater - 0.10) : yWater);
       ribPos.push(wx, wy, wz);
-      const colMix = edgeT < 0.45
-        ? cDeep.clone().lerp(cMid, edgeT / 0.45)
-        : cMid.clone().lerp(cBank, (edgeT - 0.45) / 0.55 * 0.65);
+      ribUv.push(s, f.t * 24.0);
+      const colMix = thalweg < 0.46
+        ? cDeep.clone().lerp(cMid, thalweg / 0.46)
+        : cMid.clone().lerp(cBank, (thalweg - 0.46) / 0.54 * 0.75);
       ribCol.push(colMix.r, colMix.g, colMix.b);
     }
     if (i > 0) {
@@ -472,56 +484,93 @@ export function createMap({ quality = 'high' } = {}) {
   const ribGeo = new THREE.BufferGeometry();
   ribGeo.setAttribute('position', new THREE.Float32BufferAttribute(ribPos, 3));
   ribGeo.setAttribute('color', new THREE.Float32BufferAttribute(ribCol, 3));
+  ribGeo.setAttribute('uv', new THREE.Float32BufferAttribute(ribUv, 2));
   ribGeo.setIndex(ribIdx);
   ribGeo.computeVertexNormals();
-  const river = new THREE.Mesh(ribGeo, new THREE.MeshStandardMaterial({
-    vertexColors: true, roughness: 0.14, metalness: 0.22,
-    transparent: true, opacity: 0.90, side: THREE.DoubleSide,
+  const riverMat = new THREE.MeshStandardMaterial({
+    vertexColors: true, roughness: 0.12, metalness: 0.24,
+    transparent: true, opacity: 0.92, side: THREE.DoubleSide,
     polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2,
-  }));
+  });
+  riverMat.customProgramCacheKey = () => 'river-flow-v1';
+  riverMat.onBeforeCompile = (shader) => {
+    shader.vertexShader = 'varying vec2 vRiverUv;\n' + shader.vertexShader.replace(
+      '#include <begin_vertex>',
+      '#include <begin_vertex>\n  vRiverUv = uv;'
+    );
+    shader.fragmentShader = 'varying vec2 vRiverUv;\n' + shader.fragmentShader.replace(
+      '#include <color_fragment>',
+      /* glsl */ `#include <color_fragment>
+      {
+        float bank = abs(vRiverUv.x);
+        float streak = sin(vRiverUv.x * 14.0 + sin(vRiverUv.y * 2.2) * 1.8) * 0.5 + 0.5;
+        float riffle = sin(vRiverUv.y * 6.5 - bank * 5.0) * sin(vRiverUv.x * 9.0 + vRiverUv.y * 3.1);
+        float foam = smoothstep(0.68, 0.96, bank) * (0.45 + 0.55 * streak) + smoothstep(0.52, 0.85, riffle) * 0.22;
+        diffuseColor.rgb = mix(diffuseColor.rgb * (0.94 + 0.10 * streak), vec3(0.84, 0.95, 0.98), clamp(foam, 0.0, 0.65));
+      }`
+    );
+  };
+  const river = new THREE.Mesh(ribGeo, riverMat);
   river.name = 'river';
   river.frustumCulled = false;
   group.add(river);
 
-  // ---- forests: 3-tier AO-shaded conifers
+  // ---- forests: multi-tier asymmetric fluted conifers with rich canopy variation
   const rng = mulberry(91);
   const treeGeo = (() => {
-    const trunk = new THREE.CylinderGeometry(0.24, 0.42, 2.7, 6);
-    trunk.translate(0, 1.35, 0);
+    const trunk = new THREE.CylinderGeometry(0.22, 0.48, 2.9, 7);
+    trunk.translate(0, 1.40, 0);
     const trunkCols = new Float32Array(trunk.attributes.position.count * 3);
     for (let i = 0; i < trunkCols.length; i += 3) {
-      trunkCols[i] = 0.28; trunkCols[i + 1] = 0.19; trunkCols[i + 2] = 0.13;
+      trunkCols[i] = 0.27; trunkCols[i + 1] = 0.18; trunkCols[i + 2] = 0.12;
     }
     trunk.setAttribute('color', new THREE.BufferAttribute(trunkCols, 3));
-    const paintCone = (geo, yMin, yMax, baseMul, topMul) => {
+
+    const makeBough = (r, h, yLift, ox, oz, rx, rz, ry, baseMul, topMul, flutes = 5) => {
+      const geo = new THREE.ConeGeometry(r, h, 10, 3);
       const p = geo.attributes.position;
       const cols = new Float32Array(p.count * 3);
+      const hHalf = h * 0.5;
       for (let i = 0; i < p.count; i++) {
-        const u = clamp((p.getY(i) - yMin) / Math.max(0.1, yMax - yMin), 0, 1);
-        const shade = lerp(baseMul, topMul, smoothstep(0.0, 1.0, u));
-        cols[i * 3] = shade * (0.96 + 0.08 * u);
+        let vx = p.getX(i), vy = p.getY(i), vz = p.getZ(i);
+        const u = clamp((vy + hHalf) / Math.max(0.1, h), 0, 1);
+        const rad = Math.hypot(vx, vz);
+        if (rad > 1e-4) {
+          const ang = Math.atan2(vz, vx);
+          const flute = 1.0 + (1.0 - u) * (0.16 * Math.sin(ang * flutes + ry) + 0.09 * Math.cos(ang * 3 - ry * 1.7));
+          vx *= flute;
+          vz *= flute;
+          // Scalloped drooping bough tips near the skirt rim
+          vy -= (1.0 - u) * 0.26 * (0.5 + 0.5 * Math.sin(ang * flutes + ry));
+        }
+        p.setXYZ(i, vx, vy, vz);
+        const rimLight = rad > 0.2 ? 0.06 * (1.0 - u) : 0.0;
+        const shade = lerp(baseMul, topMul, smoothstep(0.0, 1.0, u)) + rimLight;
+        cols[i * 3] = shade * (0.94 + 0.10 * u);
         cols[i * 3 + 1] = shade;
-        cols[i * 3 + 2] = shade * (1.02 - 0.06 * u);
+        cols[i * 3 + 2] = shade * (1.04 - 0.08 * u);
       }
+      geo.rotateX(rx);
+      geo.rotateZ(rz);
+      geo.rotateY(ry);
+      geo.translate(ox, yLift, oz);
+      geo.computeVertexNormals();
       geo.setAttribute('color', new THREE.BufferAttribute(cols, 3));
+      return geo;
     };
-    const c1 = new THREE.ConeGeometry(2.45, 4.4, 8);
-    c1.translate(0, 3.8, 0);
-    paintCone(c1, 1.6, 6.0, 0.62, 0.94);
-    const c2 = new THREE.ConeGeometry(1.90, 3.8, 8);
-    c2.rotateY(0.38);
-    c2.translate(0, 6.1, 0);
-    paintCone(c2, 4.2, 8.0, 0.72, 1.02);
-    const c3 = new THREE.ConeGeometry(1.25, 3.2, 8);
-    c3.rotateY(0.76);
-    c3.translate(0, 8.2, 0);
-    paintCone(c3, 6.6, 9.8, 0.82, 1.12);
-    return mergeGeometries([trunk, c1, c2, c3]);
+
+    const c1 = makeBough(2.55, 4.2, 3.6,  0.08, -0.06,  0.04, -0.03, 0.00, 0.56, 0.90, 5);
+    const c2 = makeBough(2.10, 3.7, 5.4, -0.14,  0.10, -0.05,  0.04, 0.65, 0.66, 0.98, 5);
+    const c3 = makeBough(1.62, 3.3, 7.1,  0.11,  0.09,  0.04,  0.05, 1.35, 0.74, 1.06, 4);
+    const c4 = makeBough(1.12, 2.8, 8.7, -0.06, -0.08, -0.03, -0.04, 2.10, 0.84, 1.15, 4);
+    // Side sub-crown lobe so rotating each tree gives a distinct asymmetric silhouette
+    const lobe = makeBough(1.38, 2.7, 4.8, 0.78, -0.42, 0.12, -0.14, 2.80, 0.62, 0.96, 4);
+    return mergeGeometries([trunk, c1, c2, c3, c4, lobe]);
   })();
 
   const treeCount = quality === 'low' ? 700 : 1700;
   const trees = new THREE.InstancedMesh(treeGeo, new THREE.MeshStandardMaterial({
-    vertexColors: true, roughness: 0.9, metalness: 0,
+    vertexColors: true, roughness: 0.88, metalness: 0,
   }), treeCount);
   trees.name = 'forest';
   trees.instanceMatrix.setUsage(THREE.StaticDrawUsage);
@@ -529,7 +578,7 @@ export function createMap({ quality = 'high' } = {}) {
   const q = new THREE.Quaternion();
   const s3 = new THREE.Vector3();
   const v3 = new THREE.Vector3();
-  const axisY = new THREE.Vector3(0, 1, 0);
+  const treeEuler = new THREE.Euler();
   const tint = new THREE.Color();
   let placed = 0, attempts = 0;
   const isNearPlace = (x, z, pad) => PLACES.some((pl) => Math.hypot(x - pl.x, z - pl.z) < pl.r * 0.30 + pad);
@@ -542,7 +591,7 @@ export function createMap({ quality = 'high' } = {}) {
     if (y < 4.2 || y > 132) continue;
     if (slopeAt(x, z) > 0.65) continue;
     const r = riverDistance(x, z);
-    if (r.d < r.w + 4) continue;
+    if (r.d < r.w * 1.45 + 5.5) continue;
     if (sandAt(x, z) > 0.52) continue;
     if (isNearPlace(x, z, 10)) continue;
 
@@ -556,15 +605,42 @@ export function createMap({ quality = 'high' } = {}) {
     else if (ice > 0.45) chance = 0.22;
     if (rng() > chance) continue;
 
+    const species = rng();
+    const altT = clamp((y - 8) / 110, 0, 1);
     let scl, cr, cg, cb;
-    if (ice > 0.45) { scl = 0.5 + rng() * 0.35; cr = 0.48; cg = 0.62; cb = 0.66; }
-    else if (rain > 0.36) { scl = 0.85 + rng() * 0.6; cr = 0.18; cg = 0.42; cb = 0.22; }
-    else { scl = 0.6 + rng() * 0.55; cr = 0.26; cg = 0.50; cb = 0.24; }
-    tint.setRGB(cr * (0.85 + rng() * 0.35), cg * (0.85 + rng() * 0.3), cb * (0.85 + rng() * 0.3));
+    if (ice > 0.45) {
+      scl = 0.48 + rng() * 0.42;
+      cr = 0.44 + species * 0.10; cg = 0.60 + species * 0.08; cb = 0.64 + species * 0.08;
+    } else if (rain > 0.36) {
+      scl = 0.80 + rng() * 0.72;
+      cr = 0.15 + species * 0.12; cg = 0.38 + species * 0.14; cb = 0.18 + species * 0.08;
+    } else if (species < 0.34) {
+      // Deep emerald mountain pine
+      scl = 0.58 + rng() * 0.62;
+      cr = 0.20; cg = 0.46; cb = 0.24;
+    } else if (species < 0.68) {
+      // Warm sunlit olive-cypress / valley cedar
+      scl = 0.55 + rng() * 0.60;
+      cr = 0.31; cg = 0.53; cb = 0.23;
+    } else {
+      // Golden-moss larch / alpine blue-green fir
+      scl = 0.52 + rng() * 0.64;
+      cr = lerp(0.36, 0.22, altT);
+      cg = lerp(0.54, 0.48, altT);
+      cb = lerp(0.21, 0.32, altT);
+    }
+    tint.setRGB(
+      cr * (0.84 + rng() * 0.34),
+      cg * (0.84 + rng() * 0.32),
+      cb * (0.84 + rng() * 0.32),
+    );
 
-    v3.set(x, y - 0.25, z);
-    q.setFromAxisAngle(axisY, rng() * Math.PI * 2);
-    s3.set(scl, scl * (0.85 + rng() * 0.4), scl);
+    v3.set(x, y - 0.30, z);
+    treeEuler.set((rng() - 0.5) * 0.14, rng() * Math.PI * 2, (rng() - 0.5) * 0.14);
+    q.setFromEuler(treeEuler);
+    const crownSpread = 0.82 + rng() * 0.38;
+    const heightRatio = 0.70 + rng() * 0.66;
+    s3.set(scl * crownSpread, scl * heightRatio, scl * (0.82 + rng() * 0.38));
     m4.compose(v3, q, s3);
     trees.setMatrixAt(placed, m4);
     trees.setColorAt(placed, tint);
@@ -595,6 +671,8 @@ export function createMap({ quality = 'high' } = {}) {
     // the ice lobe is bare ice, not scattered boulders
     if (iceAt(x, z) > 0.42) continue;
     if (slopeAt(x, z) < 0.2) continue;
+    const rr = riverDistance(x, z);
+    if (rr.d < rr.w * 2.2 + 12) continue;
     const s = 1.4 + rng() * 3.8;
     v3.set(x, y + s * 0.3, z);
     q.setFromEuler(e3.set(rng() * 0.8, rng() * Math.PI * 2, rng() * 0.5));

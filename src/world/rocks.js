@@ -176,7 +176,7 @@ export function createRocks({ seed = 3, center = new THREE.Vector3(), avoid = nu
   };
 }
 
-/** Flat foam pads hugging the base of every rock, so the sea eats the stone. */
+/** Wave-conforming surf skirts hugging the base of every sea stack and headland spire. */
 export function createSurf({ rocks, seed = 9 } = {}) {
   const rng = mulberry(seed);
   const group = new THREE.Group();
@@ -185,19 +185,57 @@ export function createSurf({ rocks, seed = 9 } = {}) {
   const mat = new THREE.ShaderMaterial({
     transparent: true,
     depthWrite: false,
+    polygonOffset: true,
+    polygonOffsetFactor: -2,
+    polygonOffsetUnits: -2,
     side: THREE.DoubleSide,
     uniforms: {
       uTime: { value: 0 },
-      uColor: { value: new THREE.Color(PAL.ocean.foam) },
+      uColor: { value: new THREE.Color('#f7fcff') },
+      uShoal: { value: new THREE.Color('#4fc3c0') },
       uTint: { value: new THREE.Color(PAL.sky.sea) },
     },
     vertexShader: /* glsl */ `
       varying vec2 vUv;
       varying vec3 vWorld;
+      varying float vCrest;
+      uniform float uTime;
+
+      const int NW = 6;
+      float waveHeight(vec2 p, float t, float dcam) {
+        vec2 dirs[NW];
+        dirs[0] = normalize(vec2( 0.92,  0.38));
+        dirs[1] = normalize(vec2( 0.68, -0.73));
+        dirs[2] = normalize(vec2( 0.10,  1.00));
+        dirs[3] = normalize(vec2(-0.66,  0.75));
+        dirs[4] = normalize(vec2( 0.42,  0.90));
+        dirs[5] = normalize(vec2( 0.99, -0.12));
+        float lens[NW]; lens[0]=610.0; lens[1]=370.0; lens[2]=228.0; lens[3]=146.0; lens[4]=92.0; lens[5]=58.0;
+        float amps[NW]; amps[0]=1.75;  amps[1]=1.25;  amps[2]=0.90;  amps[3]=0.60;  amps[4]=0.38;  amps[5]=0.22;
+        float spds[NW]; spds[0]=0.62;  spds[1]=0.70;  spds[2]=0.78;  spds[3]=0.88;  spds[4]=1.00;  spds[5]=1.15;
+        float h = 0.0;
+        for (int i = 0; i < NW; i++) {
+          float fade = 1.0 - smoothstep(lens[i] * 2.0, lens[i] * 9.0, dcam);
+          float k = 6.2831853 / lens[i];
+          float ph = dot(p, dirs[i]) * k + t * spds[i] * k * 3.0;
+          float s = sin(ph);
+          float sharp = s * (0.88 + 0.12 * s * s);
+          h += amps[i] * fade * sharp;
+        }
+        return h;
+      }
+
       void main() {
         vUv = uv;
         vec4 wp = modelMatrix * vec4(position, 1.0);
+        float dcam = length((viewMatrix * wp).xyz);
+        float h = waveHeight(wp.xz, uTime, dcam);
+        float rNorm = length(uv - 0.5) * 2.0;
+        // Surge up the rock foot so white water climbs the wet stone face
+        float runUp = smoothstep(0.66, 0.26, rNorm) * 1.45;
+        wp.y = h + 0.36 + runUp;
         vWorld = wp.xyz;
+        vCrest = h;
         gl_Position = projectionMatrix * viewMatrix * wp;
       }
     `,
@@ -205,36 +243,54 @@ export function createSurf({ rocks, seed = 9 } = {}) {
       precision highp float;
       varying vec2 vUv;
       varying vec3 vWorld;
+      varying float vCrest;
       uniform float uTime;
-      uniform vec3 uColor, uTint;
+      uniform vec3 uColor, uShoal, uTint;
       float hash(vec2 p){ p=fract(p*vec2(123.34,456.21)); p+=dot(p,p+45.32); return fract(p.x*p.y); }
       float noise(vec2 p){ vec2 i=floor(p), f=fract(p); f=f*f*(3.0-2.0*f);
         return mix(mix(hash(i),hash(i+vec2(1,0)),f.x), mix(hash(i+vec2(0,1)),hash(i+vec2(1,1)),f.x), f.y); }
       void main() {
         vec2 uv = vUv - 0.5;
+        float r0 = length(uv) * 2.0;
+        if (r0 > 0.99) discard;
         float ang = atan(uv.y, uv.x);
-        float n = noise(vWorld.xz * 0.08 + uTime * 0.14) * 0.55 + noise(vWorld.xz * 0.26 - uTime * 0.22) * 0.45;
-        float rWarp = length(uv) * 2.0 + (n - 0.5) * 0.22 + sin(ang * 5.0 + n * 4.0) * 0.04;
-        // Inner splash ring hugging the rock base + outer secondary breaker ring
-        float innerRing = smoothstep(0.24, 0.44, rWarp) * smoothstep(0.76, 0.48, rWarp);
-        float outerRipple = smoothstep(0.62, 0.74, rWarp) * smoothstep(0.94, 0.78, rWarp) * 0.55;
-        float falloff = smoothstep(1.0, 0.55, length(uv) * 2.0);
-        float band = (innerRing + outerRipple) * falloff;
-        float a = band * (0.42 + 0.52 * n);
-        vec3 col = mix(uTint, uColor, smoothstep(0.18, 0.78, n + innerRing * 0.35));
-        gl_FragColor = vec4(col, a * 0.88);
+        float n1 = noise(vWorld.xz * 0.09 + uTime * 0.16);
+        float n2 = noise(vWorld.xz * 0.28 - uTime * 0.24);
+        float n3 = noise(vWorld.xz * 0.65 + vec2(uTime * 0.18, -uTime * 0.15));
+        float n = n1 * 0.45 + n2 * 0.35 + n3 * 0.20;
+        float pulse = 0.03 * sin(uTime * 1.3 + ang * 3.0);
+        float rWarp = r0 + (n - 0.5) * 0.18 + sin(ang * 6.0 + n1 * 4.5) * 0.045 + pulse;
+
+        // Inner collar wrapping the irregular rock waterline (r0 ~ 0.25..0.64)
+        float innerCollar = smoothstep(0.18, 0.38, rWarp) * smoothstep(0.68, 0.46, rWarp);
+        // Primary lacy breaker ring outside the rock foot (r0 ~ 0.52..0.76)
+        float mainBreaker = smoothstep(0.48, 0.60, rWarp) * smoothstep(0.78, 0.63, rWarp) * (0.65 + 0.55 * smoothstep(0.35, 0.75, n2));
+        // Secondary outer surge ring (r0 ~ 0.72..0.90)
+        float outerRipple = smoothstep(0.70, 0.79, rWarp) * smoothstep(0.92, 0.81, rWarp) * 0.60 * smoothstep(0.32, 0.72, n1);
+        // Turquoise shoal water glow around the submerged rock shelf
+        float shoal = smoothstep(0.22, 0.45, r0) * smoothstep(0.95, 0.55, r0) * 0.48;
+
+        float falloff = smoothstep(0.99, 0.74, r0);
+        float foamMask = clamp((innerCollar * 1.15 + mainBreaker * 0.95 + outerRipple) * (0.55 + 0.65 * n), 0.0, 1.0) * falloff;
+        float alpha = clamp(foamMask * 0.92 + shoal * falloff * 0.55, 0.0, 0.95);
+        vec3 baseCol = mix(uTint, uShoal, smoothstep(0.25, 0.75, n1 + shoal));
+        vec3 col = mix(baseCol, uColor, clamp(foamMask * 1.25, 0.0, 1.0));
+        gl_FragColor = vec4(col, alpha);
         #include <colorspace_fragment>
       }
     `,
   });
 
+  const padGeo = new THREE.PlaneGeometry(1, 1, 18, 18);
+  padGeo.rotateX(-Math.PI / 2);
+
   rocks.traverse((o) => {
     if (!o.isMesh) return;
     const wlR = (o.geometry.userData?.waterlineRadius ?? 12) * o.scale.x;
-    const pad = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), mat);
-    pad.rotation.x = -Math.PI / 2;
-    pad.scale.setScalar(Math.max(12, wlR * 3.1));
-    pad.position.set(o.position.x, 0.55, o.position.z);
+    const pad = new THREE.Mesh(padGeo, mat);
+    pad.scale.setScalar(Math.max(26, wlR * 4.8));
+    pad.position.set(o.position.x, 0.0, o.position.z);
+    pad.frustumCulled = false;
     pad.renderOrder = 2;
     group.add(pad);
   });

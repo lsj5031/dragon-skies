@@ -64,72 +64,180 @@ export function createLandmarks({ heightAt, quality = 'high' }) {
   // local placement helper: (dx, dy, dz) relative to the site origin
   const at = (x, y, z) => (dx = 0, dy = 0, dz = 0) => ({ x: x + dx, y: y + dy, z: z + dz });
 
+  // Sample the lowest terrain height across a local footprint (dx, dz, rad) so
+  // every foundation crag, wall, and bastion extends deep into the actual slope.
+  const minGroundAt = (x, z, dx, dz, rad = 4) => {
+    const wx = x + dx, wz = z + dz;
+    let g = heightAt(wx, wz);
+    for (const rMul of [0.65, 1.0, 1.30]) {
+      const rr = rad * rMul;
+      for (let i = 0; i < 8; i++) {
+        const a = (i / 8) * Math.PI * 2;
+        g = Math.min(g, heightAt(wx + Math.cos(a) * rr, wz + Math.sin(a) * rr));
+      }
+    }
+    return g;
+  };
+
+  const addGroundedCol = (mat, x, y, z, rTop, rBot, topRelY, dx, dz, sides = 8, extra = {}) => {
+    const gMin = minGroundAt(x, z, dx, dz, rBot);
+    const topWorld = y + topRelY;
+    const botWorld = Math.min(topWorld - 12, gMin - 18.0);
+    const h = topWorld - botWorld;
+    add(mat, xform(new THREE.CylinderGeometry(rTop, rBot, h, sides), {
+      x: x + dx, y: botWorld + h * 0.5, z: z + dz, ...extra,
+    }));
+  };
+
+  const addGroundedBox = (mat, x, y, z, w, d, topRelY, dx, dz, extra = {}) => {
+    const wx = x + dx, wz = z + dz;
+    const hw = w * 0.5, hd = d * 0.5;
+    const gMin = Math.min(
+      heightAt(wx, wz),
+      heightAt(wx - hw, wz - hd), heightAt(wx + hw, wz - hd),
+      heightAt(wx - hw, wz + hd), heightAt(wx + hw, wz + hd),
+      heightAt(wx - hw, wz), heightAt(wx + hw, wz),
+      heightAt(wx, wz - hd), heightAt(wx, wz + hd),
+    );
+    const topWorld = y + topRelY;
+    const botWorld = Math.min(topWorld - 12, gMin - 18.0);
+    const h = topWorld - botWorld;
+    add(mat, xform(new THREE.BoxGeometry(w, h, d), {
+      x: wx, y: botWorld + h * 0.5, z: wz, ...extra,
+    }));
+  };
+
   function icePalace(x, y, z, rng) {
     const P = at(x, y, z);
-    // Tapered glacial sub-shelf tucked inside the 46..54m upper shelf so it anchors
-    // into the snow slope without sticking out past the ridge
-    add('iceDeep', xform(new THREE.CylinderGeometry(36, 44, 22, 11), P(0, -13.0, 0)));
-    for (let i = 0; i < 7; i++) {
-      const a = (i / 7) * Math.PI * 2 + 0.2;
-      add('iceDeep', xform(new THREE.ConeGeometry(8, 28, 5), P(Math.cos(a) * 34, -12, Math.sin(a) * 34)));
-    }
-    // a wide shelf so the crystal cluster reads as a palace on a glacier, not
-    // a handful of shards growing out of a slope
-    add('iceDeep', xform(new THREE.CylinderGeometry(46, 54, 7, 11), P(0, -2.4, 0)));
-    add('ice', xform(new THREE.CylinderGeometry(34, 42, 5, 11), P(0, 2.4, 0)));
-    add('iceDeep', xform(new THREE.CylinderGeometry(30, 38, 9, 9), P(0, -1.5, 0)));
-    add('ice', xform(new THREE.CylinderGeometry(21, 25, 5, 9), P(0, 5, 0)));
-    // a crown of crystal spires, tallest at the centre
-    const spires = [
-      [0, 0, 62, 8.0], [-13, -8, 40, 5.2], [12, -10, 44, 5.6], [-11, 12, 34, 4.8],
-      [14, 11, 38, 5.2], [1, 18, 30, 4.0], [-19, 2, 27, 3.6], [20, 1, 25, 3.4],
+    // Sculpted glacial citadel: instead of flat circular pancake trays, build a
+    // vertical massif of terrain-anchored hexagonal glacial buttresses, stepped
+    // octagonal ice bastions, flying crystal buttresses, and soaring faceted spires.
+    addGroundedCol('iceDeep', x, y, z, 22, 31, 4.0, 0, 0, 8, { ry: 0.25 });
+    addGroundedCol('ice', x, y, z, 15.5, 20.5, 11.5, 0, 0, 8, { ry: 0.65 });
+
+    // Outer ring of sculpted glacial crags & bastion buttresses rooted into the snow slope
+    const bastions = [
+      [-24, -16, 7.5, 12.5, 6.5, 18],
+      [ 23, -17, 7.2, 12.0, 7.0, 19],
+      [-26,  11, 7.0, 12.0, 5.5, 17],
+      [ 25,  13, 7.4, 12.4, 6.0, 18],
+      [ -4, -27, 8.0, 13.5, 7.5, 21],
+      [-16,  24, 6.2, 10.8, 4.5, 15],
+      [ 16,  24, 6.2, 10.8, 4.5, 15],
+      [-32,  -2, 5.8, 10.5, 2.5, 14],
+      [ 32,  -1, 5.8, 10.5, 2.5, 14],
     ];
-    for (const [sx, sz, h, r] of spires) {
-      const hh = h * (0.9 + rng() * 0.2);
-      add('ice', xform(new THREE.ConeGeometry(r, hh, 6), P(sx, 5 + hh / 2, sz)));
+    for (let i = 0; i < bastions.length; i++) {
+      const [bx, bz, rt, rb, topY, spireH] = bastions[i];
+      const ang = Math.atan2(bz, bx);
+      addGroundedCol('iceDeep', x, y, z, rt, rb, topY, bx, bz, 6, { ry: ang });
+      // Faceted crystal turret & spire atop each bastion
+      add('ice', xform(new THREE.CylinderGeometry(rt * 0.68, rt * 0.88, 9, 6), {
+        ...P(bx, topY + 4.0, bz), ry: ang + 0.3,
+      }));
+      add('ice', xform(new THREE.ConeGeometry(rt * 0.72, spireH, 6), {
+        ...P(bx, topY + 8.5 + spireH * 0.5, bz), ry: ang,
+      }));
+      // Flying crystal buttress strut linking outer bastion up to the central citadel
+      if (i < 7) {
+        const mx = bx * 0.62, mz = bz * 0.62;
+        add('iceDeep', xform(new THREE.BoxGeometry(2.8, 14, 9.5), {
+          ...P(mx, topY + 3.5, mz), ry: -ang + Math.PI * 0.5, rx: -0.42,
+        }));
+      }
     }
-    // stair up the front
-    for (let i = 0; i < 5; i++) {
-      add('iceDeep', xform(new THREE.BoxGeometry(8 - i, 1.2, 2.4), P(0, 0.6 + i * 1.3, 26 + i * 2.2)));
+
+    // Faceted ice curtain walls linking the inner citadel ring
+    for (let i = 0; i < 6; i++) {
+      const a = (i / 6) * Math.PI * 2 + 0.52;
+      const wx = Math.cos(a) * 18.5, wz = Math.sin(a) * 18.5;
+      addGroundedBox('iceDeep', x, y, z, 14, 3.2, 9.5, wx, wz, { ry: -a + Math.PI * 0.5 });
+      add('ice', xform(new THREE.ConeGeometry(2.2, 9.5, 5), P(wx, 14.2, wz)));
     }
+
+    // Central tiered crystal keep & crown of soaring needle spires
+    add('iceDeep', xform(new THREE.CylinderGeometry(10.5, 14.0, 14, 8), P(0, 17.5, 0)));
+    add('ice', xform(new THREE.CylinderGeometry(7.2, 10.2, 14, 8), P(0, 29.5, 0)));
+    const spires = [
+      [  0,   0, 44, 7.6,  0.00,  0.00],
+      [-10,  -7, 36, 4.8,  0.04, -0.05],
+      [ 10,  -8, 38, 5.0,  0.04,  0.05],
+      [ -9,   9, 32, 4.4, -0.04, -0.04],
+      [ 11,   9, 34, 4.6, -0.04,  0.04],
+      [  0, -13, 35, 4.5,  0.06,  0.00],
+      [-15,   1, 28, 3.8,  0.00, -0.06],
+      [ 15,   1, 27, 3.6,  0.00,  0.06],
+    ];
+    for (const [sx, sz, h, r, rx, rz] of spires) {
+      const hh = h * (0.94 + rng() * 0.12);
+      const baseLift = sx === 0 && sz === 0 ? 35.5 : 11.0;
+      add('ice', xform(new THREE.ConeGeometry(r, hh, 6), {
+        ...P(sx, baseLift + hh * 0.5, sz), rx, rz, ry: rng() * Math.PI,
+      }));
+    }
+
+    // Grand stepped glacial causeway & twin crystal gate pylons at the front (+Z)
+    for (let i = 0; i < 6; i++) {
+      const sz = 20 + i * 3.4;
+      const topStep = 9.0 - i * 1.4;
+      addGroundedBox('iceDeep', x, y, z, 11.0 - i * 0.7, 3.8, topStep, 0, sz);
+    }
+    addGroundedCol('ice', x, y, z, 2.6, 3.8, 16.0, -7.2, 24, 6);
+    addGroundedCol('ice', x, y, z, 2.6, 3.8, 16.0,  7.2, 24, 6);
+    add('ice', xform(new THREE.ConeGeometry(3.0, 12, 6), P(-7.2, 22.0, 24)));
+    add('ice', xform(new THREE.ConeGeometry(3.0, 12, 6), P( 7.2, 22.0, 24)));
   }
 
   function scarletPalace(x, y, z, rng) {
     const P = at(x, y, z);
-    // Alpine granite crag + deep curtain-wall ramparts and corner bastions anchoring the keep
-    add('granite', xform(new THREE.CylinderGeometry(24, 31, 28, 9), P(0, -15, 0)));
-    add('redDark', xform(new THREE.CylinderGeometry(23, 27, 10, 8), P(0, -2.5, 0)));
+    // Grounded dark-stone mountain foundation plinth & corner buttresses anchored into the summit rock
+    addGroundedBox('stoneDark', x, y, z, 51.2, 39.2, -0.4, 0, 0);
+    add('redDark', xform(new THREE.CylinderGeometry(21, 24, 5.5, 8), P(0, -0.2, 0)));
+
+    // Outer corner bastions & mid-wall stone buttresses anchored into the mountain slope
     for (const [bx, bz] of [[-25, -19], [25, -19], [-25, 19], [25, 19]]) {
-      add('redDark', xform(new THREE.CylinderGeometry(3.4, 5.2, 24, 7), P(bx, -8, bz)));
+      addGroundedCol('stoneDark', x, y, z, 4.4, 5.8, -0.2, bx, bz, 8);
+      add('redDark', xform(new THREE.CylinderGeometry(3.8, 4.3, 6.5, 8), P(bx, 2.8, bz)));
+      add('red', xform(new THREE.CylinderGeometry(3.5, 3.8, 4.5, 8), P(bx, 7.5, bz)));
+      add('redDark', xform(new THREE.ConeGeometry(4.6, 5.5, 8), P(bx, 12.2, bz)));
     }
-    // keep
+    for (const [bx, bz] of [[-13, -19.6], [13, -19.6], [-13, 19.6], [13, 19.6], [-25.6, -9], [-25.6, 9], [25.6, -9], [25.6, 9]]) {
+      addGroundedCol('stoneDark', x, y, z, 2.1, 3.4, 0.2, bx, bz, 6);
+    }
+
+    // Central keep
     add('red', xform(new THREE.BoxGeometry(18, 17, 15), P(0, 9.5, 0)));
     add('redDark', xform(new THREE.BoxGeometry(19.5, 2, 16.5), P(0, 18.5, 0)));
     const cren = [];
     crenellate(cren, 9, 7.5, 20.4, 3.0, 1.5);
     for (const g of cren) add('redDark', xform(g, P(0, 0, 0)));
-    // corner towers with conical roofs
+    // Inner corner towers with conical roofs and gold finials
     for (const [tx, tz] of [[-11, -9], [11, -9], [-11, 9], [11, 9]]) {
       add('red', xform(new THREE.CylinderGeometry(3.6, 4.2, 23, 8), P(tx, 12, tz)));
       add('redDark', xform(new THREE.ConeGeometry(5.4, 8, 8), P(tx, 27.5, tz)));
       add('gold', xform(new THREE.ConeGeometry(1.0, 3.2, 4), P(tx, 33, tz)));
     }
-    // outer curtain walls grounded down into the mountain ridge
-    add('redDark', xform(new THREE.BoxGeometry(52, 20, 2.6), P(0, -6, -19)));
-    add('redDark', xform(new THREE.BoxGeometry(52, 20, 2.6), P(0, -6, 19)));
-    add('redDark', xform(new THREE.BoxGeometry(2.6, 20, 38), P(-25, -6, 0)));
-    add('redDark', xform(new THREE.BoxGeometry(2.6, 20, 38), P(25, -6, 0)));
-    for (let i = -10; i <= 10; i += 3.4) {
-      add('red', xform(new THREE.BoxGeometry(1.6, 2.4, 1.6), P(i, 5.2, -19)));
-      add('red', xform(new THREE.BoxGeometry(1.6, 2.4, 1.6), P(i, 5.2, 19)));
+    // Outer crimson curtain walls seated atop the grounded stone plinth
+    add('redDark', xform(new THREE.BoxGeometry(52, 6.2, 2.8), P(0, 1.1, -19)));
+    add('redDark', xform(new THREE.BoxGeometry(52, 6.2, 2.8), P(0, 1.1,  19)));
+    add('redDark', xform(new THREE.BoxGeometry(2.8, 6.2, 38), P(-25, 1.1, 0)));
+    add('redDark', xform(new THREE.BoxGeometry(2.8, 6.2, 38), P( 25, 1.1, 0)));
+    for (let i = -21; i <= 21; i += 3.5) {
+      add('red', xform(new THREE.BoxGeometry(1.6, 2.2, 1.6), P(i, 5.1, -19)));
+      add('red', xform(new THREE.BoxGeometry(1.6, 2.2, 1.6), P(i, 5.1,  19)));
     }
-    // gate
-    add('wood', xform(new THREE.BoxGeometry(6, 5.5, 1.4), P(0, 2.8, 19.6)));
+    for (let i = -15; i <= 15; i += 3.75) {
+      add('red', xform(new THREE.BoxGeometry(1.6, 2.2, 1.6), P(-25, 5.1, i)));
+      add('red', xform(new THREE.BoxGeometry(1.6, 2.2, 1.6), P( 25, 5.1, i)));
+    }
+    // Gatehouse & wooden gate
+    add('redDark', xform(new THREE.BoxGeometry(9.5, 9.2, 4.2), P(0, 2.8, 19.2)));
+    add('wood', xform(new THREE.BoxGeometry(6, 5.5, 1.6), P(0, 2.2, 20.6)));
   }
 
   function stronghold(x, y, z, rng) {
     const P = at(x, y, z);
-    add('sandDark', xform(new THREE.CylinderGeometry(21, 32, 36, 8), P(0, -18.5, 0)));
+    addGroundedCol('sandDark', x, y, z, 21, 32, 0.5, 0, 0, 8);
     add('sandDark', xform(new THREE.CylinderGeometry(19, 23, 5, 7), P(0, -1, 0)));
     add('sand', xform(new THREE.BoxGeometry(16, 12, 14), P(0, 6.5, 0)));
     const cren = [];
@@ -144,12 +252,12 @@ export function createLandmarks({ heightAt, quality = 'high' }) {
     }
     // gate + ramp
     add('wood', xform(new THREE.BoxGeometry(5.4, 6, 1.2), P(0, 3, 7.4)));
-    add('sandDark', xform(new THREE.BoxGeometry(7.5, 1.2, 6), P(0, 0.6, 10.2)));
+    addGroundedBox('sandDark', x, y, z, 7.5, 6, 1.2, 0, 10.2);
   }
 
   function dens(x, y, z, rng) {
     const P = at(x, y, z);
-    add('sandDark', xform(new THREE.CylinderGeometry(20, 30, 32, 9), P(0, -16.2, 0)));
+    addGroundedCol('sandDark', x, y, z, 20, 30, 0.2, 0, 0, 9);
     // a huddle of burrow domes and tents
     for (let i = 0; i < 7; i++) {
       const a = rng() * Math.PI * 2;
@@ -177,7 +285,7 @@ export function createLandmarks({ heightAt, quality = 'high' }) {
 
   function gate(x, y, z) {
     const P = at(x, y, z);
-    add('granite', xform(new THREE.BoxGeometry(17, 26, 15), P(0, -12.8, 3.0)));
+    addGroundedBox('granite', x, y, z, 19, 17, 1.0, 0, 2.0);
     // a cut-stone doorway into the mountain
     add('stoneDark', xform(new THREE.BoxGeometry(3.2, 15, 3.2), P(-5.6, 7.5, 0)));
     add('stoneDark', xform(new THREE.BoxGeometry(3.2, 15, 3.2), P(5.6, 7.5, 0)));
@@ -191,7 +299,7 @@ export function createLandmarks({ heightAt, quality = 'high' }) {
 
   function jade(x, y, z) {
     const P = at(x, y, z);
-    add('granite', xform(new THREE.CylinderGeometry(14.2, 19.0, 22, 9), P(0, -11.2, 0)));
+    addGroundedCol('granite', x, y, z, 15.5, 22.0, 0.2, 0, 0, 9);
     add('stoneDark', xform(new THREE.CylinderGeometry(13.8, 15.2, 3.2, 9), P(0, -1.2, 0)));
     // standing stones around a jade arch
     for (let i = 0; i < 7; i++) {
@@ -209,10 +317,10 @@ export function createLandmarks({ heightAt, quality = 'high' }) {
   function delta(x, y, z) {
     const P = at(x, y, z);
     // two obelisks on the banks and a bridge across the water
-    add('stone', xform(new THREE.BoxGeometry(4, 3, 4), P(-18, 1, 0)));
+    addGroundedBox('stone', x, y, z, 4.4, 4.4, 2.5, -18, 0);
     add('stone', xform(new THREE.BoxGeometry(2.6, 14, 2.6), P(-18, 9, 0)));
     add('gold', xform(new THREE.ConeGeometry(1.9, 3.4, 4), P(-18, 17.5, 0)));
-    add('stone', xform(new THREE.BoxGeometry(4, 3, 4), P(20, 1, 2)));
+    addGroundedBox('stone', x, y, z, 4.4, 4.4, 2.5, 20, 2);
     add('stone', xform(new THREE.BoxGeometry(2.6, 12, 2.6), P(20, 8, 2)));
     add('gold', xform(new THREE.ConeGeometry(1.9, 3.0, 4), P(20, 15.5, 2)));
     // the bridge runs north-south over the river
@@ -223,7 +331,7 @@ export function createLandmarks({ heightAt, quality = 'high' }) {
 
   function beacon(x, y, z) {
     const P = at(x, y, z);
-    add('granite', xform(new THREE.CylinderGeometry(8.2, 13.5, 22, 9), P(0, -10.5, 0)));
+    addGroundedCol('granite', x, y, z, 8.5, 14.5, 0.5, 0, 0, 9);
     add('stoneDark', xform(new THREE.CylinderGeometry(7, 9, 4, 9), P(0, 1, 0)));
     add('stone', xform(new THREE.CylinderGeometry(3.2, 4.6, 16, 9), P(0, 10, 0)));
     add('red', xform(new THREE.CylinderGeometry(4.2, 4.4, 2.2, 9), P(0, 17.4, 0)));

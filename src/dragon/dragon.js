@@ -454,36 +454,24 @@ const SKULL = [
   // muzzle below stays narrow) is what puts a step in the outline behind the
   // eye; without it the profile was one smooth wedge from occiput to nose.
   [ 0.25, 0.372, 0.250, 0.230, 0.50],   // brow shelf, the high point
-  [ 0.31, 0.370, 0.242, 0.218, 0.54],   // brow ends
-  // Keep a short brow/muzzle stop, but spread its drop across both sections
-  // so the forehead does not end in a lifted hard plate.
-  [ 0.328, 0.355, 0.217, 0.208, 0.40],
-  [ 0.348, 0.338, 0.201, 0.184, 0.38],
-  // Descend the roof toward the nose without lifting the bite line:
-  // each top reduction is twice the half-height reduction. Jaw, tongue and
-  // teeth remain registered while the side silhouette stops reading as a slab.
-  // Keep the original widths, rounded box sections and blunt nose pad.
-  [ 0.46, 0.322, 0.178, 0.152, 0.62],   // nasal bridge
-  [ 0.53, 0.309, 0.172, 0.146, 0.60],
-  [ 0.60, 0.295, 0.165, 0.141, 0.58],
-  [ 0.67, 0.281, 0.158, 0.136, 0.56],
-  [ 0.74, 0.268, 0.152, 0.131, 0.54],
-  [ 0.80, 0.257, 0.146, 0.126, 0.52],
-  // Carry the descending roof to the pad's shoulder, then turn down over a
-  // short steep face with the nostril on the plate above it, not a long dome.
-  [0.862, 0.247, 0.141, 0.121, 0.55],
-  [0.890, 0.232, 0.118, 0.100, 0.44],   // the pad's own shoulder
-  // Three shrinking rings rather than one: a single big drop to a flat end
-  // section is what put a cut face on the front of the snout. The muzzle now
-  // runs 0.43 of the head past the brow; read off the painting's section it is
-  // 0.31, but the nose is the nearest point in that view and foreshortening is
-  // exactly what made the first attempt at this a bulldog.
-  // ...but the round-off still rounds. Taken all the way to a square pad the
-  // front of the snout became a flat plate with a ledge under it, which read as
-  // a duck's bill from the front: blunt in profile comes from the *depth*
-  // holding out to 0.85, not from squaring the tip.
-  [0.912, 0.198, 0.084, 0.072, 0.30],   // the pad's front face
-  [0.928, 0.144, 0.036, 0.036, 0.16],   // sculpted rostral tip
+  [ 0.31, 0.368, 0.240, 0.214, 0.48],   // brow ends
+  // Smooth brow/muzzle stop and cheek-to-snout transition so the face flows into
+  // a tapered reptilian wedge rather than stepping into a parallel square box.
+  [ 0.332, 0.350, 0.213, 0.194, 0.38],
+  [ 0.362, 0.330, 0.193, 0.172, 0.36],
+  // Taper both roof height (halfH) and width (halfW) progressively along the
+  // snout while keeping a subtle predatory wave along the upper lip margin.
+  [ 0.46, 0.308, 0.168, 0.144, 0.44],   // nasal bridge
+  [ 0.53, 0.290, 0.156, 0.134, 0.42],
+  [ 0.60, 0.273, 0.144, 0.124, 0.40],
+  [ 0.67, 0.256, 0.132, 0.115, 0.38],
+  [ 0.74, 0.240, 0.121, 0.106, 0.36],
+  [ 0.80, 0.227, 0.112, 0.098, 0.34],
+  // Sleeker rostral shoulder and upturned nasal tip pad.
+  [0.862, 0.216, 0.104, 0.089, 0.35],
+  [0.892, 0.204, 0.086, 0.072, 0.28],   // the pad's own shoulder
+  [0.914, 0.178, 0.058, 0.048, 0.20],   // the pad's front face
+  [0.930, 0.138, 0.026, 0.024, 0.12],   // sculpted rostral tip
 ].map(([z, top, h, w, boxy]) => [z, top, h, w, boxy * 0.65]);
 /** the mouth line: the underside of the skull's section at z */
 function biteAt(z) {
@@ -500,22 +488,19 @@ const JAW_PIVOT_Y = -0.115;
  */
 const JAW = [
   // z_local  halfH  halfW  boxy
-  // Deep, heavy and wide at the hinge (that mass is the cheek), then pinching
-  // to a narrow chin. Width is ~0.62 of the skull's at the same station: the
-  // lower jaw is tucked inside the upper lip, not a second shovel the size of
-  // the head — but at 0.45 it was a blade, and an open mouth showed a red slab
-  // with a knife under it instead of a mandible.
-  [-0.09, 0.104, 0.126, 0.10],  // buried under the cheek
-  [0.00, 0.110, 0.148, 0.18],
-  [0.10, 0.106, 0.156, 0.24],
-  [0.20, 0.098, 0.151, 0.26],
-  [0.30, 0.088, 0.138, 0.26],
-  [0.40, 0.078, 0.121, 0.24],
-  [0.48, 0.068, 0.104, 0.22],
-  [0.56, 0.056, 0.084, 0.20],
-  [0.64, 0.042, 0.060, 0.18],
-  [0.70, 0.026, 0.032, 0.14],  // stops short of the upper lip, as it should
-].map(([z, h, w, sq]) => [z, biteAt(z + 0.14) + 0.018 - JAW_PIVOT_Y, h, w, sq]);
+  // Deep, heavy and wide at the hinge (that mass is the cheek), then tapering
+  // into a sleek predatory mandible that tucks cleanly inside the upper snout.
+  [-0.09, 0.102, 0.124, 0.10],  // buried under the cheek
+  [0.00, 0.108, 0.144, 0.16],
+  [0.10, 0.102, 0.148, 0.22],
+  [0.20, 0.092, 0.138, 0.22],
+  [0.30, 0.080, 0.120, 0.20],
+  [0.40, 0.069, 0.102, 0.18],
+  [0.48, 0.059, 0.086, 0.17],
+  [0.56, 0.048, 0.069, 0.16],
+  [0.64, 0.036, 0.049, 0.14],
+  [0.70, 0.022, 0.026, 0.12],  // stops short of the upper lip, as it should
+].map(([z, h, w, sq]) => [z, biteAt(z + 0.14) + 0.016 - JAW_PIVOT_Y, h, w, sq]);
 
 /** point on the upper skull's surface at station z, at angle th round the
  *  section (0 = spine, PI/2 = right flank, PI = bite line). */
@@ -856,106 +841,134 @@ function buildHead(skinMat, hornMat) {
   chinMesh.frustumCulled = false;
   jawPivot.add(chinMesh);
 
-  // ---- mouth: a narrow dark palatal vault *inside* the upper skull
-  // Seated at biteAt(z) + radiiY[idx] + 0.004 so its bottom floor sits strictly
-  // above the upper lip margin and never hangs down into the open mouth gap.
-  const cav = new Tube({ rings: 6, sides: 10, name: 'mouth', capStart: true, capEnd: true });
-  const cavRadiiY = [0.036, 0.036, 0.032, 0.026, 0.018, 0.010];
-  cav.set(
-    [0.14, 0.25, 0.38, 0.52, 0.65, 0.77].map((z, idx) => new THREE.Vector3(0, biteAt(z) + cavRadiiY[idx] + 0.004, z)),
-    {
-      radii: [0.106, 0.110, 0.102, 0.088, 0.068, 0.034],
-      radiiY: cavRadiiY,
-      top: C(PAL.dragon.mouth), side: C('#5f2320'), belly: C('#4a1a18'),
-      stripe: new Array(6).fill(0.10),
+  // ---- mouth: full-depth inner oral cavity & pharyngeal pouch -----------
+  // Rendered with THREE.BackSide so the near wall is culled (never hiding the
+  // tongue or near-side teeth) while the far interior wall and rear rictus
+  // close off the open gape in side and three-quarter views so background sky
+  // never leaks through the open mouth. At the rear third (z = 0.14..0.42) the
+  // rictus commissure bridges upper skull and lower mandible; forward of z = 0.45
+  // the cavity tucks up into the maxillary palate so no pouch hangs into the
+  // anterior open bite in side profile.
+  const cavZ = [0.14, 0.22, 0.30, 0.38, 0.47, 0.60, 0.74];
+  const cavRoofLift = [0.078, 0.074, 0.066, 0.056, 0.044, 0.030, 0.016];
+  const cavFloorDrop = [0.026, 0.022, 0.016, 0.010, 0.004, 0.000, 0.000];
+  const cavFrontPinch = [0.0, 0.0, 0.08, 0.46, 0.92, 1.0, 1.0];
+  const cavRadiiX = [0.114, 0.118, 0.106, 0.088, 0.068, 0.048, 0.026];
+  const cav = new Tube({ rings: cavZ.length, sides: 14, name: 'mouth', capStart: true, capEnd: true });
+  const computeCavFrame = (jawAngle) => {
+    const ca = Math.cos(jawAngle), sa = Math.sin(jawAngle);
+    const pts = [], ry = [];
+    for (let idx = 0; idx < cavZ.length; idx++) {
+      const z = cavZ[idx];
+      const zLoc = Math.max(0, z - 0.140);
+      const yTop = biteAt(z) + cavRoofLift[idx];
+      const yJawTopLocal = sampleTable(JAW, zLoc, 1) - cavFloorDrop[idx];
+      const yFloorWorld = JAW_PIVOT_Y + yJawTopLocal * ca - zLoc * sa;
+      const yBotRaw = THREE.MathUtils.lerp(yFloorWorld, biteAt(z) + 0.004, cavFrontPinch[idx]);
+      const yBot = Math.min(yBotRaw, yTop - 0.014);
+      pts.push(new THREE.Vector3(0, 0.5 * (yTop + yBot), z));
+      ry.push(0.5 * (yTop - yBot));
     }
-  );
+    return { pts, ry };
+  };
+  const initCav = computeCavFrame(0.200);
+  cav.set(initCav.pts, {
+    radii: cavRadiiX,
+    radiiY: initCav.ry,
+    top: C('#4c1714'), side: C('#63201c'), belly: C('#38100e'),
+    stripe: new Array(cavZ.length).fill(0.12),
+  });
+  let lastCavAngle = 0.200;
+  const updateOralCavity = (jawAngle) => {
+    if (Math.abs(jawAngle - lastCavAngle) < 1e-4) return;
+    lastCavAngle = jawAngle;
+    const { pts, ry } = computeCavFrame(jawAngle);
+    const pos = cav.geometry.attributes.position;
+    const sides = cav.sides;
+    for (let i = 0; i < cavZ.length; i++) {
+      const z = cavZ[i], cy = pts[i].y, rY = ry[i], rX = cavRadiiX[i];
+      for (let j = 0; j < sides; j++) {
+        const th = (j / sides) * Math.PI * 2;
+        const idx = i * sides + j;
+        pos.setXYZ(idx, Math.sin(th) * rX, cy + Math.cos(th) * rY, z);
+      }
+    }
+    if (cav.capStartAt >= 0) pos.setXYZ(cav.capStartAt, 0, pts[0].y, cavZ[0]);
+    if (cav.capEndAt >= 0) pos.setXYZ(cav.capEndAt, 0, pts.at(-1).y, cavZ.at(-1));
+    pos.needsUpdate = true;
+  };
   const mouthMesh = new THREE.Mesh(cav.geometry, new THREE.MeshStandardMaterial({
-    vertexColors: true, roughness: 0.92,
-    // BackSide, because a mouth is a *cavity*: the wedge is a closed tube and
-    // rendered from outside it read as a red loaf lying between the jaws. With
-    // the near wall culled you look into the far wall, which is what a mouth
-    // is — and the tongue inside it becomes visible.
+    vertexColors: true, roughness: 0.90,
     side: THREE.BackSide,
-    // the inside of a mouth never sees the key light; a little self-lift keeps
-    // it reading as flesh in shadow instead of a hole cut out of the model.
-    // A warm, strong emissive washed it to salmon — this is a dark red lift.
-    emissive: C('#4a1512'), emissiveIntensity: 0.5,
+    emissive: C('#3d110e'), emissiveIntensity: 0.42,
   }));
   mouthMesh.frustumCulled = false;
   g.add(mouthMesh);
 
   // ---- tongue, riding in the lower jaw
-  const tongue = new Tube({ rings: 5, sides: 8, name: 'tongue', capStart: true, capEnd: true });
+  const tongue = new Tube({ rings: 6, sides: 10, name: 'tongue', capStart: true, capEnd: true });
   tongue.set(
-    // Stations are given in skull space and mapped into the jaw's: z by the
-    // pivot's 0.14, y by the 0.115 the pivot sits below the skull's origin.
-    // Two omissions made this a red pipe hanging out past the chin — the z
-    // was never shifted, so the tip sat at the nose, and the y shift was
-    // described in the comment but missing from the code.
-    // +0.025 rides on the jaw's top surface: with the mouth open the tongue
-    // lies in the trough of the lower jaw, and closed it is swallowed by the
-    // skull's own solid instead of hanging below the chin.
-    [0.30, 0.43, 0.55, 0.66, 0.74].map((z) => new THREE.Vector3(
-      0, biteAt(z) + 0.025 - JAW_PIVOT_Y, z - 0.14,
+    // Seated along the floor of the mandible with a muscular dorsal arch in
+    // the middle and a tapered reptilian tip so it reads as an organic tongue
+    // inside the dark oral cavity rather than a flat pipe.
+    [0.24, 0.35, 0.46, 0.56, 0.65, 0.73].map((z, idx) => new THREE.Vector3(
+      0, biteAt(z) + [0.018, 0.026, 0.028, 0.024, 0.018, 0.012][idx] - JAW_PIVOT_Y, z - 0.14,
     )),
     {
-      radii: [0.066, 0.064, 0.053, 0.040, 0.018],
-      radiiY: [0.018, 0.020, 0.018, 0.013, 0.007],
-      top: C(PAL.dragon.tongue), side: C('#a04430'), belly: C('#7c2f22'),
-      stripe: new Array(5).fill(0.15),
+      radii: [0.062, 0.060, 0.052, 0.042, 0.028, 0.013],
+      radiiY: [0.018, 0.024, 0.023, 0.018, 0.012, 0.006],
+      top: C(PAL.dragon.tongue), side: C('#9a3e2c'), belly: C('#6e261b'),
+      stripe: new Array(6).fill(0.14),
     }
   );
-  const tongueMesh = new THREE.Mesh(tongue.geometry, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.82 }));
+  const tongueMesh = new THREE.Mesh(tongue.geometry, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.78 }));
   tongueMesh.frustumCulled = false;
   jawPivot.add(tongueMesh);
 
   // ---- teeth ------------------------------------------------------------
-  // Merged into one mesh per jaw: with six dragons in the scene the old
-  // one-mesh-per-tooth version was a couple of hundred draw calls on its own.
-  // Fewer, bigger, and measured along the bite: a row of 13 identical needles
-  // reads as a comb. Two long canines up front, then a run that shortens.
-  // 0.34, not 0.30: measured off the painting a tooth is about a twelfth of
-  // the mouth's length, and at 0.046 long they were a dotted line along the
-  // lip — the tooth row is half of what makes the open jaw read as a mouth.
-  const toothGeo = makeCone({ length: 1, radius: 0.30, sides: 6, curve: 0.10 });
-  const toothMat = new THREE.MeshStandardMaterial({ color: C(PAL.dragon.tooth), roughness: 0.28 });
+  // Merged into one mesh per jaw (12 upper + 11 lower per side = 46 total).
+  // Use an 8-sided sleek recurved predator fang (radius 0.22, curve 0.24)
+  // with prominent anterior canines and a smooth maxillary/mandibular wave
+  // instead of stubby 6-sided equilateral triangles with random height jitter.
+  const toothGeo = makeCone({ length: 1, radius: 0.22, sides: 8, curve: 0.24 });
+  const toothMat = new THREE.MeshStandardMaterial({ color: C(PAL.dragon.tooth), roughness: 0.24 });
   const uppers = [], lowers = [];
-  // Twelve and eleven, at 0.056 rather than ten and nine at 0.068: measured
-  // against the painting a tooth is about a twenty-fifth of the head, and the
-  // row is nearly continuous. The old count left six fat triangles a side,
-  // which read as a zip.
   const N_UP = 12, N_LO = 11;
-  // The profile runs nose→hinge, but tooth stations below run hinge→nose.
-  // Reverse its input, not the roots: otherwise the rear corner gets the fangs.
-  const fang = (t, front) => front * (0.46 + 0.54 * Math.exp(-Math.pow((t - 0.055) / 0.115, 2))) * (1 - 0.24 * t);
+  // u = 1 - t runs 0 at the front (snout tip) to 1 at the rear (jaw hinge).
+  // Strong anterior canine peak near u = 0.08 plus a secondary cheek wave near
+  // u = 0.46 so frontPeak > rearPeak while mid-jaw teeth have genuine predator mass.
+  const fang = (u, front) => front * (
+    0.48
+    + 0.54 * Math.exp(-Math.pow((u - 0.075) / 0.125, 2))
+    + 0.16 * Math.exp(-Math.pow((u - 0.46) / 0.18, 2))
+  ) * (1 - 0.22 * u);
   for (let side = -1; side <= 1; side += 2) {
     for (let i = 0; i < N_UP; i++) {
       const t = i / (N_UP - 1);
-      // uneven spacing as well as uneven length: a metronome row of teeth is
-      // what makes a jaw look like a zipper
-      const z = 0.235 + t * 0.605 + Math.sin(i * 1.9) * 0.010;
+      const u = 1 - t;
+      const z = 0.285 + t * 0.550 + Math.sin(i * 1.7) * 0.004;
       const w = sampleTable(SKULL, z, 3);
       const bite = sampleTable(SKULL, z, 1) - sampleTable(SKULL, z, 2) * 2;
       const jw = sampleTable(JAW, Math.max(0, z - 0.14), 3);
-      const s = fang(1 - t, 0.064) * (0.82 + 0.18 * Math.sin(i * 2.7 + 1.1));
-      const dir = new THREE.Vector3(side * -0.08, -1, 0.19);
-      const archW = Math.min(w * 0.62, jw * 0.74, 0.044 + 0.062 * Math.pow(1 - t, 0.85));
+      const s = fang(u, 0.072) * (0.92 + 0.08 * Math.sin(i * 2.1 + 0.7));
+      const dir = new THREE.Vector3(side * -0.06, -1, 0.14);
+      const archW = Math.min(w * 0.68, jw * 0.78, 0.042 + 0.056 * Math.pow(u, 0.82));
       uppers.push({
-        m: coneXform(new THREE.Vector3(side * archW, bite + 0.012, z), dir,
-          new THREE.Vector3(0, 0, 1), s),
+        m: coneXform(new THREE.Vector3(side * archW, bite + 0.008, z), dir,
+          new THREE.Vector3(0, 0, -1), s),
       });
     }
     for (let i = 0; i < N_LO; i++) {
       const t = i / (N_LO - 1);
-      const z = 0.135 + t * 0.555 + Math.sin(i * 2.2 + 0.8) * 0.009;
+      const u = 1 - t;
+      const z = 0.165 + t * 0.520 + Math.sin(i * 1.9 + 0.5) * 0.004;
       const w = sampleTable(JAW, z, 3);
       const bite = sampleTable(JAW, z, 1);
-      const s = fang(1 - t, 0.054) * (0.80 + 0.20 * Math.sin(i * 3.1 + 0.4));
-      const dir = new THREE.Vector3(side * -0.07, 1, 0.16);
+      const s = fang(u, 0.058) * (0.92 + 0.08 * Math.sin(i * 2.3 + 0.4));
+      const dir = new THREE.Vector3(side * -0.05, 1, 0.12);
       lowers.push({
-        m: coneXform(new THREE.Vector3(side * w * 0.78, bite - 0.012, z), dir,
-          new THREE.Vector3(0, 0, 1), s),
+        m: coneXform(new THREE.Vector3(side * w * 0.80, bite - 0.008, z), dir,
+          new THREE.Vector3(0, 0, -1), s),
       });
     }
   }
@@ -1227,20 +1240,19 @@ function buildHead(skinMat, hornMat) {
     }
     uv.needsUpdate = true;
   }
-  // upper + lower lids: a heavy upper arc that reaches *over* the iris plus a
-  // slender lower rim closing the socket floor so the eye sits inside a clean
-  // reptilian lid frame. Built per side so the anterior tilt toward the snout
-  // is symmetrical without negative-determinant scaling.
+  // upper + lower lids: a slender, contoured reptilian upper ciliary fold plus a
+  // fine lower rim closing the socket floor so the eye sits inside a crisp
+  // almond lid frame rather than heavy rubbery tubes.
   const makeLidForSide = (side) => {
     const antTilt = -side * 0.05;
-    const upper = new THREE.TorusGeometry(0.0305, 0.0096, 9, 24, Math.PI * 1.18);
-    upper.rotateZ(-Math.PI * 0.09 + antTilt);
-    upper.scale(1.16, 0.74, 1.15);
-    upper.translate(0, 0.001, 0.027);
-    const lower = new THREE.TorusGeometry(0.0298, 0.0070, 8, 20, Math.PI * 1.12);
-    lower.rotateZ(-Math.PI * 1.06 + antTilt);
-    lower.scale(1.15, 0.70, 1.05);
-    lower.translate(0, -0.001, 0.026);
+    const upper = new THREE.TorusGeometry(0.0302, 0.0048, 8, 24, Math.PI * 1.22);
+    upper.rotateZ(-Math.PI * 0.11 + antTilt);
+    upper.scale(1.17, 0.68, 0.88);
+    upper.translate(0, 0.0008, 0.0256);
+    const lower = new THREE.TorusGeometry(0.0295, 0.0034, 8, 20, Math.PI * 1.16);
+    lower.rotateZ(-Math.PI * 1.08 + antTilt);
+    lower.scale(1.16, 0.66, 0.82);
+    lower.translate(0, -0.0008, 0.0252);
     const merged = mergeGeometries([upper, lower], false);
     upper.dispose();
     lower.dispose();
@@ -1299,7 +1311,7 @@ function buildHead(skinMat, hornMat) {
   // lower jaw should have been
   g.add(jawPivot);
 
-  return { group: g, jawPivot, skull: skull.geometry, skullSides: skull.sides,
+  return { group: g, jawPivot, updateOralCavity, skull: skull.geometry, skullSides: skull.sides,
     neckRing: stations.findIndex(s => Math.abs(s[0] + 0.02) < 1e-6) };
 }
 
@@ -1355,6 +1367,7 @@ export class Dragon {
     // proportionally deeper into the neck and the junction stays buried
     this.headGroup.scale.setScalar(HEAD_SCALE);
     this.jawPivot = head.jawPivot;
+    this._updateOralCavity = head.updateOralCavity;
     this.group.add(this.headGroup);
     // Match the animated neck's terminal section to the actual skull skin,
     // including its color and longitudinal normal, rather than intersecting
@@ -1646,6 +1659,7 @@ export class Dragon {
     // 0.20 at the idle control, opening to ~24 degrees at a full roar: the
     // painting's flying gape, measured between the lip lines, is about 25.
     this.jawPivot.rotation.x = 0.200 + Math.max(0, j.jaw - 0.25) * 0.72;
+    this._updateOralCavity?.(this.jawPivot.rotation.x);
 
     // ---------------------------------------------------------- wings
     const c = this.flight.controls;
