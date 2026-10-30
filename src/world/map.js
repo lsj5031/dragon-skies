@@ -3,6 +3,7 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { PAL } from '../palette.js';
 import { clamp, smoothstep, lerp, mulberry } from '../dragon/util.js';
 import { PLACES } from './places.js';
+import { getRockPbrTextures } from '../rendering/environment.js';
 
 /**
  * The continent.
@@ -517,13 +518,22 @@ export function createMap({ quality = 'high' } = {}) {
   });
   // per-pixel grain: at 7 m between vertices the colours alone read as poured
   // clay, so a little world-space noise breaks up the smooth gradients
-  terrainMat.customProgramCacheKey = () => 'terrain-grain-v3';
+  terrainMat.customProgramCacheKey = () => 'terrain-grain-v4';
+  const bankTexture = getRockPbrTextures().diffuse;
   terrainMat.onBeforeCompile = (shader) => {
-    shader.vertexShader = 'varying vec3 vWPos;\nvarying vec3 vWNrm;\n' + shader.vertexShader.replace(
+    shader.uniforms.uBankTexture = { value: bankTexture };
+    shader.uniforms.uShoreGround = { value: shoreHeight };
+    shader.uniforms.uShoreBounds = { value: new THREE.Vector4(x0, z0, w, d) };
+    shader.uniforms.uShoreSize = { value: N };
+    shader.vertexShader = 'uniform sampler2D uShoreGround;\nuniform vec4 uShoreBounds;\nuniform float uShoreSize;\nvarying float vShoreContact;\nvarying vec3 vWPos;\nvarying vec3 vWNrm;\n' + shader.vertexShader.replace(
       '#include <begin_vertex>',
-      '#include <begin_vertex>\n  vWPos = (modelMatrix * vec4(position, 1.0)).xyz;\n  vWNrm = normalize(mat3(modelMatrix) * normal);'
+      `#include <begin_vertex>
+      vWPos = (modelMatrix * vec4(position, 1.0)).xyz;
+      vWNrm = normalize(mat3(modelMatrix) * normal);
+      vec2 shoreUv = (vWPos.xz - uShoreBounds.xy) / uShoreBounds.zw;
+      vShoreContact = texture2D(uShoreGround, (shoreUv * (uShoreSize - 1.0) + 0.5) / uShoreSize).b;`
     );
-    shader.fragmentShader = 'varying vec3 vWPos;\nvarying vec3 vWNrm;\n' + shader.fragmentShader.replace(
+    shader.fragmentShader = 'uniform sampler2D uBankTexture;\nvarying float vShoreContact;\nvarying vec3 vWPos;\nvarying vec3 vWNrm;\n' + shader.fragmentShader.replace(
       '#include <color_fragment>',
       /* glsl */ `#include <color_fragment>
       {
@@ -532,13 +542,32 @@ export function createMap({ quality = 'high' } = {}) {
         float mid = sin(q.x * 0.13 + q.y * 0.07) * sin(q.y * 0.17 - q.x * 0.05 + 2.1);
         float fine = sin(q.x * 0.61 + q.y * 0.37) * sin(q.y * 0.53 - q.x * 0.29);
         float steep = 1.0 - clamp(vWNrm.y, 0.0, 1.0);
+        float sediment = smoothstep(1.04, 1.30, diffuseColor.r / max(diffuseColor.g, 0.001));
+        float bank = vShoreContact * sediment * (1.0 - smoothstep(14.0, 30.0, vWPos.y));
         // Sedimentary rock stratification along steep cliffs and mountain faces
         float strata = sin(vWPos.y * 0.55 + broad * 2.4 + sin(q.x * 0.09 - q.y * 0.08) * 1.6);
-        float cliffBand = smoothstep(0.18, 0.52, steep) * strata * 0.075;
+        float cliffBand = smoothstep(0.18, 0.52, steep) * strata * 0.075 * (1.0 - bank);
         diffuseColor.rgb *= 1.0 + broad * 0.052 + mid * 0.032 + fine * 0.015 + cliffBand;
-        // A continuous damp toe follows elevation, not the coarse vertex grid.
-        float wetShore = (1.0 - smoothstep(1.1, 5.5, vWPos.y)) * smoothstep(-3.0, 0.6, vWPos.y);
-        diffuseColor.rgb *= mix(vec3(1.0), vec3(0.72, 0.79, 0.80), wetShore * 0.65);
+        // Break the warm sediment bank with irregular mineral patches, not
+        // elevation stripes. Leave ice, vegetation and high terrain alone.
+        // Reuse the scene's settled rock diffuse, desaturated and diagonally
+        // projected so its bedding cannot become horizontal shore bands.
+        if (bank > 0.001) {
+          vec2 bankUv = vec2(q.x * 0.65 + q.y * 0.76,
+            vWPos.y * 0.80 + q.y * 0.40 - q.x * 0.46) * 0.085;
+          float mineral = dot(texture2D(uBankTexture, bankUv).rgb, vec3(0.299, 0.587, 0.114));
+          diffuseColor.rgb *= mix(1.0, 0.74 + mineral * 0.80, bank * 0.80);
+        }
+        float deposit = smoothstep(-0.45, 0.65, broad * 0.65 + mid * 0.35);
+        diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(0.68, 0.73, 0.78),
+          bank * deposit * 0.46);
+        // A stylised tide/spray zone reaches above the water; its upper edge
+        // is soft and tied to the same world-space sediment field.
+        float wetShore = 1.0 - smoothstep(1.8, 9.5 + broad * 1.8 + mid * 0.8, vWPos.y);
+        float inlandDamp = (1.0 - smoothstep(1.1, 5.5, vWPos.y)) * smoothstep(-3.0, 0.6, vWPos.y);
+        vec3 oldDamp = mix(vec3(1.0), vec3(0.72, 0.79, 0.80), inlandDamp * 0.65);
+        vec3 shoreDamp = mix(vec3(1.0), vec3(0.49, 0.58, 0.61), wetShore * 0.72);
+        diffuseColor.rgb *= mix(oldDamp, shoreDamp, vShoreContact);
         // Warm golden sunlight grazing on upper slopes, cooler ambient shadow in deep valleys
         float alt = smoothstep(-8.0, 155.0, vWPos.y);
         diffuseColor.rgb *= vec3(0.945 + alt * 0.075, 0.950 + alt * 0.055, 0.965 + alt * 0.030);
@@ -548,6 +577,43 @@ export function createMap({ quality = 'high' } = {}) {
   const terrain = new THREE.Mesh(geo, terrainMat);
   terrain.name = 'terrain';
   terrain.frustumCulled = false;
+  // Packed linear height samples share the existing collision heightfield with
+  // the ocean shader. RG decoding commutes with bilinear texture filtering.
+  // No procedural coast proxy, new ground geometry or per-frame CPU sampling.
+  const shorePixels = new Uint8Array(N * N * 4);
+  // Approximate distance to actual submerged samples, not to the map's center
+  // or to an elevation contour inland. Two chamfer sweeps cost setup time only.
+  const shoreDistance = Float32Array.from(heights, y => y <= 0 ? 0 : 1e6);
+  const dx = w / seg, dz = d / seg, diagonal = Math.hypot(dx, dz);
+  for (const direction of [1, -1]) {
+    for (let j = direction === 1 ? 0 : seg; j >= 0 && j <= seg; j += direction) {
+      for (let i = direction === 1 ? 0 : seg; i >= 0 && i <= seg; i += direction) {
+        const k = j * N + i, previousI = i - direction, previousJ = j - direction;
+        if (previousI >= 0 && previousI <= seg) {
+          shoreDistance[k] = Math.min(shoreDistance[k], shoreDistance[j * N + previousI] + dx);
+        }
+        if (previousJ < 0 || previousJ > seg) continue;
+        shoreDistance[k] = Math.min(shoreDistance[k], shoreDistance[previousJ * N + i] + dz);
+        for (const side of [-1, 1]) {
+          if (i + side < 0 || i + side > seg) continue;
+          shoreDistance[k] = Math.min(shoreDistance[k], shoreDistance[previousJ * N + i + side] + diagonal);
+        }
+      }
+    }
+  }
+  for (let k = 0; k < heights.length; k++) {
+    const packed = Math.round(clamp((heights[k] + 32) / 320, 0, 1) * 65535);
+    shorePixels[k * 4] = packed >> 8;
+    shorePixels[k * 4 + 1] = packed & 255;
+    shorePixels[k * 4 + 2] = Math.round((1 - smoothstep(16, 64, shoreDistance[k])) * 255);
+    shorePixels[k * 4 + 3] = 255;
+  }
+  const shoreHeight = new THREE.DataTexture(shorePixels, N, N);
+  shoreHeight.minFilter = shoreHeight.magFilter = THREE.LinearFilter;
+  shoreHeight.generateMipmaps = false;
+  shoreHeight.needsUpdate = true;
+  terrain.userData.shore = { texture: shoreHeight, bounds: new THREE.Vector4(x0, z0, w, d) };
+  terrain.addEventListener('removed', () => shoreHeight.dispose());
   group.add(terrain);
 
   // ---- river / delta: winding S-bend channel with pool-riffle width & current ripples

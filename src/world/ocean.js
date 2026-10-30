@@ -22,6 +22,10 @@ export function createOcean({ size = 5200, segments = 420, sunDir, center = new 
     uSunDir: { value: sunDir.clone().normalize() },
     uWaves: { value: 1.0 },
     uNearFade: { value: 1.0 },
+    uGround: { value: null },
+    uGroundBounds: { value: new THREE.Vector4() },
+    uGroundSize: { value: 1 },
+    uHasGround: { value: 0 },
   };
 
   const mat = new THREE.ShaderMaterial({
@@ -93,6 +97,9 @@ export function createOcean({ size = 5200, segments = 420, sunDir, center = new 
       varying float vDist;
       uniform vec3 uDeep, uMid, uShallow, uFoam, uGlint, uHaze, uSeaHaze, uSunDir;
       uniform float uTime;
+      uniform sampler2D uGround;
+      uniform vec4 uGroundBounds;
+      uniform float uGroundSize, uHasGround;
 
       float hash(vec2 p) {
         p = fract(p * vec2(123.34, 456.21));
@@ -132,13 +139,25 @@ export function createOcean({ size = 5200, segments = 420, sunDir, center = new 
           chop = (n1 * 0.5 + n2 * 0.3 + n3 * 0.4 + n4 * 0.3);
         }
 
-        // ---- body colour: organic FBM-modulated swells + coastal turquoise shallows
+        // ---- body colour: swells offshore; actual heightfield depth at shore
         float swellN = fbm(vWorld.xz * 0.0085 + vec2(uTime * 0.015, -uTime * 0.012));
-        float coast = 1.0 - smoothstep(420.0, 980.0, length(vWorld.xz * vec2(0.82, 1.08)));
+        vec2 groundUv = (vWorld.xz - uGroundBounds.xy) / max(uGroundBounds.zw, vec2(1.0));
+        float inMap = step(0.0, groundUv.x) * step(groundUv.x, 1.0)
+          * step(0.0, groundUv.y) * step(groundUv.y, 1.0) * uHasGround;
+        vec2 heightRG = texture2D(uGround, (clamp(groundUv, 0.0, 1.0)
+          * (uGroundSize - 1.0) + 0.5) / uGroundSize).rg;
+        float groundY = dot(heightRG, vec2(65280.0, 255.0)) / 65535.0 * 320.0 - 32.0;
+        float depth = max(0.0, vWorld.y - groundY);
+        float coast = (1.0 - smoothstep(1.5, 17.0, depth)) * inMap;
         float crestMod = vCrest + (swellN - 0.48) * 1.35 + chop * 0.35;
         vec3 col = mix(uDeep, uMid, smoothstep(-1.75, 0.85, crestMod));
-        float shallowMix = smoothstep(0.78, 2.25, crestMod) * (0.26 + 0.46 * coast) + coast * 0.22 * smoothstep(-0.6, 0.9, crestMod);
+        float shallowMix = smoothstep(0.78, 2.25, crestMod) * 0.26;
         col = mix(col, uShallow, clamp(shallowMix, 0.0, 0.72));
+        // Muted green shallows and a dark wet contact, never a white skirt.
+        // Modulation stays low contrast; no repeating distance/height bands.
+        col = mix(col, uShallow * vec3(0.61, 0.77, 0.73), coast * 0.58);
+        float contact = (1.0 - smoothstep(0.25, 2.4, depth)) * inMap;
+        col *= 1.0 - contact * 0.22;
         float fres = pow(1.0 - clamp(dot(N, V), 0.0, 1.0), 3.2);
         col = mix(col, uSeaHaze, fres * 0.55);
 
@@ -147,14 +166,14 @@ export function createOcean({ size = 5200, segments = 420, sunDir, center = new 
         float ndh = max(dot(N, H), 0.0);
         float spec = pow(ndh, 260.0);
         float sparkle = smoothstep(-0.10, 0.30, chop);
-        col += uGlint * spec * (0.5 + 2.2 * sparkle);
+        col += uGlint * spec * (0.5 + 2.2 * sparkle) * (1.0 - coast * 0.72);
         col += uGlint * pow(ndh, 22.0) * 0.05;
 
         // ---- foam: only on real crests, thin and streaky
         float fn = fbm(vWorld.xz * 0.16 + vec2(uTime * 0.16, -uTime * 0.11));
         float crest = smoothstep(2.35, 3.6, vCrest + fn * 1.15 - 0.5);
         crest *= smoothstep(0.25, 0.6, fn + 0.2);
-        float micro = smoothstep(0.55, 0.95, chop + 0.5) * 0.16 * nearFade;
+        float micro = smoothstep(0.55, 0.95, chop + 0.5) * 0.16 * nearFade * (1.0 - coast * 0.85);
         col = mix(col, uFoam, clamp(crest + micro, 0.0, 1.0) * 0.7);
 
         // ---- haze into the horizon
@@ -173,6 +192,17 @@ export function createOcean({ size = 5200, segments = 420, sunDir, center = new 
   mesh.frustumCulled = false;
   mesh.position.copy(center);
   mesh.name = 'ocean';
+  // Map and ocean are assembled independently. Bind the scene-owned ground
+  // once, on first render, rather than duplicating terrain generation.
+  mesh.onBeforeRender = (_renderer, scene) => {
+    if (uniforms.uHasGround.value) return;
+    const shore = scene.getObjectByName('terrain')?.userData.shore;
+    if (!shore) return;
+    uniforms.uGround.value = shore.texture;
+    uniforms.uGroundBounds.value.copy(shore.bounds);
+    uniforms.uGroundSize.value = shore.texture.image.width;
+    uniforms.uHasGround.value = 1;
+  };
 
   const cell = size / segments;
   let sx = null, sz = null;
