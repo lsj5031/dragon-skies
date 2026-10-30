@@ -5,21 +5,27 @@ import { BODY, HEAD_SCALE, DragonRig } from './anatomy.js';
 import { FlightController } from './flight.js';
 import { Tube, Membrane, SpikeStrip, makeCone } from './parts.js';
 import { resample, clamp, smoothstep, frameQuat, mulberry } from './util.js';
+import {
+  createCgEyeMaterial,
+  createCgLidMaterial,
+  createCgSkinMaterial,
+  createCgSkinHeadMaterial,
+  attachMembraneUv,
+  createCgMembraneMaterial,
+  createCgFrillMaterial,
+  createCgBoneMaterial,
+  createCgKeratinMaterial,
+  createCgCrestMaterial,
+  createCgClawMaterial,
+  createCgToothMaterial,
+  createCgMouthMaterial,
+  createCgTongueMaterial,
+} from './cg-materials.js';
 
 const C = (h) => new THREE.Color(h);
 
 /** world-space direction *toward* the sun, shared by every membrane material */
 const _sunUniform = { value: new THREE.Vector3(0.3, 0.8, 0.4).normalize() };
-
-// Screen-space height gradient projected onto the actual surface tangent plane.
-// Unlike adding vec3(dFdx(h),dFdy(h),0), this is stable on either side of a limb.
-const HIDE_NORMAL = `
-  vec3 dpdx = dFdx(-vViewPosition), dpdy = dFdy(-vViewPosition);
-  vec3 r1 = cross(dpdy, normal), r2 = cross(normal, dpdx);
-  float det = dot(dpdx, r1);
-  normal = normalize(abs(det) * normal - sign(det) *
-    (dFdx(hideHeight) * r1 + dFdy(hideHeight) * r2));
-`;
 
 /** keeps the membrane's transmitted-light term pointing at the real sun */
 export function setMembraneSun(dir) {
@@ -27,266 +33,16 @@ export function setMembraneSun(dir) {
 }
 
 const MAT = {
-  /**
-   * Hide. Vertex colours carry the big tonal design (dark back, pale belly,
-   * banding); a small injected shader adds the surface — a staggered diamond
-   * scale lattice over the whole animal and segmented scutes down the belly.
-   */
-  skin: () => {
-    const m = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.74, metalness: 0.0 });
-    m.customProgramCacheKey = () => 'dragon-skin-v3';
-    m.onBeforeCompile = (shader) => {
-      shader.vertexShader = 'attribute vec3 aSkin;\nvarying vec2 vBodyUv;\nvarying vec3 vSkin;\nvarying vec3 vSkinPos;\n' + shader.vertexShader.replace(
-        '#include <begin_vertex>',
-        '#include <begin_vertex>\n  vBodyUv = uv;\n  vSkin = aSkin;\n  vSkinPos = position;'
-      );
-      shader.fragmentShader = 'float hideHeight = 0.0;\nvarying vec2 vBodyUv;\nvarying vec3 vSkin;\nvarying vec3 vSkinPos;\n' + shader.fragmentShader.replace(
-        '#include <color_fragment>',
-        /* glsl */ `#include <color_fragment>
-        {
-          // Hide detail is driven off object-space position, not uv: uv is
-          // stretched by every frame's skin write (and differs per limb), so
-          // uv-space scales crawl and moire as the animal moves.
-          vec3 sp = vSkinPos;
-          // exact surface coordinates: metres along the tube, turns around it
-          float arc = vSkin.x;
-          float turn = vSkin.y * 6.2831853;
-          // the section's own half-width, so a plate keeps roughly one aspect
-          // from the ribs down to the tail tip instead of turning into strips
-          // 7 per radian around, and rows spaced so a plate stays roughly
-          // square on the section. Measured off the painting a hide plate is
-          // about 1/14 of the torso's thickness — roughly 0.06 units — which on
-          // a 0.22 section is 44 around and 16 rows per unit.
-          float rowLen = clamp(7.0 / max(vSkin.z, 0.030), 5.0, 60.0);
-
-          // ---- osteoderms: a staggered brick lattice wrapped round the body.
-          // The painting's hide is *plates in rows* with a dark seam between
-          // every one, and at chase distance that is most of what says "scaled"
-          // — the old version drew soft circumferential bands at 7.5% contrast,
-          // which vanished into the lighting completely.
-          float rowAngle = turn;
-          // 12.5 rows per unit rather than 8.4: measured on the painting there
-          // are about twenty rows of plates down a torso, and at 8.4 the model
-          // carried twelve — big square tiles laid over the ribs, which is what
-          // gave the close-up that quilted look.
-          // ...and the cells are *elongated along the body*: the painting's
-          // hide is long rectangular scutes in rows, with the seams running
-          // lengthwise, so the cross-density has to be the low one. At 12.5
-          // along against 4 around it was the other way about and the hide read
-          // as a grid of small squares.
-          // Twice the density it had. Measured off the painting, a hide plate
-          // is about 0.04 of the animal's nose-to-tail length; at 6.6 per unit
-          // each cell was 0.15 units on a 6-unit animal and the belly read as a
-          // quilted cushion of pillows rather than as scutes.
-          // Only a slight wobble: at 0.35 of a cell the rows wandered so far
-          // that a one-pixel seam smeared away and the hide read as vertical
-          // corrugation instead of as horizontal rows.
-          float along = arc * rowLen + sin(rowAngle * 3.4) * 0.12;
-          float around = rowAngle * 7.0 + mod(floor(along), 2.0) * 0.5;
-          vec2 sc = floor(vec2(along, around));
-          vec2 sf = vec2(fract(along), fract(around)) - 0.5;
-          // Plates, not pebbles: a cell measured with a plain radius reads as a
-          // dome, and a whole hide of them as cobblestones. Half way between a
-          // circle and a square gives straight-ish seams and a flat top.
-          vec2 q = abs(sf) * vec2(1.0, 0.92);
-          float sd = mix(length(q), max(q.x, q.y), 0.62);
-          // fade the lattice out once a plate is thinner than a pixel: at
-          // cinematic distance a 7-per-metre pattern otherwise shimmers
-          // max(), not sum: the two derivatives peak on different parts of the
-          // section (the belly stretches one, the limb tips the other) and
-          // adding them faded the whole lattice out at the new density.
-          float rowAA = smoothstep(0.42, 0.92, max(fwidth(along), fwidth(around)));
-          // A seam is an *engraved line*, not a pooled shadow: the old profile
-          // ramped over 8% of the cell and lifted the middle, so every plate
-          // got a groove and a dome. The painting's seams are a hard dark line
-          // two pixels wide with the plate flat either side of it.
-          // The two seams are not equal. The painting's hide is *rows* of plates
-          // running round the body, and the division between two plates in the
-          // same row is barely drawn — the ring seams are what you read. Equal
-          // strength both ways gives a woven mesh instead.
-          // |sf| runs 0 at the middle of a plate to 0.5 at its edge, so the
-          // seam has to be the *outer* few percent of that range. The previous
-          // thresholds (0.34..0.48 of |sf|*2) were already saturated by a third
-          // of the way out: every plate was half dark, and the hide read as a
-          // corrugated tube rather than as plates with engraved seams.
-          float seamRow = smoothstep(0.435, 0.50, abs(sf.x)) * (1.0 - rowAA);
-          float seamCol = smoothstep(0.455, 0.50, abs(sf.y)) * (1.0 - rowAA);
-          // a shallow crown filling the plate, so a row has some body to it
-          float crown = (1.0 - smoothstep(0.06, 0.46, sd)) * (1.0 - rowAA);
-          float joinFade = 1.0 - smoothstep(0.93, 0.995, vBodyUv.x);
-          seamRow *= joinFade; seamCol *= joinFade; crown *= joinFade;
-          hideHeight = crown * 0.0012;
-          diffuseColor.rgb *= 1.0 - clamp(seamRow * 0.34 + seamCol * 0.15, 0.0, 0.42);
-          diffuseColor.rgb *= 1.0 + crown * 0.030;
-          // every plate a slightly different tone: a regular lattice without
-          // this reads as woven cloth however good its falloff is
-          float sh = fract(sin(dot(sc, vec2(127.1, 311.7))) * 43758.5453);
-          diffuseColor.rgb *= mix(1.0, 0.975 + sh * 0.05, 1.0 - rowAA);
-
-          // ---- scutes: bigger plates down the pale underside
-          float belly = 1.0 - smoothstep(0.10, 0.26, abs(vBodyUv.y - 0.5));
-          float plate = smoothstep(0.60, 0.40, abs(fract(arc * 17.0 + turn * 0.5) - 0.5));
-          plate = mix(0.5, plate, 1.0 - rowAA * 0.7);
-          diffuseColor.rgb *= mix(1.0, 0.90 + 0.10 * plate, belly * 0.70);
-
-          // ---- dark dorsolateral banding. The reference's hide is striped
-          // across the back and clean over the belly, so the bands are masked
-          // by how dorsal the surface is rather than applied all the way round.
-          float dorsal = smoothstep(0.15, 0.44, abs(vBodyUv.y - 0.5));
-          // The neck keeps its bands. They used to be faded out over the whole
-          // neck (the far end matched the smooth skull), but the painting's
-          // neck is the *most* strongly ringed part of the animal — dark
-          // collars right up to the jaw. Only the last few centimetres under
-          // the occiput are clean.
-          float neckEnd = smoothstep(0.93, 0.995, vBodyUv.x);
-          dorsal *= 1.0 - neckEnd;
-          // on the neck the collars wrap further down the sides than the back
-          // stripes do, which is what makes them read as rings
-          float neckNow = smoothstep(0.56, 0.80, vBodyUv.x) * (1.0 - neckEnd);
-          float wrap = mix(dorsal, 0.86, neckNow);
-          float band = pow(max(0.0, sin(arc * 15.5 + 1.6)), 1.5);
-          diffuseColor.rgb *= 1.0 - band * wrap * (0.20 + 0.10 * neckNow);
-          // a slower band rides under the fine ones; this is the stripe that
-          // survives at chase-camera distance, where the 15.5 band is sub-pixel
-          float broad = pow(max(0.0, sin(arc * 4.7 + 1.1)), 1.35);
-          diffuseColor.rgb *= 1.0 - broad * wrap * (0.08 + 0.05 * neckNow);
-
-          // ---- broad toning so the hide is never mechanically even
-          float blotch = sin(arc * 19.0 + turn * 2.0) * sin(sp.y * 17.0 - arc * 7.0);
-          diffuseColor.rgb *= 1.0 + blotch * 0.045;
-        }`
-      ).replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\n' + HIDE_NORMAL);
-    };
-    return m;
-  },
-  /**
-   * Head hide. Same light response as the body, different surface: the body's
-   * broad dorsal bands look like a pumpkin wrapped round a skull, so the head
-   * gets its own fine lattice of rounded plates instead, faded by distance.
-   */
-  skinHead: () => {
-    const m = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.70, metalness: 0.0 });
-    m.customProgramCacheKey = () => 'dragon-head-skin-v1';
-    m.onBeforeCompile = (shader) => {
-      shader.vertexShader = 'varying vec3 vHeadPos;\n' + shader.vertexShader.replace(
-        '#include <begin_vertex>',
-        '#include <begin_vertex>\n  vHeadPos = position;'
-      );
-      shader.fragmentShader = 'float hideHeight = 0.0;\nvarying vec3 vHeadPos;\n' + shader.fragmentShader.replace(
-        '#include <color_fragment>',
-        /* glsl */ `#include <color_fragment>
-        {
-          vec3 hp = vHeadPos;
-          // staggered brick lattice: one rounded plate per cell, dark seam
-          // Warped, staggered rows of rounded plates. A straight grid reads as
-          // woven cloth no matter how fine it is; the warp, the per-plate tint
-          // and the rounded falloff are what make it read as hide.
-          // fade the lattice out at the back of the skull: the neck behind it
-          // is smooth, and a hard texture change there draws a line at the join
-          float back = 1.0 - smoothstep(-0.14, 0.02, hp.z);
-          float wob = sin(hp.z * 17.0 + hp.y * 8.0) * 0.30 + sin(hp.y * 27.0) * 0.18;
-          float sx = hp.z * 54.0 + wob;
-          float sy = (hp.y * 0.95 + hp.x * 0.5) * 62.0 + mod(floor(sx), 2.0) * 0.5 + wob * 0.8;
-          vec2 cell = floor(vec2(sx, sy));
-          vec2 f = vec2(fract(sx), fract(sy)) - 0.5;
-          float d = length(f * vec2(1.0, 1.12));
-          float aa = fwidth(sx) + fwidth(sy);
-          float fade = clamp(aa * 1.4 - 0.15, 0.0, 1.0);
-          float seam = smoothstep(0.36, 0.50, d);
-          seam = mix(seam, 0.0, fade) * (1.0 - back);
-          diffuseColor.rgb *= 1.0 - seam * 0.14;
-          float dome = (1.0 - smoothstep(0.0, 0.46, d)) * 0.045;
-          hideHeight = dome * (1.0 - fade) * (1.0 - back) * 0.018;
-          diffuseColor.rgb *= 1.0 + dome * (1.0 - fade) * (1.0 - back);
-          // every plate a slightly different tone — the single biggest tell
-          // between a scale pattern and wallpaper
-          float h = fract(sin(dot(cell, vec2(127.1, 311.7))) * 43758.5453);
-          diffuseColor.rgb *= mix(1.0, 0.93 + h * 0.14, 1.0 - back);
-
-          // mottling so the plates never read as wallpaper
-          float bl = sin(hp.z * 9.0 + hp.y * 13.0) * sin(hp.x * 17.0 - hp.z * 6.0);
-          diffuseColor.rgb *= 1.0 + bl * 0.05;
-        }`
-      ).replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\n' + HIDE_NORMAL);
-    };
-    return m;
-  },
-  membrane: () => {
-    const m = new THREE.MeshStandardMaterial({
-      vertexColors: true, roughness: 0.74, metalness: 0.0,
-      side: THREE.DoubleSide,
-      // thin hide: light bleeds through. The sheet is the palest thing on the
-      // animal in the painting (#f2efd9 in its own light) but under this scene's
-      // warm key it rendered as tan leather, so it needs the lift.
-      emissive: C('#fff1dc'), emissiveIntensity: 0.18,
-    });
-    // The *underside* is a back face, and it faces away from the sun, so from
-    // below the whole wing read as a grey tarp. A real membrane glows with
-    // transmitted light — and the glow is *directional*: the sheet lights up
-    // when the sun is on the far side of it from the eye, and goes flat when
-    // the eye and the sun are on the same side. A flat lift on the back face
-    // can't do that; it's the difference between a sail and a wing.
-    m.onBeforeCompile = (sh) => {
-      sh.uniforms.uSunDir = _sunUniform;
-      sh.fragmentShader = 'uniform vec3 uSunDir;\n' + sh.fragmentShader.replace(
-        '#include <emissivemap_fragment>',
-        /* glsl */ `#include <emissivemap_fragment>
-  // Transmitted light. uSunDir points toward the sun; a negative dot with
-  // the direction to the eye means the sun is behind the sheet, which is when
-  // thin hide goes luminous and warm.
-  {
-    vec3 sunView = mat3(viewMatrix) * uSunDir;
-    float trans = max(0.0, -dot(sunView, normalize(vViewPosition)));
-    totalEmissiveRadiance += vec3(1.00, 0.52, 0.22) * trans * 0.22;
-  }
-  // a floor, so a wing rolled away from the light never reads as a black tarp.
-  // 0.115 rather than 0.075: with the transmitted term carrying the direction,
-  // the flat floor had gone dark enough that the underside read as tan leather,
-  // and the painting's sheet is pale from both sides.
-  // The front face needs a floor too, not just the back: sampled side by side
-  // the rendered sheet came out at #c5a18a against the painting's #f8cda8 where
-  // the sheet faces away from the key, so the largest surface on the animal was
-  // a full step darker than the reference's.
-  totalEmissiveRadiance += gl_FrontFacing ? vec3(0.085, 0.062, 0.040) : vec3(0.130, 0.094, 0.058);
-  // Thin-hide rim. A membrane is two skins thick: where the view slides along
-  // it the light has almost nothing to cross, so the sheet goes luminous at
-  // grazing angles — which is where the silhouette is. A flat lit plane cannot
-  // do that, and it is most of why the wing read as card.
-  {
-    vec3 Vv = normalize(vViewPosition);
-    float fres = pow(1.0 - abs(dot(normal, Vv)), 2.5);
-    totalEmissiveRadiance += vec3(0.95, 0.60, 0.33) * fres * 0.17;
-  }`
-      );
-    };
-    // without a cache key three reuses the first compiled program for every
-    // material of this type, so the patch silently does nothing
-    m.customProgramCacheKey = () => 'membrane-backglow';
-    return m;
-  },
-  bone: () => new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.48, metalness: 0.05 }),
-  // horns / spurs: warm keratin, not the pale plastic white it reads as under
-  // this warm key light
-  horn: () => new THREE.MeshStandardMaterial({ color: C(PAL.dragon.horn), roughness: 0.44, metalness: 0.02 }),
-  /**
-   * Dorsal blades. Almost matte on purpose: a blade is a small, highly curved
-   * cone, so sharing the wing bones' semi-gloss material lit the whole surface
-   * with one specular lobe and turned a dark-brown spine pure cream. Bone and
-   * blade want different surfaces even though both are keratin.
-   */
-  crest: () => new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.92, metalness: 0.0 }),
-  // head horns carry a root-to-tip gradient in their vertex colours
-  // 0.42 turned a horn with a normal on it into a bright specular shell; the
-  // painting's horns are matte keratin with the light only along the ridge
-  keratin: () => new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.64, metalness: 0.02 }),
-  // Eyelid plates. Painted in the hide's taupe they were a *pale* ring around a
-  // bright iris, which is the opposite of a socket: the eye sat in a light
-  // halo. Dark enough to be the rim of a hole, warm enough to stay skin.
-  lid: () => new THREE.MeshStandardMaterial({ color: C('#4a281a'), roughness: 0.60, metalness: 0.0 }),
-
-  // foot claws are lighter than the head horn, as in the reference
-  claw: () => new THREE.MeshStandardMaterial({ color: C(PAL.dragon.claw), roughness: 0.38, metalness: 0.0 }),
-  eye: () => new THREE.MeshStandardMaterial({ color: C(PAL.dragon.eye), roughness: 0.25, emissive: C('#7a5a10'), emissiveIntensity: 0.35 }),
+  skin: () => createCgSkinMaterial(),
+  skinHead: () => createCgSkinHeadMaterial(),
+  membrane: () => createCgMembraneMaterial(_sunUniform),
+  bone: () => createCgBoneMaterial(),
+  horn: () => createCgKeratinMaterial({ vertexColors: false, color: PAL.dragon.horn }),
+  crest: () => createCgCrestMaterial(),
+  keratin: () => createCgKeratinMaterial({ vertexColors: true }),
+  lid: () => createCgLidMaterial(),
+  claw: () => createCgClawMaterial(),
+  eye: () => createCgEyeMaterial(irisTexture()),
   pupil: () => new THREE.MeshBasicMaterial({ color: C(PAL.dragon.pupil) }),
 };
 
@@ -341,11 +97,14 @@ function coneXform(pos, dir, bend, scale = 1) {
  * radial fibres, a bright inner ring and a hard dark limbus. The slit pupil is
  * part of the texture so it can be soft-edged instead of a black lozenge.
  */
-let _irisTex = null;
 const _clawDir = new THREE.Vector3();
 const _clawTang = new THREE.Vector3();
 const _clawQ = new THREE.Quaternion();
+let _irisTex = null;
 function irisTexture() {
+  // Baseline 1.0 painter restored verbatim (review 1008: the CG 512px
+  // texture's caustic/crypt/collarette layers made the pupil less bold than
+  // the baseline's clean dark slit).
   if (_irisTex) return _irisTex;
   if (typeof document === 'undefined') return null;
   const S = 256, c = document.createElement('canvas');
@@ -936,11 +695,7 @@ export function buildHead(skinMat = MAT.skinHead(), hornMat = MAT.horn()) {
     };
   };
   const updateOralCavity = makeOralCavityUpdater(cav.geometry.attributes.position);
-  const mouthMesh = new THREE.Mesh(cav.geometry, new THREE.MeshStandardMaterial({
-    vertexColors: true, roughness: 0.90,
-    side: THREE.BackSide,
-    emissive: C('#3d110e'), emissiveIntensity: 0.42,
-  }));
+  const mouthMesh = new THREE.Mesh(cav.geometry, createCgMouthMaterial());
   mouthMesh.name = 'mouth';
   mouthMesh.frustumCulled = false;
   g.add(mouthMesh);
@@ -971,7 +726,7 @@ export function buildHead(skinMat = MAT.skinHead(), hornMat = MAT.horn()) {
       stripe: new Array(tongueZ.length).fill(0.14),
     }
   );
-  const tongueMesh = new THREE.Mesh(tongue.geometry, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.78 }));
+  const tongueMesh = new THREE.Mesh(tongue.geometry, createCgTongueMaterial());
   tongueMesh.name = 'tongue';
   tongueMesh.frustumCulled = false;
   jawPivot.add(tongueMesh);
@@ -982,7 +737,7 @@ export function buildHead(skinMat = MAT.skinHead(), hornMat = MAT.horn()) {
   // with prominent anterior canines and a smooth maxillary/mandibular wave
   // instead of stubby 6-sided equilateral triangles with random height jitter.
   const toothGeo = makeCone({ length: 1, radius: 0.22, sides: 8, curve: 0.24 });
-  const toothMat = new THREE.MeshStandardMaterial({ color: C(PAL.dragon.tooth), roughness: 0.24 });
+  const toothMat = createCgToothMaterial();
   const uppers = [], lowers = [];
   const N_UP = 12, N_LO = 11;
   // u = 1 - t runs 0 at the front (snout tip) to 1 at the rear (jaw hinge).
@@ -1221,9 +976,7 @@ export function buildHead(skinMat = MAT.skinHead(), hornMat = MAT.horn()) {
   }
   // Double-sided: a single-sided fan disappears when the head turns the other
   // way and shows its back faces as a hole.
-  const frillMat = new THREE.MeshStandardMaterial({
-    vertexColors: true, roughness: 0.68, metalness: 0.0, side: THREE.DoubleSide,
-  });
+  const frillMat = createCgFrillMaterial(_sunUniform);
   const frillMesh = new THREE.Mesh(mergeGeometries(frillGeos, false), frillMat);
   frillMesh.name = 'frill';
   frillMesh.frustumCulled = false;
@@ -1263,16 +1016,7 @@ export function buildHead(skinMat = MAT.skinHead(), hornMat = MAT.horn()) {
   // closes the bottom, and between them the dark limbus in the texture reads
   // as a socket. All of the anatomy that was missing from the sticker eye.
   const iTex = irisTexture();
-  // The painting's eye is a dark amber sliver deep in its socket, not a lamp:
-  // at 0.35 the emissive term lifted the iris above the hide behind it and the
-  // eye read as a bright yellow sticker from every angle.
-  // Roughness 0.38, not 0.24: at 0.24 the sun's reflection on the cap was a
-  // hard white ball a third of the iris across, sitting on the cheek like a
-  // marble. The painting has a small soft catchlight.
-  const irisMat = new THREE.MeshStandardMaterial({
-    map: iTex, roughness: 0.38, metalness: 0.0,
-    emissive: C('#3a1c05'), emissiveMap: iTex, emissiveIntensity: 0.12,
-  });
+  const irisMat = createCgEyeMaterial(iTex);
   const glintMat = new THREE.MeshBasicMaterial({ color: C('#fffdf4') });
 
   // 0.080 of a 1.14-long head is a 15% eye, which is a cartoon — the painting's
@@ -1478,6 +1222,7 @@ export class Dragon {
         ribs: BODY.MEM_RIBS, spans: this.rig.WING_SPANS, cols: BODY.MEM_COLS,
         name: `membrane${s}`,
       });
+      attachMembraneUv(mem);
       const memMesh = new THREE.Mesh(mem.geometry, MAT.membrane());
       memMesh.name = `membrane${s}`;
       memMesh.frustumCulled = false;
@@ -1487,6 +1232,7 @@ export class Dragon {
       const memArm = new Membrane({
         ribs: 2, spans: this.rig.WING_SPANS, cols: 12, name: `membraneArm${s}`,
       });
+      attachMembraneUv(memArm);
       const memArmMesh = new THREE.Mesh(memArm.geometry, MAT.membrane());
       memArmMesh.name = `membraneArm${s}`;
       memArmMesh.frustumCulled = false;
