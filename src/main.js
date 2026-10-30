@@ -140,6 +140,8 @@ function updateCamera(dt, dragon) {
     if (cam.look.distanceTo(aim) > 6) cam.look.copy(aim);
     cam.look.lerp(aim, 1 - Math.pow(1e-9, dt));
     camera.position.copy(cam.pos);
+    collision.clipCamera(aim, camera.position);
+    cam.pos.copy(camera.position);
     camera.up.set(0, 1, 0);
     camera.lookAt(cam.look);
     camera.rotateZ(Math.sin(cam.t * 0.17) * 0.012);
@@ -150,6 +152,7 @@ function updateCamera(dt, dragon) {
     orbit.enabled = true;
     if (dragon) orbit.target.lerp(dragon.state.position, 1 - Math.pow(0.02, dt));
     orbit.update();
+    collision.clipCamera(orbit.target, camera.position);
     return;
   }
   orbit.enabled = false;
@@ -221,6 +224,8 @@ function updateCamera(dt, dragon) {
     camera.position.z += Math.cos(cam.t * 63.9) * 0.24 * sh;
   }
   camera.up.set(0, 1, 0);
+  collision.clipCamera(focus, camera.position);
+  cam.pos.copy(camera.position);
   camera.lookAt(cam.look);
   // A whisper of camera roll so banks feel physical. Same sign as the body's
   // own roll about the forward axis (see FlightController._snapshot), so the
@@ -255,6 +260,7 @@ function step(dt) {
   marks.update(dt);
   if (dragon) {
     dragon.update(dt);
+    collision.lastEnvelope = collision.protectObject(dragon.instance.group, dragon.instance.flight);
     actions?.update(dt, simTime);
     audio.update(dragon.instance.flight, dragon.instance.controls,
       map.heightAt(dragon.state.position.x, dragon.state.position.z));
@@ -392,7 +398,10 @@ function travelTo(place) {
   input?.reset({ holdCourse: true });
   actions?.reset();
   f.arrive(new THREE.Vector3(x, high + 62, z), heading);
+  collision.resolve(f, 0);
+  f._snapshot();
   dragon.instance.repose(0);
+  collision.lastEnvelope = collision.protectObject(dragon.instance.group, f);
   actions?.update(0, simTime);
   // Travel may discover the destination, but never grabs an egg.
   const discovered = hud?.checkDiscovery(f.position, eggs?.collected ?? 0);
@@ -418,15 +427,12 @@ if (params.get('dragon') !== '0') {
     quality: QUALITY,
     count: QUALITY === 'low' ? 1 : 3,
     ground: map.heightAt,
+    collision,
     // start off the southern coast, pointed north at the island
     start: new THREE.Vector3(60, 145, 820),
     heading: Math.PI,
     headGlb,
   });
-  // solid-world collision for the player's flight model (the flock in
-  // dragon.js does not pass this through; see the collision lane contract)
-  dragon.instance.flight.collision = collision;
-
   eggs = createEggs({ heightAt: map.heightAt });
   scene.add(eggs.group);
   hud = createHud({ map, regions: REGIONS, places: PLACES, eggs, onTravel: travelTo,
@@ -485,6 +491,7 @@ if (import.meta.env.DEV) {
 window.__ready = true;
 window.__three = { scene, camera, renderer, dragon, camRig, THREE };
 window.__world = { map, marks, eggs, hud, actions, places: PLACES, regions: REGIONS, ocean, rocks, tour, input, audio, collision };
+window.__advanceFrame = dt => { advance(dt); render(); return simTime; };
 Object.defineProperty(window, '__audio', {
   get: () => ({ ...audio.status, dispose: () => audio.dispose() }),
 });
@@ -498,6 +505,7 @@ window.__teleport = (x, y, z, heading) => {
   f.perched = false;
   f.landing = null;
   dragon.update(1 / 120);
+  collision.lastEnvelope = collision.protectObject(dragon.instance.group, f);
   actions?.update(1 / 120, simTime);
   snapCamera();
   render();
