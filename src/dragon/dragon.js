@@ -347,6 +347,7 @@ const _clawTang = new THREE.Vector3();
 const _clawQ = new THREE.Quaternion();
 function irisTexture() {
   if (_irisTex) return _irisTex;
+  if (typeof document === 'undefined') return null;
   const S = 256, c = document.createElement('canvas');
   c.width = c.height = S;
   const x = c.getContext('2d');
@@ -478,7 +479,7 @@ function biteAt(z) {
   return sampleTable(SKULL, z, 1) - sampleTable(SKULL, z, 2) * 2;
 }
 
-const JAW_PIVOT_Y = -0.115;
+export const JAW_PIVOT_Y = -0.115;
 
 /**
  * Lower jaw. The top of every section is *derived from the bite line* rather
@@ -555,7 +556,7 @@ const MUZZLE_RAMP = [
   [-1.00, C(PAL.dragon.mouthDeep)],
 ];
 
-function buildHead(skinMat, hornMat) {
+export function buildHead(skinMat = MAT.skinHead(), hornMat = MAT.horn()) {
   const g = new THREE.Group();
   g.name = 'head';
 
@@ -631,6 +632,7 @@ function buildHead(skinMat, hornMat) {
   }
   skull.geometry.computeVertexNormals();
   const skullMesh = new THREE.Mesh(skull.geometry, skinMat);
+  skullMesh.name = 'skull';
   skullMesh.frustumCulled = false;
   g.add(skullMesh);
 
@@ -785,12 +787,14 @@ function buildHead(skinMat, hornMat) {
     const sculptGeo = mergeGeometries(sculpt, false);
     for (const gg of sculpt) gg.dispose();
     const sculptMesh = new THREE.Mesh(sculptGeo, skinMat);
+    sculptMesh.name = 'sculpt';
     sculptMesh.frustumCulled = false;
     g.add(sculptMesh);
   }
 
   // ---- lower jaw, hinged where the mouth line meets the skull ----------
   const jawPivot = new THREE.Group();
+  jawPivot.name = 'jawPivot';
   jawPivot.position.set(0, JAW_PIVOT_Y, 0.140);
   const jawStations = Array.from({ length: (JAW.length - 1) * 3 + 1 }, (_, i) => {
     const a = Math.min(JAW.length - 2, Math.floor(i / 3)), t = (i - a * 3) / 3;
@@ -832,6 +836,7 @@ function buildHead(skinMat, hornMat) {
     stripe: jawStations.map((s) => (s[0] < 0.19 ? 0.22 : 0.06)),
   });
   const jawMesh = new THREE.Mesh(jaw.geometry, skinMat);
+  jawMesh.name = 'jaw';
   jawMesh.frustumCulled = false;
   jawPivot.add(jawMesh);
 
@@ -859,6 +864,7 @@ function buildHead(skinMat, hornMat) {
     }
   );
   const chinMesh = new THREE.Mesh(chin.geometry, skinMat);
+  chinMesh.name = 'chin';
   chinMesh.frustumCulled = false;
   jawPivot.add(chinMesh);
 
@@ -908,30 +914,34 @@ function buildHead(skinMat, hornMat) {
     top: C('#4c1714'), side: C('#63201c'), belly: C('#38100e'),
     stripe: new Array(cavZ.length).fill(0.12),
   });
-  let lastCavAngle = 0.200;
-  const updateOralCavity = (jawAngle) => {
-    if (Math.abs(jawAngle - lastCavAngle) < 1e-4) return;
-    lastCavAngle = jawAngle;
-    const { pts, ry } = computeCavFrame(jawAngle);
-    const pos = cav.geometry.attributes.position;
-    const sides = cav.sides;
-    for (let i = 0; i < cavZ.length; i++) {
-      const z = cavZ[i], cy = pts[i].y, rY = ry[i], rX = cavRadiiX[i];
-      for (let j = 0; j < sides; j++) {
-        const th = (j / sides) * Math.PI * 2;
-        const idx = i * sides + j;
-        pos.setXYZ(idx, Math.sin(th) * rX, cy + Math.cos(th) * rY, z);
+  const makeOralCavityUpdater = (posAttr) => {
+    if (!posAttr || posAttr.count !== cav.geometry.attributes.position.count) return null;
+    let lastCavAngle = 0.200;
+    return (jawAngle) => {
+      if (Math.abs(jawAngle - lastCavAngle) < 1e-4) return;
+      lastCavAngle = jawAngle;
+      const { pts, ry } = computeCavFrame(jawAngle);
+      const sides = cav.sides;
+      for (let i = 0; i < cavZ.length; i++) {
+        const z = cavZ[i], cy = pts[i].y, rY = ry[i], rX = cavRadiiX[i];
+        for (let j = 0; j < sides; j++) {
+          const th = (j / sides) * Math.PI * 2;
+          const idx = i * sides + j;
+          posAttr.setXYZ(idx, Math.sin(th) * rX, cy + Math.cos(th) * rY, z);
+        }
       }
-    }
-    if (cav.capStartAt >= 0) pos.setXYZ(cav.capStartAt, 0, pts[0].y, cavZ[0]);
-    if (cav.capEndAt >= 0) pos.setXYZ(cav.capEndAt, 0, pts.at(-1).y, cavZ.at(-1));
-    pos.needsUpdate = true;
+      if (cav.capStartAt >= 0) posAttr.setXYZ(cav.capStartAt, 0, pts[0].y, cavZ[0]);
+      if (cav.capEndAt >= 0) posAttr.setXYZ(cav.capEndAt, 0, pts.at(-1).y, cavZ.at(-1));
+      posAttr.needsUpdate = true;
+    };
   };
+  const updateOralCavity = makeOralCavityUpdater(cav.geometry.attributes.position);
   const mouthMesh = new THREE.Mesh(cav.geometry, new THREE.MeshStandardMaterial({
     vertexColors: true, roughness: 0.90,
     side: THREE.BackSide,
     emissive: C('#3d110e'), emissiveIntensity: 0.42,
   }));
+  mouthMesh.name = 'mouth';
   mouthMesh.frustumCulled = false;
   g.add(mouthMesh);
 
@@ -962,6 +972,7 @@ function buildHead(skinMat, hornMat) {
     }
   );
   const tongueMesh = new THREE.Mesh(tongue.geometry, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.78 }));
+  tongueMesh.name = 'tongue';
   tongueMesh.frustumCulled = false;
   jawPivot.add(tongueMesh);
 
@@ -1013,9 +1024,11 @@ function buildHead(skinMat, hornMat) {
     }
   }
   const upperMesh = new THREE.Mesh(mergeParts(toothGeo, uppers), toothMat);
+  upperMesh.name = 'upperTeeth';
   upperMesh.frustumCulled = false;
   g.add(upperMesh);
   const lowerMesh = new THREE.Mesh(mergeParts(toothGeo, lowers), toothMat);
+  lowerMesh.name = 'lowerTeeth';
   lowerMesh.frustumCulled = false;
   jawPivot.add(lowerMesh);
 
@@ -1131,6 +1144,7 @@ function buildHead(skinMat, hornMat) {
   }
   const hornMesh = new THREE.Mesh(mergeGeometries(hornParts, false), MAT.keratin());
   for (const gg of hornParts) gg.dispose();
+  hornMesh.name = 'horns';
   hornMesh.frustumCulled = false;
   g.add(hornMesh);
 
@@ -1236,6 +1250,7 @@ function buildHead(skinMat, hornMat) {
     holes.push(nostrilGeo.clone().applyMatrix4(m));
   }
   const nostrilMesh = new THREE.Mesh(mergeGeometries(holes, false), nostrilMat);
+  nostrilMesh.name = 'nostrils';
   nostrilMesh.frustumCulled = false;
   g.add(nostrilMesh);
   for (const q of holes) q.dispose();
@@ -1338,12 +1353,15 @@ function buildHead(skinMat, hornMat) {
   }
 
   const capMesh = new THREE.Mesh(mergeGeometries(caps, false), irisMat);
+  capMesh.name = 'eyes';
   capMesh.frustumCulled = false;
   g.add(capMesh);
   const lidMesh = new THREE.Mesh(mergeGeometries(lids, false), MAT.lid());
+  lidMesh.name = 'lids';
   lidMesh.frustumCulled = false;
   g.add(lidMesh);
   const glintMesh = new THREE.Mesh(mergeGeometries(glints, false), glintMat);
+  glintMesh.name = 'glints';
   glintMesh.frustumCulled = false;
   g.add(glintMesh);
   for (const q of [...caps, ...lids, ...glints]) q.dispose();
@@ -1354,13 +1372,17 @@ function buildHead(skinMat, hornMat) {
   // lower jaw should have been
   g.add(jawPivot);
 
-  return { group: g, jawPivot, updateOralCavity, skull: skull.geometry, skullSides: skull.sides,
+  return { group: g, jawPivot, updateOralCavity, makeOralCavityUpdater, skull: skull.geometry, skullSides: skull.sides,
     neckRing: stations.findIndex(s => Math.abs(s[0] + 0.02) < 1e-6) };
+}
+
+export function createHeadAsset() {
+  return buildHead(MAT.skinHead(), MAT.horn());
 }
 
 // ------------------------------------------------------------------ dragon
 export class Dragon {
-  constructor({ lod = 'near', behaviour = 'wander', seed = 1, scale = 1, start, heading = 0, circle, ground = null } = {}) {
+  constructor({ lod = 'near', behaviour = 'wander', seed = 1, scale = 1, start, heading = 0, circle, ground = null, headGlb = null } = {}) {
     this.lod = lod;
     this.rig = new DragonRig({ lod });
     this.flight = new FlightController({
@@ -1413,6 +1435,9 @@ export class Dragon {
     this.headGroup.scale.setScalar(HEAD_SCALE);
     this.jawPivot = head.jawPivot;
     this._updateOralCavity = head.updateOralCavity;
+    this._makeOralCavityUpdater = head.makeOralCavityUpdater;
+    this.headAssetStatus = 'procedural';
+    this.headAssetUrl = null;
     this.group.add(this.headGroup);
     // Match the animated neck's terminal section to the actual skull skin,
     // including its color and longitudinal normal, rather than intersecting
@@ -1605,6 +1630,145 @@ export class Dragon {
       0.160, 0.168, 0.156, 0.144, 0.134, 0.125, 0.118, 0.122,
       0.104, 0.088, 0.074, 0.062, 0.050, 0.038, 0.027, 0.017,
     ];
+    this.headReady = headGlb
+      ? this.loadHeadAsset(headGlb)
+      : Promise.resolve({ status: 'procedural', url: null });
+  }
+
+  attachHeadGroup(root, url = null) {
+    const headGroup = (root?.name === 'head' ? root : root?.getObjectByName?.('head')) ?? root;
+    const jawPivot = headGroup?.getObjectByName?.('jawPivot')
+      ?? headGroup?.children?.find?.((c) => c.name === 'jawPivot' || (c.isGroup && c.children.length > 0));
+    if (!headGroup || !jawPivot) {
+      throw new Error('Invalid glTF head asset: missing head group or jawPivot child');
+    }
+    let meshCount = 0;
+    const skinMat = MAT.skinHead();
+    const keratinMat = MAT.keratin();
+    const lidMat = MAT.lid();
+    const toothMat = new THREE.MeshStandardMaterial({ color: C(PAL.dragon.tooth), roughness: 0.24 });
+    const nostrilMat = new THREE.MeshStandardMaterial({ color: C(PAL.dragon.nostril), roughness: 0.95 });
+    const frillMat = new THREE.MeshStandardMaterial({
+      vertexColors: true, roughness: 0.68, metalness: 0.0, side: THREE.DoubleSide,
+    });
+    const mouthMat = new THREE.MeshStandardMaterial({
+      vertexColors: true, roughness: 0.90, side: THREE.BackSide,
+      emissive: C('#3d110e'), emissiveIntensity: 0.42,
+    });
+    const tongueMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.78 });
+    const iTex = irisTexture();
+    const irisMat = new THREE.MeshStandardMaterial({
+      map: iTex, roughness: 0.38, metalness: 0.0,
+      emissive: C('#3a1c05'), emissiveMap: iTex, emissiveIntensity: 0.12,
+    });
+    const glintMat = new THREE.MeshBasicMaterial({ color: C('#fffdf4') });
+    let mouthPosAttr = null;
+
+    headGroup.traverse((obj) => {
+      obj.frustumCulled = false;
+      if (!obj.isMesh) return;
+      const pos = obj.geometry?.attributes?.position;
+      if (!pos || pos.count === 0) return;
+      meshCount++;
+      switch (obj.name) {
+        case 'skull':
+        case 'sculpt':
+        case 'jaw':
+        case 'chin':
+          obj.material = skinMat;
+          break;
+        case 'mouth':
+          obj.material = mouthMat;
+          mouthPosAttr = pos;
+          break;
+        case 'tongue':
+          obj.material = tongueMat;
+          break;
+        case 'upperTeeth':
+        case 'lowerTeeth':
+          obj.material = toothMat;
+          break;
+        case 'horns':
+          obj.material = keratinMat;
+          break;
+        case 'frill':
+        case 'frills':
+          obj.material = frillMat;
+          break;
+        case 'nostrils':
+          obj.material = nostrilMat;
+          break;
+        case 'eyes':
+          obj.material = irisMat;
+          break;
+        case 'lids':
+          obj.material = lidMat;
+          break;
+        case 'glints':
+          obj.material = glintMat;
+          break;
+        default:
+          break;
+      }
+    });
+    if (meshCount === 0) {
+      throw new Error('Invalid glTF head asset: contains zero meshes');
+    }
+
+    headGroup.name = 'head';
+    jawPivot.name = 'jawPivot';
+    if (jawPivot.position.lengthSq() < 1e-8) {
+      jawPivot.position.set(0, JAW_PIVOT_Y, 0.140);
+    }
+    headGroup.position.set(0, 0, 0);
+    headGroup.quaternion.identity();
+    headGroup.scale.setScalar(HEAD_SCALE);
+
+    if (this.headGroup && this.headGroup.parent === this.group) {
+      this.group.remove(this.headGroup);
+    }
+    this.headGroup = headGroup;
+    this.jawPivot = jawPivot;
+    this._updateOralCavity = this._makeOralCavityUpdater ? this._makeOralCavityUpdater(mouthPosAttr) : null;
+    this.headAssetStatus = 'loaded';
+    this.headAssetUrl = url;
+    this.group.add(this.headGroup);
+    this.repose(0);
+    return { status: this.headAssetStatus, url };
+  }
+
+  async loadHeadAsset(url = '/dragon-head.glb') {
+    const normalized = url === 'glb' || url === '1' || url === 'true' ? '/dragon-head.glb' : url;
+    const candidates = normalized === '/dragon-head.glb'
+      ? ['/dragon-head.glb', '/shots/dragon-head-export.glb']
+      : [normalized];
+    this.headAssetStatus = 'loading';
+    this.headAssetUrl = normalized;
+    try {
+      const { GLTFLoader } = await import('three/addons/loaders/GLTFLoader.js');
+      const loader = new GLTFLoader();
+      for (const candidate of candidates) {
+        try {
+          const res = await fetch(candidate);
+          if (!res.ok) continue;
+          const buf = await res.arrayBuffer();
+          if (buf.byteLength < 12) continue;
+          const view = new DataView(buf);
+          const magic = view.getUint32(0, true);
+          const firstByte = view.getUint8(0);
+          // 0x46546C67 === 'glTF' (binary .glb), 0x7B === '{' (JSON .gltf)
+          if (magic !== 0x46546C67 && firstByte !== 0x7B) continue;
+          const gltf = await loader.parseAsync(buf, '');
+          return this.attachHeadGroup(gltf.scene, candidate);
+        } catch (_candidateErr) {
+          // Try next candidate or fall back to procedural head
+        }
+      }
+    } catch (_err) {
+      // Fall back cleanly to procedural head
+    }
+    this.headAssetStatus = 'fallback';
+    return { status: 'fallback', url: normalized };
   }
 
   get controls() { return this.flight.controls; }
@@ -1623,7 +1787,7 @@ export class Dragon {
     const j = this.rig.pose(this.flight.controls, this.flight.t);
 
     // ---------------------------------------------------------- transform
-    const pivot = this._chestOffset.clone().applyQuaternion(state.quaternion);
+    const pivot = _posePivot.copy(this._chestOffset).applyQuaternion(state.quaternion);
     this.group.position.copy(state.position).sub(pivot);
     this.group.quaternion.copy(state.quaternion);
 
@@ -1649,11 +1813,14 @@ export class Dragon {
       bodyPath = this._bodyPath;
     }
     const tailRingsTube = fine ? this.rig.TAIL_N * 2 : this.rig.TAIL_N;
-    this.bodyTube.set(bodyPath, {
+    const bodyTubeOpts = this._bodyTubeOpts ??= {
       ...this._tubeProf,
       ramp: (i) => (i <= tailRingsTube ? TAIL_RAMP : BODY_RAMP),
-      top: C(PAL.dragon.top), side: C(PAL.dragon.back), belly: C(PAL.dragon.belly),
-    });
+      top: C(PAL.dragon.top),
+      side: C(PAL.dragon.back),
+      belly: C(PAL.dragon.belly),
+    };
+    this.bodyTube.set(bodyPath, bodyTubeOpts);
     const neck = this.bodyTube.geometry.attributes;
     const neckBlendRings = fine ? 8 : 4;
     for (let i = B_R - neckBlendRings; i < B_R; i++) {
@@ -1710,67 +1877,73 @@ export class Dragon {
     const boneTop = this._boneTop ??= C(PAL.dragon.boneLit);
     const boneSide = this._boneSide ??= C(PAL.dragon.bone);
     const boneDark = this._boneDark ??= C(PAL.dragon.boneDark);
-    const hideTop = this._hideTop ??= C(PAL.dragon.back);
-    const hideSide = this._hideSide ??= C(PAL.dragon.flank);
-    const hideBelly = this._hideBelly ??= C(PAL.dragon.belly);
+    const stripeVal = 0.25 + 0.3 * Math.max(0, 1 - Math.abs(c.flapPhase - Math.PI));
     for (let s = 0; s < 2; s++) {
       const w = this.wings[s];
       const jw = j.wings[s];
       const nrm = this._wingNormal(jw);
-      const lift = (p) => p.clone().addScaledVector(nrm, 0.008);
+      const liftInto = (p, dst) => dst.copy(p).addScaledVector(nrm, 0.008);
       if (fine) {
-        const sh = lift(jw.shoulder);
-        const el = lift(jw.elbow);
-        const wr = lift(jw.wrist);
+        const sh = liftInto(jw.shoulder, _leadCtrl7[1]);
+        const el = liftInto(jw.elbow, _leadCtrl7[2]);
+        liftInto(jw.wrist, _leadCtrl7[3]);
         // Round the shoulder head of the leading arm coaxially along the humerus
         // so the bone stays 100% aligned with the plagiopatagium leading edge
         // while replacing the flat cylinder cap with a smooth deltoid dome.
-        const humDir = new THREE.Vector3().subVectors(el, sh).normalize();
-        const shRoot = sh.clone().addScaledVector(humDir, -0.055);
-        const leadCtrl = [
-          shRoot, sh, el, wr,
-          lift(jw.fingers[0][1]), lift(jw.fingers[0][2]), lift(jw.fingers[0][3]),
-        ];
-        const leadPts = sampleSegments(leadCtrl, [2, 7, 6, 3, 3, 2], 0.08);
+        const humDir = _humDir.subVectors(el, sh).normalize();
+        _leadCtrl7[0].copy(sh).addScaledVector(humDir, -0.055);
+        liftInto(jw.fingers[0][1], _leadCtrl7[4]);
+        liftInto(jw.fingers[0][2], _leadCtrl7[5]);
+        liftInto(jw.fingers[0][3], _leadCtrl7[6]);
+        const leadPts = sampleSegments(_leadCtrl7, _LEAD_SEG_STEPS, 0.08, _leadPts24);
         const leadR = this._leadProfile24;
-        const stripeVal = 0.25 + 0.3 * Math.max(0, 1 - Math.abs(c.flapPhase - Math.PI));
-        w.lead.set(leadPts, {
+        _leadStripe24.fill(stripeVal);
+        const leadOpts = this._leadOpts24 ??= {
           radii: leadR,
           radiiY: this._leadRY24 ??= leadR.map((r, k) => r * (k < 4 ? 0.92 : 0.82)),
           top: boneTop, side: boneSide, belly: boneDark,
-          stripe: new Array(24).fill(stripeVal),
-        });
+          stripe: _leadStripe24,
+        };
+        w.lead.set(leadPts, leadOpts);
       } else {
-        const leadPts = resample([
-          lift(jw.shoulder), lift(jw.elbow), lift(jw.wrist),
-          lift(jw.fingers[0][1]), lift(jw.fingers[0][2]), lift(jw.fingers[0][3]),
-        ], 9);
+        liftInto(jw.shoulder, _leadCtrl6[0]);
+        liftInto(jw.elbow, _leadCtrl6[1]);
+        liftInto(jw.wrist, _leadCtrl6[2]);
+        liftInto(jw.fingers[0][1], _leadCtrl6[3]);
+        liftInto(jw.fingers[0][2], _leadCtrl6[4]);
+        liftInto(jw.fingers[0][3], _leadCtrl6[5]);
+        const leadPts = resample(_leadCtrl6, 9, _leadPts9);
         const leadR = this._leadProfile9;
-        w.lead.set(leadPts, {
-          radii: leadR, radiiY: this._leadRY9 ??= leadR.map((r) => r * 0.82),
+        _leadStripe9.fill(stripeVal);
+        const leadOpts = this._leadOpts9 ??= {
+          radii: leadR,
+          radiiY: this._leadRY9 ??= leadR.map((r) => r * 0.82),
           top: boneTop, side: boneSide, belly: boneDark,
-          stripe: new Array(9).fill(0.25 + 0.3 * Math.max(0, 1 - Math.abs(c.flapPhase - Math.PI))),
-        });
+          stripe: _leadStripe9,
+        };
+        w.lead.set(leadPts, leadOpts);
       }
 
-      const fingerRR = fine
-        ? [0.040, 0.044, 0.042, 0.040, 0.044, 0.038, 0.034, 0.032, 0.034, 0.024, 0.015]
-        : [0.038, 0.045, 0.036, 0.028, 0.019];
-      const fingerRRY = fingerRR.map((r) => r * 0.85);
-      const fingerStripe = new Array(fingerRR.length).fill(0.2);
+      const fingerOpts = fine
+        ? (this._fingerOptsFine ??= {
+            radii: _FINGER_RR_FINE, radiiY: _FINGER_RRY_FINE,
+            top: boneTop, side: boneSide, belly: boneDark,
+            stripe: _FINGER_STRIPE_FINE,
+          })
+        : (this._fingerOptsCoarse ??= {
+            radii: _FINGER_RR_COARSE, radiiY: _FINGER_RRY_COARSE,
+            top: boneTop, side: boneSide, belly: boneDark,
+            stripe: _FINGER_STRIPE_COARSE,
+          });
       for (let f = 0; f < 4; f++) {
-        const wr = lift(jw.wrist);
-        const f1 = lift(jw.fingers[f + 1][1]);
-        const f2 = lift(jw.fingers[f + 1][2]);
-        const f3 = lift(jw.fingers[f + 1][3]);
+        liftInto(jw.wrist, _fingerCtrl4[0]);
+        liftInto(jw.fingers[f + 1][1], _fingerCtrl4[1]);
+        liftInto(jw.fingers[f + 1][2], _fingerCtrl4[2]);
+        liftInto(jw.fingers[f + 1][3], _fingerCtrl4[3]);
         const pts = fine
-          ? sampleSegments([wr, f1, f2, f3], [4, 4, 2], 0.28)
-          : resample([wr, f1, f2, f3], 5);
-        w.fingers[f].set(pts, {
-          radii: fingerRR, radiiY: fingerRRY,
-          top: boneTop, side: boneSide, belly: boneDark,
-          stripe: fingerStripe,
-        });
+          ? sampleSegments(_fingerCtrl4, _FINGER_SEG_STEPS, 0.28, _fingerPts11)
+          : resample(_fingerCtrl4, 5, _fingerPts5);
+        w.fingers[f].set(pts, fingerOpts);
       }
 
       // membrane
@@ -1803,22 +1976,23 @@ export class Dragon {
 
       // the seam tendon, riding in the sheet on the shared wrist -> hip edge
       if (w.tendon) {
-        const seam = smoothPolyline(jw.ribPoints[BODY.MEM_RIBS - 1], 13);
-        for (const p of seam) p.addScaledVector(nrm, 0.004);
-        w.tendon.set(seam, {
-          radii: [0.032, 0.029, 0.026, 0.024, 0.021, 0.019, 0.017, 0.015, 0.013, 0.011, 0.010, 0.008, 0.007],
-          radiiY: [0.025, 0.023, 0.021, 0.019, 0.017, 0.015, 0.014, 0.012, 0.010, 0.009, 0.008, 0.007, 0.006],
+        const seam = smoothPolyline(jw.ribPoints[BODY.MEM_RIBS - 1], 13, _tendonPts13);
+        for (let ti = 0; ti < 13; ti++) seam[ti].addScaledVector(nrm, 0.004);
+        const tendonOpts = this._tendonOpts ??= {
+          radii: _TENDON_RR,
+          radiiY: _TENDON_RRY,
           top: boneTop, side: boneSide, belly: boneDark,
-          stripe: new Array(13).fill(0.25),
-        });
+          stripe: _TENDON_STRIPE,
+        };
+        w.tendon.set(seam, tendonOpts);
       }
 
       // wrist claw
-      const dir = new THREE.Vector3().subVectors(jw.wrist, jw.elbow).normalize();
-      const fwd = new THREE.Vector3().subVectors(jw.fingers[0][1], jw.wrist).normalize();
-      const clawDir = fwd.clone().addScaledVector(dir, 0.3).normalize();
+      const dir = _wristDir.subVectors(jw.wrist, jw.elbow).normalize();
+      const fwd = _wristFwd.subVectors(jw.fingers[0][1], jw.wrist).normalize();
+      const clawDir = _wristClawDir.copy(fwd).addScaledVector(dir, 0.3).normalize();
       w.claw.position.copy(jw.wrist).addScaledVector(fwd, 0.05);
-      w.claw.quaternion.copy(lookQuat(clawDir));
+      w.claw.quaternion.copy(lookQuat(clawDir, _lookQ));
       w.claw.scale.setScalar(1);
 
       for (let f = 0; f < 4; f++) {
@@ -1835,6 +2009,8 @@ export class Dragon {
     }
 
     // ---------------------------------------------------------- legs
+    const legFlankHi = this._legFlankHi ??= C(PAL.dragon.flankHi);
+    const legFlank = this._legFlank ??= C(PAL.dragon.flank);
     for (let i = 0; i < 4; i++) {
       const leg = this.legs[i];
       const jl = j.legs[i];
@@ -1843,63 +2019,79 @@ export class Dragon {
         // Root the upper limb inside the pectoral/pelvic torso wall (|x| + r < 0.24)
         // and curve over a muscular shoulder/haunch dome through the anatomical hip
         // so no flat cylinder cap is ever exposed outside the flank.
-        const girdleRoot = i < 2
-          ? new THREE.Vector3(hip.x * 0.45, hip.y + 0.14, hip.z - 0.01)
-          : new THREE.Vector3(hip.x * 0.36, hip.y + 0.24, hip.z - 0.02);
-        const haunchCrest = i < 2
-          ? new THREE.Vector3(hip.x * 0.68, hip.y + 0.08, hip.z - 0.01)
-          : new THREE.Vector3(hip.x * 0.76, hip.y + 0.11, hip.z - 0.01);
-        const pts = sampleSegments([girdleRoot, haunchCrest, hip, knee, ankle, paw], [1, 2, 5, 5, 4], 0.24);
-        const rr = i < 2
-          ? [0.045, 0.095, 0.140, 0.168, 0.162, 0.148, 0.132, 0.118, 0.112, 0.104, 0.094, 0.084, 0.074, 0.068, 0.064, 0.068, 0.064, 0.052]
-          : [0.095, 0.210, 0.272, 0.298, 0.286, 0.258, 0.222, 0.188, 0.168, 0.156, 0.140, 0.122, 0.106, 0.094, 0.090, 0.098, 0.092, 0.070];
-        const rrY = rr.map((r, k) => r * (k < 6 ? 1.08 : (k > 14 ? 0.74 : 1.0)));
-        const legFlankHi = this._legFlankHi ??= C(PAL.dragon.flankHi);
-        const legFlank = this._legFlank ??= C(PAL.dragon.flank);
-        leg.tube.set(pts, {
-          radii: rr, radiiY: rrY,
-          flatten: rr.map((_, k) => (k > 13 ? 0.35 : 0.0)),
-          top: legFlankHi, side: legFlank, belly: legFlank,
-          stripe: [0.04, 0.08, 0.12, 0.16, 0.15, 0.13, 0.11, 0.09, 0.08, 0.06, 0.05, 0.04, 0.03, 0.02, 0.02, 0.01, 0.0, 0.0],
-        });
+        if (i < 2) {
+          _legCtrl6[0].set(hip.x * 0.45, hip.y + 0.14, hip.z - 0.01);
+          _legCtrl6[1].set(hip.x * 0.68, hip.y + 0.08, hip.z - 0.01);
+        } else {
+          _legCtrl6[0].set(hip.x * 0.36, hip.y + 0.24, hip.z - 0.02);
+          _legCtrl6[1].set(hip.x * 0.76, hip.y + 0.11, hip.z - 0.01);
+        }
+        _legCtrl6[2].copy(hip);
+        _legCtrl6[3].copy(knee);
+        _legCtrl6[4].copy(ankle);
+        _legCtrl6[5].copy(paw);
+        const pts = sampleSegments(_legCtrl6, _LEG_SEG_STEPS, 0.24, _legPts18);
+        const legOpts = i < 2
+          ? (this._legOptsForeFine ??= {
+              radii: _LEG_RR_FORE_FINE, radiiY: _LEG_RRY_FORE_FINE,
+              flatten: _LEG_FLATTEN_FINE,
+              top: legFlankHi, side: legFlank, belly: legFlank,
+              stripe: _LEG_STRIPE_FINE,
+            })
+          : (this._legOptsHindFine ??= {
+              radii: _LEG_RR_HIND_FINE, radiiY: _LEG_RRY_HIND_FINE,
+              flatten: _LEG_FLATTEN_FINE,
+              top: legFlankHi, side: legFlank, belly: legFlank,
+              stripe: _LEG_STRIPE_FINE,
+            });
+        leg.tube.set(pts, legOpts);
         const toeScale = i < 2 ? 0.78 : 1.08;
-        const toeRR = [0.038, 0.035, 0.032, 0.030, 0.026, 0.019].map((r) => r * toeScale);
-        const toeRRY = toeRR.map((r) => r * 0.82);
+        const toeOpts = i < 2
+          ? (this._toeOptsFore ??= {
+              radii: _TOE_RR_FORE, radiiY: _TOE_RRY_FORE,
+              top: legFlankHi, side: legFlank, belly: legFlank,
+              stripe: _TOE_STRIPE,
+            })
+          : (this._toeOptsHind ??= {
+              radii: _TOE_RR_HIND, radiiY: _TOE_RRY_HIND,
+              top: legFlankHi, side: legFlank, belly: legFlank,
+              stripe: _TOE_STRIPE,
+            });
         for (let k = 0; k < 3; k++) {
           const cj = jl.claws[k];
           const splay = (k - 1) * 0.22;
-          const q = cj.quat.clone().multiply(frameQuat(-0.35, splay, 0));
-          const toeDir = new THREE.Vector3(0, 0, 1).applyQuaternion(q).normalize();
-          const toeRoot = paw.clone().add(new THREE.Vector3((k - 1) * 0.026 * toeScale, -0.012, -0.025));
-          const toeMid = toeRoot.clone().lerp(cj.pos, 0.52).add(new THREE.Vector3(0, 0.018 * toeScale, 0));
-          const toeTip = cj.pos.clone().addScaledVector(toeDir, 0.022 * toeScale);
+          const q = _toeQ.copy(cj.quat).multiply(frameQuat(-0.35, splay, 0, _toeSplayQ));
+          const toeDir = _toeDir.set(0, 0, 1).applyQuaternion(q).normalize();
+          const toeRoot = _toeCtrl3[0].copy(paw).add(_toeOff.set((k - 1) * 0.026 * toeScale, -0.012, -0.025));
+          _toeCtrl3[1].copy(toeRoot).lerp(cj.pos, 0.52);
+          _toeCtrl3[1].y += 0.018 * toeScale;
+          const toeTip = _toeCtrl3[2].copy(cj.pos).addScaledVector(toeDir, 0.022 * toeScale);
           if (leg.toes[k]) {
-            leg.toes[k].set(smoothPolyline([toeRoot, toeMid, toeTip], 6), {
-              radii: toeRR, radiiY: toeRRY,
-              top: legFlankHi, side: legFlank, belly: legFlank,
-              stripe: [0.04, 0.06, 0.05, 0.04, 0.02, 0.0],
-            });
+            leg.toes[k].set(smoothPolyline(_toeCtrl3, 6, _toePts6), toeOpts);
           }
           leg.claws[k].position.copy(toeTip);
           leg.claws[k].quaternion.copy(q);
           leg.claws[k].scale.setScalar(i < 2 ? 0.75 : 1.1);
         }
       } else {
-        const pts = resample(jl.joints, 8);
-        const rr = i < 2
-          ? [0.168, 0.150, 0.118, 0.090, 0.074, 0.066, 0.060, 0.052]
-          : [0.300, 0.268, 0.176, 0.116, 0.094, 0.088, 0.080, 0.070];
-        const rrY = rr.map((r, k) => r * (k < 2 ? 1.06 : 1));
-        leg.tube.set(pts, {
-          radii: rr, radiiY: rrY,
-          top: C(PAL.dragon.flankHi), side: C(PAL.dragon.flank), belly: C(PAL.dragon.flank),
-          stripe: [0.10, 0.16, 0.14, 0.10, 0.06, 0.03, 0.0, 0.0],
-        });
+        const pts = resample(jl.joints, 8, _legPts8);
+        const legOpts = i < 2
+          ? (this._legOptsForeCoarse ??= {
+              radii: _LEG_RR_FORE_COARSE, radiiY: _LEG_RRY_FORE_COARSE,
+              top: legFlankHi, side: legFlank, belly: legFlank,
+              stripe: _LEG_STRIPE_COARSE,
+            })
+          : (this._legOptsHindCoarse ??= {
+              radii: _LEG_RR_HIND_COARSE, radiiY: _LEG_RRY_HIND_COARSE,
+              top: legFlankHi, side: legFlank, belly: legFlank,
+              stripe: _LEG_STRIPE_COARSE,
+            });
+        leg.tube.set(pts, legOpts);
         for (let k = 0; k < 3; k++) {
           const cj = jl.claws[k];
           const splay = (k - 1) * 0.22;
           leg.claws[k].position.copy(cj.pos);
-          leg.claws[k].quaternion.copy(cj.quat).multiply(frameQuat(-0.35, splay, 0));
+          leg.claws[k].quaternion.copy(cj.quat).multiply(frameQuat(-0.35, splay, 0, _toeSplayQ));
           leg.claws[k].scale.setScalar(i < 2 ? 0.75 : 1.1);
         }
       }
@@ -1908,9 +2100,9 @@ export class Dragon {
 
   /** mean up-normal of a wing, used to keep the bones on the top surface */
   _wingNormal(jw) {
-    const span = new THREE.Vector3().subVectors(jw.wrist, jw.shoulder).normalize();
-    const chord = new THREE.Vector3().subVectors(jw.fingers[1][3], jw.wrist).normalize();
-    const n = new THREE.Vector3().crossVectors(span, chord);
+    const span = _wnSpan.subVectors(jw.wrist, jw.shoulder).normalize();
+    const chord = _wnChord.subVectors(jw.fingers[1][3], jw.wrist).normalize();
+    const n = _wnOut.crossVectors(span, chord);
     if (n.lengthSq() < 1e-8) n.set(0, 1, 0);
     n.normalize();
     if (n.y < 0) n.negate();
@@ -1935,17 +2127,84 @@ function basisQuat(z, y, out = new THREE.Quaternion()) {
   return out.setFromRotationMatrix(_bqM);
 }
 
-function lookQuat(dir) {
-  const q = new THREE.Quaternion();
-  const m = new THREE.Matrix4();
-  const up = Math.abs(dir.y) > 0.9 ? new THREE.Vector3(1, 0, 0) : new THREE.Vector3(0, 1, 0);
-  m.lookAt(new THREE.Vector3(), dir.clone().multiplyScalar(-1), up);
-  return q.setFromRotationMatrix(m);
+const _lqM = new THREE.Matrix4();
+const _lqZero = new THREE.Vector3();
+const _lqTarget = new THREE.Vector3();
+const _lqUpX = new THREE.Vector3(1, 0, 0);
+const _lqUpY = new THREE.Vector3(0, 1, 0);
+const _lookQ = new THREE.Quaternion();
+function lookQuat(dir, out = new THREE.Quaternion()) {
+  const up = Math.abs(dir.y) > 0.9 ? _lqUpX : _lqUpY;
+  _lqTarget.copy(dir).multiplyScalar(-1);
+  _lqM.lookAt(_lqZero, _lqTarget, up);
+  return out.setFromRotationMatrix(_lqM);
 }
 
 function lerpArr(a, i0, i1, t) { return a[i0] + (a[i1] - a[i0]) * t; }
 
 const _tmpTang = new THREE.Vector3();
+const _posePivot = new THREE.Vector3();
+const _humDir = new THREE.Vector3();
+const _wristDir = new THREE.Vector3();
+const _wristFwd = new THREE.Vector3();
+const _wristClawDir = new THREE.Vector3();
+const _wnSpan = new THREE.Vector3();
+const _wnChord = new THREE.Vector3();
+const _wnOut = new THREE.Vector3();
+const _toeQ = new THREE.Quaternion();
+const _toeSplayQ = new THREE.Quaternion();
+const _toeDir = new THREE.Vector3();
+const _toeOff = new THREE.Vector3();
+
+const _leadCtrl7 = Array.from({ length: 7 }, () => new THREE.Vector3());
+const _leadCtrl6 = Array.from({ length: 6 }, () => new THREE.Vector3());
+const _LEAD_SEG_STEPS = [2, 7, 6, 3, 3, 2];
+const _leadPts24 = Array.from({ length: 24 }, () => new THREE.Vector3());
+const _leadPts9 = Array.from({ length: 9 }, () => new THREE.Vector3());
+const _leadStripe24 = new Array(24).fill(0.25);
+const _leadStripe9 = new Array(9).fill(0.25);
+
+const _FINGER_RR_FINE = [0.040, 0.044, 0.042, 0.040, 0.044, 0.038, 0.034, 0.032, 0.034, 0.024, 0.015];
+const _FINGER_RRY_FINE = _FINGER_RR_FINE.map((r) => r * 0.85);
+const _FINGER_STRIPE_FINE = new Array(_FINGER_RR_FINE.length).fill(0.2);
+const _FINGER_RR_COARSE = [0.038, 0.045, 0.036, 0.028, 0.019];
+const _FINGER_RRY_COARSE = _FINGER_RR_COARSE.map((r) => r * 0.85);
+const _FINGER_STRIPE_COARSE = new Array(_FINGER_RR_COARSE.length).fill(0.2);
+const _fingerCtrl4 = Array.from({ length: 4 }, () => new THREE.Vector3());
+const _FINGER_SEG_STEPS = [4, 4, 2];
+const _fingerPts11 = Array.from({ length: 11 }, () => new THREE.Vector3());
+const _fingerPts5 = Array.from({ length: 5 }, () => new THREE.Vector3());
+
+const _tendonPts13 = Array.from({ length: 13 }, () => new THREE.Vector3());
+const _TENDON_RR = [0.032, 0.029, 0.026, 0.024, 0.021, 0.019, 0.017, 0.015, 0.013, 0.011, 0.010, 0.008, 0.007];
+const _TENDON_RRY = [0.025, 0.023, 0.021, 0.019, 0.017, 0.015, 0.014, 0.012, 0.010, 0.009, 0.008, 0.007, 0.006];
+const _TENDON_STRIPE = new Array(13).fill(0.25);
+
+const _legCtrl6 = Array.from({ length: 6 }, () => new THREE.Vector3());
+const _LEG_SEG_STEPS = [1, 2, 5, 5, 4];
+const _legPts18 = Array.from({ length: 18 }, () => new THREE.Vector3());
+const _legPts8 = Array.from({ length: 8 }, () => new THREE.Vector3());
+const _LEG_RR_FORE_FINE = [0.045, 0.095, 0.140, 0.168, 0.162, 0.148, 0.132, 0.118, 0.112, 0.104, 0.094, 0.084, 0.074, 0.068, 0.064, 0.068, 0.064, 0.052];
+const _LEG_RRY_FORE_FINE = _LEG_RR_FORE_FINE.map((r, k) => r * (k < 6 ? 1.08 : (k > 14 ? 0.74 : 1.0)));
+const _LEG_RR_HIND_FINE = [0.095, 0.210, 0.272, 0.298, 0.286, 0.258, 0.222, 0.188, 0.168, 0.156, 0.140, 0.122, 0.106, 0.094, 0.090, 0.098, 0.092, 0.070];
+const _LEG_RRY_HIND_FINE = _LEG_RR_HIND_FINE.map((r, k) => r * (k < 6 ? 1.08 : (k > 14 ? 0.74 : 1.0)));
+const _LEG_FLATTEN_FINE = _LEG_RR_FORE_FINE.map((_, k) => (k > 13 ? 0.35 : 0.0));
+const _LEG_STRIPE_FINE = [0.04, 0.08, 0.12, 0.16, 0.15, 0.13, 0.11, 0.09, 0.08, 0.06, 0.05, 0.04, 0.03, 0.02, 0.02, 0.01, 0.0, 0.0];
+
+const _LEG_RR_FORE_COARSE = [0.168, 0.150, 0.118, 0.090, 0.074, 0.066, 0.060, 0.052];
+const _LEG_RRY_FORE_COARSE = _LEG_RR_FORE_COARSE.map((r, k) => r * (k < 2 ? 1.06 : 1));
+const _LEG_RR_HIND_COARSE = [0.300, 0.268, 0.176, 0.116, 0.094, 0.088, 0.080, 0.070];
+const _LEG_RRY_HIND_COARSE = _LEG_RR_HIND_COARSE.map((r, k) => r * (k < 2 ? 1.06 : 1));
+const _LEG_STRIPE_COARSE = [0.10, 0.16, 0.14, 0.10, 0.06, 0.03, 0.0, 0.0];
+
+const _TOE_BASE_RR = [0.038, 0.035, 0.032, 0.030, 0.026, 0.019];
+const _TOE_RR_FORE = _TOE_BASE_RR.map((r) => r * 0.78);
+const _TOE_RRY_FORE = _TOE_RR_FORE.map((r) => r * 0.82);
+const _TOE_RR_HIND = _TOE_BASE_RR.map((r) => r * 1.08);
+const _TOE_RRY_HIND = _TOE_RR_HIND.map((r) => r * 0.82);
+const _TOE_STRIPE = [0.04, 0.06, 0.05, 0.04, 0.02, 0.0];
+const _toeCtrl3 = Array.from({ length: 3 }, () => new THREE.Vector3());
+const _toePts6 = Array.from({ length: 6 }, () => new THREE.Vector3());
 
 function catmullVec3(p0, p1, p2, p3, t, out = new THREE.Vector3()) {
   const t2 = t * t, t3 = t2 * t;
@@ -1960,10 +2219,10 @@ function catmullVec3(p0, p1, p2, p3, t, out = new THREE.Vector3()) {
   );
 }
 
-function smoothPolyline(pts, count) {
+function smoothPolyline(pts, count, out = null) {
   const n = pts.length;
   if (n < 2) return pts.map((p) => p.clone());
-  const out = [];
+  const dst = out ?? new Array(count);
   for (let i = 0; i < count; i++) {
     const u = (i / Math.max(1, count - 1)) * (n - 1);
     const k = Math.min(n - 2, Math.floor(u));
@@ -1972,34 +2231,43 @@ function smoothPolyline(pts, count) {
     const p1 = pts[k];
     const p2 = pts[k + 1];
     const p3 = pts[Math.min(n - 1, k + 2)];
-    out.push(catmullVec3(p0, p1, p2, p3, t, new THREE.Vector3()));
+    catmullVec3(p0, p1, p2, p3, t, out ? (dst[i] ??= new THREE.Vector3()) : (dst[i] = new THREE.Vector3()));
   }
-  return out;
+  if (out) dst.length = count;
+  return dst;
 }
+
+const _ssDirs = [];
+const _ssTangs = [];
 
 /**
  * Chord-scaled Hermite spline sampler across explicit per-segment step counts.
  * Scaling each endpoint tangent by the local chord length guarantees zero
  * Catmull-Rom overshoot even when a short root-fairing segment meets a long bone.
  */
-function sampleSegments(pts, segSteps, tension = 0.28) {
+function sampleSegments(pts, segSteps, tension = 0.28, out = null) {
   const n = pts.length;
-  const dirs = [];
   for (let i = 0; i < n - 1; i++) {
-    dirs.push(new THREE.Vector3().subVectors(pts[i + 1], pts[i]).normalize());
+    (_ssDirs[i] ??= new THREE.Vector3()).subVectors(pts[i + 1], pts[i]).normalize();
   }
-  const tangs = [];
   for (let i = 0; i < n; i++) {
-    if (i === 0) tangs.push(dirs[0].clone());
-    else if (i === n - 1) tangs.push(dirs[n - 2].clone());
-    else tangs.push(new THREE.Vector3().addVectors(dirs[i - 1], dirs[i]).normalize());
+    const tang = (_ssTangs[i] ??= new THREE.Vector3());
+    if (i === 0) tang.copy(_ssDirs[0]);
+    else if (i === n - 1) tang.copy(_ssDirs[n - 2]);
+    else tang.addVectors(_ssDirs[i - 1], _ssDirs[i]).normalize();
   }
-  const out = [pts[0].clone()];
+  const dst = out ?? [];
+  let idx = 0;
+  if (out) {
+    (dst[idx++] ??= new THREE.Vector3()).copy(pts[0]);
+  } else {
+    dst[idx++] = pts[0].clone();
+  }
   for (let s = 0; s < n - 1; s++) {
     const p0 = pts[s], p1 = pts[s + 1];
     const len = p0.distanceTo(p1) * tension;
-    const m0x = tangs[s].x * len, m0y = tangs[s].y * len, m0z = tangs[s].z * len;
-    const m1x = tangs[s + 1].x * len, m1y = tangs[s + 1].y * len, m1z = tangs[s + 1].z * len;
+    const m0x = _ssTangs[s].x * len, m0y = _ssTangs[s].y * len, m0z = _ssTangs[s].z * len;
+    const m1x = _ssTangs[s + 1].x * len, m1y = _ssTangs[s + 1].y * len, m1z = _ssTangs[s + 1].z * len;
     const steps = segSteps[s] ?? 1;
     for (let k = 1; k <= steps; k++) {
       const t = k / steps;
@@ -2008,14 +2276,18 @@ function sampleSegments(pts, segSteps, tension = 0.28) {
       const h10 = t3 - 2 * t2 + t;
       const h01 = -2 * t3 + 3 * t2;
       const h11 = t3 - t2;
-      out.push(new THREE.Vector3(
-        h00 * p0.x + h10 * m0x + h01 * p1.x + h11 * m1x,
-        h00 * p0.y + h10 * m0y + h01 * p1.y + h11 * m1y,
-        h00 * p0.z + h10 * m0z + h01 * p1.z + h11 * m1z,
-      ));
+      const vx = h00 * p0.x + h10 * m0x + h01 * p1.x + h11 * m1x;
+      const vy = h00 * p0.y + h10 * m0y + h01 * p1.y + h11 * m1y;
+      const vz = h00 * p0.z + h10 * m0z + h01 * p1.z + h11 * m1z;
+      if (out) {
+        (dst[idx++] ??= new THREE.Vector3()).set(vx, vy, vz);
+      } else {
+        dst[idx++] = new THREE.Vector3(vx, vy, vz);
+      }
     }
   }
-  return out;
+  if (out) dst.length = idx;
+  return dst;
 }
 
 /*
@@ -2148,7 +2420,7 @@ const TAIL_RAMP = [
 ];
 
 // ------------------------------------------------------------------ entry
-export function createDragon({ scene, sunDir, quality = 'high', count = quality === 'low' ? 2 : 5, ground = null, start = null, heading = 0.35 } = {}) {
+export function createDragon({ scene, sunDir, quality = 'high', count = quality === 'low' ? 2 : 5, ground = null, start = null, heading = 0.35, headGlb = null } = {}) {
   setMembraneSun(sunDir);
   const flock = [];
 
@@ -2159,6 +2431,7 @@ export function createDragon({ scene, sunDir, quality = 'high', count = quality 
     start: start ?? new THREE.Vector3(-40, 52, -120),
     heading,
     ground,
+    headGlb,
   });
   scene.add(main.group);
   flock.push({ d: main, main: true });

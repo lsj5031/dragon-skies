@@ -392,9 +392,10 @@ export class FlightController {
     }
 
     // the player's pitch axis drives the climb intent directly
+    const holdTurn = this.manualBlend > 0.02 && Math.abs(this.input.turn) > 0.1 && Math.abs(this.input.pitch) < 0.05 && !this.input.sprint;
     if (this.manualBlend > 0.02) {
-      const wanted = this.input.pitch * 1.15 + (this.input.sprint ? -0.5 : 0);
-      this.manualClimb = lerp(this.manualClimb ?? 0, wanted, 1 - Math.exp(-3.2 * dt));
+      const wanted = this.input.pitch * 1.15 + (this.input.sprint ? -0.5 : holdTurn ? 0.18 : 0);
+      this.manualClimb = lerp(this.manualClimb ?? 0, wanted, 1 - Math.exp(-(holdTurn ? 5.0 : 3.2) * dt));
     } else {
       this.manualClimb = null;
     }
@@ -429,7 +430,8 @@ export class FlightController {
 
     // pitch from desired climb and the bank (bank bleeds lift -> drop the nose)
     const pitchTarget = clamp(wantClimb * 0.36 - Math.abs(this.roll) * 0.16 * lerp(1, 0.45, this.manualBlend), -0.62, 0.5);
-    this.pitch = damp(this.pitch, pitchTarget, 1.5, dt);
+    const pitchRate = holdTurn && this.pitch < pitchTarget ? 4.5 : 1.5;
+    this.pitch = damp(this.pitch, pitchTarget, pitchRate, dt);
 
     // wing-beat adds a small pitch oscillation and a lift pulse, like a real bird
     const beat = Math.cos(this.flapPhase);

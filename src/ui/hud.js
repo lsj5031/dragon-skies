@@ -190,8 +190,8 @@ export function createHud({ map, regions, places, eggs, onTravel = null, onAtlas
   let wasEggs = 0;
   const counts = { places: 0 };
 
-  function toast(text) {
-    if (showToastT > 0) {
+  function toast(text, { immediate = false } = {}) {
+    if (!immediate && showToastT > 0) {
       if (text !== (toastQueue.at(-1) ?? toastEl.textContent)) toastQueue.push(text);
       return;
     }

@@ -12,14 +12,21 @@
  *   Shift        tuck the wings and sprint
  *   Space        a hard burst of wing beats
  */
-export function createInput({ target = window, onBurst = null, enabled = () => true } = {}) {
+export function createInput({
+  target = window,
+  onBurst = null,
+  onInvert = null,
+  invertPitch = false,
+  enabled = () => true,
+} = {}) {
   const down = new Set();
   const state = {
     turn: 0,        // -1 right .. +1 left
-    pitch: 0,       // -1 dive .. +1 climb
+    pitch: 0,       // -1 dive .. +1 climb (default W dive / S climb; inverted when invertPitch is true)
     sprint: false,
     manual: false,
     held: Infinity, // seconds since release; Infinity means no manual course
+    invertPitch: Boolean(invertPitch),
   };
 
   const KEYMAP = {
@@ -37,6 +44,7 @@ export function createInput({ target = window, onBurst = null, enabled = () => t
     if (down.has('right')) turn -= 1;
     if (down.has('dive')) pitch -= 1;
     if (down.has('climb')) pitch += 1;
+    if (state.invertPitch) pitch = -pitch;
     state.turn = turn;
     state.pitch = pitch;
     state.sprint = down.has('sprint');
@@ -45,11 +53,24 @@ export function createInput({ target = window, onBurst = null, enabled = () => t
     state.manual = active;
   };
 
+  const setInvertPitch = (value, notify = false) => {
+    state.invertPitch = Boolean(value);
+    read();
+    if (notify) onInvert?.(state.invertPitch);
+    return state.invertPitch;
+  };
+
+  const toggleInvertPitch = (notify = true) => setInvertPitch(!state.invertPitch, notify);
+
   const onKeyDown = (e) => {
     if (!enabled()) return;
     const k = (e.key ?? '').toLowerCase();
     if (e.target?.closest?.('input, select, textarea') ||
       (k === ' ' && e.target?.closest?.('button'))) return;
+    if (k === 'i' && !e.repeat && !e.ctrlKey && !e.metaKey && !e.altKey) {
+      toggleInvertPitch(true);
+      return;
+    }
     const m = KEYMAP[k];
     if (!m) return;
     if (k === ' ' || k.startsWith('arrow')) e.preventDefault();
@@ -71,6 +92,8 @@ export function createInput({ target = window, onBurst = null, enabled = () => t
 
   return {
     state,
+    setInvertPitch,
+    toggleInvertPitch,
     /** called once per simulation step so the grace period behaves in sim time */
     update(dt) {
       if (state.manual) state.held = 0;

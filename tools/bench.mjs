@@ -28,8 +28,10 @@ try {
   await page.waitForFunction('window.__ready === true', { timeout: 120000 });
   await page.bringToFront();
   await page.evaluate(() => { window.__pause(true); window.__setTime(6); window.__benchCpu(240); });
-  console.log('submission:', JSON.stringify(await page.evaluate((n) => window.__bench(n), frames)));
-  console.log('forced sync (not display FPS):', JSON.stringify(await page.evaluate((n) => window.__bench(n, true), frames)));
+  const submission = await page.evaluate((n) => window.__bench(n), frames);
+  console.log('submission:', JSON.stringify(submission));
+  const forcedSync = await page.evaluate((n) => window.__bench(n, true), frames);
+  console.log('forced sync (not display FPS):', JSON.stringify(forcedSync));
   // 10 s of simulation, timed in-page so the round trip is not counted; the ten
   // renders it does are amortised over 1200 fixed steps
   const session = await page.createCDPSession();
@@ -53,7 +55,16 @@ try {
     jitterBudgetMs: raf.medianMs * 1.5 + 2, stablePacing: raf.p95Ms <= raf.medianMs * 1.5 + 2 }));
   if (out) {
     writeFileSync(`${out}/profile.json`, JSON.stringify(profile));
-    writeFileSync(`${out}/timing.json`, JSON.stringify({ cpu, raf, headed: process.env.HEADED === '1' }, null, 2));
+    writeFileSync(`${out}/timing.json`, JSON.stringify({
+      submission,
+      forcedSync,
+      msPerFrameSync: forcedSync.msPerFrameSync,
+      cpu,
+      msPerStep: cpu.msPerStep,
+      raf,
+      rafP95Ms: raf.p95Ms,
+      headed: process.env.HEADED === '1',
+    }, null, 2));
     await page.screenshot({ path: `${out}/foreground.png` });
   }
   console.log('gpu:', (await page.evaluate(() => window.__stats())).renderer);

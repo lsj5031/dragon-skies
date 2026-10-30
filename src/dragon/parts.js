@@ -2,6 +2,16 @@ import * as THREE from 'three';
 import { clamp, smoothstep, framesAlong } from './util.js';
 
 const ZERO = new THREE.Vector3();
+const _tubeTmp = new THREE.Vector3();
+const _tubeRad = new THREE.Vector3();
+const _tubeDTheta = new THREE.Vector3();
+const _tubeDLong = new THREE.Vector3();
+const _tubeNCalc = new THREE.Vector3();
+const _defNear = new THREE.Color('#fbead2');
+const _defFar = new THREE.Color('#eaba7f');
+const _defEdge = new THREE.Color('#a3622b');
+const _defVein = new THREE.Color('#c07f43');
+const _defDeep = new THREE.Color('#d69a55');
 
 /**
  * A tube of fixed topology whose vertices are rewritten every frame.
@@ -84,7 +94,13 @@ export class Tube {
     this.geometry = geo;
     this.geo = geo;
     this.name = name;
-    this._frames = null;
+    this._frames = Array.from({ length: rings }, () => ({
+      tangent: new THREE.Vector3(),
+      side: new THREE.Vector3(),
+      up: new THREE.Vector3(),
+      normal: new THREE.Vector3(),
+      binormal: new THREE.Vector3(),
+    }));
   }
 
   /**
@@ -107,9 +123,9 @@ export class Tube {
     const pos = this.geo.attributes.position.array;
     const col = this.geo.attributes.color.array;
     const nrm = this.geo.attributes.normal.array;
-    const fr = framesAlong(path);
-    const tmp = new THREE.Vector3();
-    const rad = new THREE.Vector3();
+    const fr = framesAlong(path, undefined, this._frames);
+    const tmp = _tubeTmp;
+    const rad = _tubeRad;
     const skn = this.geo.attributes.aSkin.array;
     // arc length measured from the *start* of the path, so the plates keep a
     // constant size in world units all the way down a tapering limb
@@ -266,9 +282,9 @@ export class Tube {
     }
     // Refine normals across circumferential and longitudinal neighbors when anatomical sculpting is active
     if (o.computeNormals || o.keel || o.pectoral || o.spineGroove || o.girdle || o.flute || o.sculpt) {
-      const dTheta = new THREE.Vector3();
-      const dLong = new THREE.Vector3();
-      const nCalc = new THREE.Vector3();
+      const dTheta = _tubeDTheta;
+      const dLong = _tubeDLong;
+      const nCalc = _tubeNCalc;
       for (let i = 0; i < rings; i++) {
         const iPrev = Math.max(0, i - 1);
         const iNext = Math.min(rings - 1, i + 1);
@@ -529,16 +545,25 @@ export class Membrane {
     // the outer panel, and only picks up warmth as it runs back toward the body
     // — so the gradient is inverted relative to how a cloth wing would shade.
     const col = this.geo.attributes.color.array;
-    const ca = o.cNear ?? new THREE.Color('#fbead2');   // leading edge / outer panel
-    const cb = o.cFar ?? new THREE.Color('#eaba7f');    // toward the trailing edge
-    const cc = o.cEdge ?? new THREE.Color('#a3622b');   // rim shade
-    const vein = o.cVein ?? new THREE.Color('#c07f43');
-    const cd = o.cDeep ?? new THREE.Color('#d69a55');   // where it folds on the body
+    const ca = o.cNear ?? _defNear;     // leading edge / outer panel
+    const cb = o.cFar ?? _defFar;       // toward the trailing edge
+    const cc = o.cEdge ?? _defEdge;     // rim shade
+    const vein = o.cVein ?? _defVein;
+    const cd = o.cDeep ?? _defDeep;     // where it folds on the body
     // These washes depend on the palette and the fixed grid, never the pose.
     // Compare values as callers may mutate a Color in place.
-    const palette = [ca, cb, cc, vein, cd];
-    if (palette.some((color, i) => !color.equals(this._palette[i]))) {
-      palette.forEach((color, i) => this._palette[i].copy(color));
+    if (
+      !ca.equals(this._palette[0]) ||
+      !cb.equals(this._palette[1]) ||
+      !cc.equals(this._palette[2]) ||
+      !vein.equals(this._palette[3]) ||
+      !cd.equals(this._palette[4])
+    ) {
+      this._palette[0].copy(ca);
+      this._palette[1].copy(cb);
+      this._palette[2].copy(cc);
+      this._palette[3].copy(vein);
+      this._palette[4].copy(cd);
       for (let c = 0; c < totalCols; c++) {
         const ribF = c / (totalCols - 1);
         // which panel of the wing we are in, and where inside it
@@ -702,6 +727,7 @@ export class SpikeStrip {
     this.name = name;
     this._x = new THREE.Vector3();
     this._y = new THREE.Vector3();
+    this._z = new THREE.Vector3();
   }
 
   /** bases/dirs/across: unit vectors in body space; heights/widths: number[] */
@@ -718,7 +744,7 @@ export class SpikeStrip {
       if (tx.lengthSq() < 1e-8) tx.set(1, 0, 0).addScaledVector(ty, -ty.x);
       tx.normalize();
       // third axis so the blade has thickness across the ridge
-      const tz = new THREE.Vector3().crossVectors(ty, tx).normalize();
+      const tz = this._z.crossVectors(ty, tx).normalize();
       const h = heights[i];
       // the section is an ellipse: thin across the body (tx), broad along it
       // (tz), so the spike reads as a blade rather than a thorn

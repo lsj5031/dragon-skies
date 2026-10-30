@@ -51,6 +51,21 @@ export const AXIS_Z = new THREE.Vector3(0, 0, 1);
 const _qa = new THREE.Quaternion();
 const _qb = new THREE.Quaternion();
 const _qs = new THREE.Quaternion();
+const _wcP = new THREE.Vector3();
+const _wcStep = new THREE.Vector3();
+const _faTangents = [];
+const _faSide = new THREE.Vector3();
+const _rsLens = [];
+
+function _allocFrame() {
+  return {
+    tangent: new THREE.Vector3(),
+    side: new THREE.Vector3(),
+    up: new THREE.Vector3(),
+    normal: new THREE.Vector3(),
+    binormal: new THREE.Vector3(),
+  };
+}
 
 /**
  * Local frame rotation from rotations about the frame's own X, Y, Z axes.
@@ -70,20 +85,35 @@ export function frameQuat(rx, ry, rz, out = new THREE.Quaternion()) {
  * Each link rotates in its parent's frame, then the chain advances along the
  * link's own +Z. Returns positions and orientations of every joint.
  */
-export function walkChain(rootPos, rootQuat, links, out) {
-  const pos = out?.pos ?? [];
-  const quat = out?.quat ?? [];
+export function walkChain(rootPos, rootQuat, links, out = null) {
   const q = _qa.copy(rootQuat);
-  const p = new THREE.Vector3().copy(rootPos);
-  const step = new THREE.Vector3();
-  pos.length = 0;
-  quat.length = 0;
-  pos[0] = p.clone();
-  quat[0] = q.clone();
+  const p = _wcP.copy(rootPos);
+  const step = _wcStep;
+  const total = links.length + 1;
+  if (out) {
+    const pos = out.pos;
+    const quat = out.quat;
+    (pos[0] ??= new THREE.Vector3()).copy(p);
+    (quat[0] ??= new THREE.Quaternion()).copy(q);
+    for (let i = 0; i < links.length; i++) {
+      const L = links[i];
+      // x is "pitch up", which is a negative rotation about the frame's X axis
+      // for a chain that advances along +Z
+      frameQuat(-(L.x ?? 0), L.y ?? 0, L.z ?? 0, _qb);
+      q.multiply(_qb);
+      step.set(0, 0, L.len).applyQuaternion(q);
+      p.add(step);
+      (pos[i + 1] ??= new THREE.Vector3()).copy(p);
+      (quat[i + 1] ??= new THREE.Quaternion()).copy(q);
+    }
+    pos.length = total;
+    quat.length = total;
+    return out;
+  }
+  const pos = [p.clone()];
+  const quat = [q.clone()];
   for (let i = 0; i < links.length; i++) {
     const L = links[i];
-    // x is "pitch up", which is a negative rotation about the frame's X axis
-    // for a chain that advances along +Z
     frameQuat(-(L.x ?? 0), L.y ?? 0, L.z ?? 0, _qb);
     q.multiply(_qb);
     step.set(0, 0, L.len).applyQuaternion(q);
@@ -95,16 +125,15 @@ export function walkChain(rootPos, rootQuat, links, out) {
 }
 
 /** rotation-minimising frames along a polyline (parallel transport) */
-export function framesAlong(points, up = AXIS_Y) {
+export function framesAlong(points, up = AXIS_Y, out = null) {
   const n = points.length;
-  const out = [];
-  const tangents = [];
+  const dst = out ?? new Array(n);
   for (let i = 0; i < n; i++) {
     const a = points[Math.max(0, i - 1)];
     const b = points[Math.min(n - 1, i + 1)];
-    const t = new THREE.Vector3().subVectors(b, a);
+    const t = (_faTangents[i] ??= new THREE.Vector3()).subVectors(b, a);
     if (t.lengthSq() < 1e-12) t.set(0, 0, 1);
-    tangents.push(t.normalize());
+    t.normalize();
   }
   // Seed the frame where the path runs most nearly *horizontal*, then carry it
   // outwards in both directions. Seeding at the first point is only safe when
@@ -117,50 +146,60 @@ export function framesAlong(points, up = AXIS_Y) {
   let seed = 0;
   let flattest = 2;
   for (let i = 0; i < n; i++) {
-    const d = Math.abs(tangents[i].dot(up));
+    const d = Math.abs(_faTangents[i].dot(up));
     if (d < flattest) { flattest = d; seed = i; }
   }
-  const t0 = tangents[seed];
-  let side = new THREE.Vector3().crossVectors(up, t0);
+  const t0 = _faTangents[seed];
+  const side = _faSide.crossVectors(up, t0);
   if (side.lengthSq() < 1e-8) side.set(1, 0, 0);
   side.normalize();
 
   const write = (i, prev) => {
-    const t = tangents[i];
-    const s = prev.clone();
+    const t = _faTangents[i];
+    const f = out ? (dst[i] ??= _allocFrame()) : (dst[i] = _allocFrame());
+    const s = f.side.copy(prev);
     // project the carried axis onto the plane perpendicular to this tangent
     s.addScaledVector(t, -s.dot(t));
     if (s.lengthSq() < 1e-8) s.set(t.z, 0, -t.x);
     s.normalize();
-    const u = new THREE.Vector3().crossVectors(t, s).normalize();
+    const u = f.up.crossVectors(t, s).normalize();
     // `side` points across the tube, `up` away from the belly
-    out[i] = { tangent: t.clone(), side: s.clone(), up: u, normal: s.clone(), binormal: u.clone() };
+    f.tangent.copy(t);
+    f.normal.copy(s);
+    f.binormal.copy(u);
     return s;
   };
   write(seed, side);
-  for (let i = seed + 1; i < n; i++) write(i, out[i - 1].side);
-  for (let i = seed - 1; i >= 0; i--) write(i, out[i + 1].side);
-  return out;
+  for (let i = seed + 1; i < n; i++) write(i, dst[i - 1].side);
+  for (let i = seed - 1; i >= 0; i--) write(i, dst[i + 1].side);
+  if (out) dst.length = n;
+  return dst;
 }
 
 /** resample a polyline to exactly n points, parameterised by arclength */
-export function resample(points, n) {
-  const lens = [0];
-  for (let i = 1; i < points.length; i++) {
-    lens.push(lens[i - 1] + points[i].distanceTo(points[i - 1]));
+export function resample(points, n, out = null) {
+  const m = points.length;
+  _rsLens[0] = 0;
+  for (let i = 1; i < m; i++) {
+    _rsLens[i] = _rsLens[i - 1] + points[i].distanceTo(points[i - 1]);
   }
-  const total = lens[lens.length - 1] || 1;
-  const out = [];
+  const total = _rsLens[m - 1] || 1;
+  const dst = out ?? new Array(n);
   let seg = 0;
   for (let i = 0; i < n; i++) {
     const target = (i / (n - 1)) * total;
-    while (seg < lens.length - 2 && lens[seg + 1] < target) seg++;
+    while (seg < m - 2 && _rsLens[seg + 1] < target) seg++;
     const a = points[seg], b = points[seg + 1];
-    const segLen = lens[seg + 1] - lens[seg] || 1;
-    const f = clamp((target - lens[seg]) / segLen, 0, 1);
-    out.push(new THREE.Vector3().lerpVectors(a, b, f));
+    const segLen = _rsLens[seg + 1] - _rsLens[seg] || 1;
+    const f = clamp((target - _rsLens[seg]) / segLen, 0, 1);
+    if (out) {
+      (dst[i] ??= new THREE.Vector3()).lerpVectors(a, b, f);
+    } else {
+      dst[i] = new THREE.Vector3().lerpVectors(a, b, f);
+    }
   }
-  return out;
+  if (out) dst.length = n;
+  return dst;
 }
 
 /** quadratic bezier through a, control c, end b */

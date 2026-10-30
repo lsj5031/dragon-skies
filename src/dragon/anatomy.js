@@ -48,8 +48,35 @@ export const BODY = {
 
 const _v1 = new THREE.Vector3();
 const _v2 = new THREE.Vector3();
+const _v3 = new THREE.Vector3();
+const _zeroV = new THREE.Vector3(0, 0, 0);
+const _armRoot = new THREE.Vector3();
+const _hipAttach = new THREE.Vector3();
+const _hipPt = new THREE.Vector3();
+const _spanDir = new THREE.Vector3();
+const _chordDir = new THREE.Vector3();
+const _foldTargetDir = new THREE.Vector3();
+const _bow = new THREE.Vector3();
+const _tip = new THREE.Vector3();
+const _legRoot = new THREE.Vector3();
 const UP = new THREE.Vector3(0, 1, 0);
 const IDENT_Q = new THREE.Quaternion();
+const TAIL_ROOT_Q = frameQuat(0, Math.PI, 0, new THREE.Quaternion());
+const _spineQ = new THREE.Quaternion();
+const _neckBaseQ = new THREE.Quaternion();
+const _headLocalQ = new THREE.Quaternion();
+const _wingBaseQ = new THREE.Quaternion();
+const _wingRotQ = new THREE.Quaternion();
+const _restArc = [12, 8, 1, -8, -16, -20, -17, -7];
+const _straightArc = [9, 6, 2, -3, -8, -10, -9, -5];
+const _tailRest = [-4.5, -1.0, 3.0, 7.0, 11.0, 14.5, 17.0, 18.5, 18.5, 16.5, 12.5, 7.0];
+const _TIPS = [
+  [0.98, 0.15],   // leading digit: kinked back at the wrist
+  [0.80, 0.38],
+  [0.56, 0.60],
+  [0.34, 0.79],
+  [0.14, 0.95],
+];
 
 // front pair sits under the chest, rear pair under the hips
 const LEG_ANCHORS = [
@@ -109,6 +136,19 @@ export class DragonRig {
       wingUp: [new THREE.Vector3(), new THREE.Vector3()],
     };
     this._linkBuf = { pos: [], quat: [] };
+    this._torsoBuf = { pos: [], quat: [] };
+    this._neckBuf = { pos: [], quat: [] };
+    this._tailBuf = { pos: [], quat: [] };
+    this._legBuf = { pos: [], quat: [] };
+    this._torsoLinks = Array.from({ length: this.TORSO_N }, () => ({ len: 0, x: 0, y: 0, z: 0 }));
+    this._neckLinks = Array.from({ length: this.NECK_N }, () => ({ len: 0, x: 0, y: 0, z: 0 }));
+    this._tailLinks = Array.from({ length: this.TAIL_N }, () => ({ len: 0, x: 0, y: 0, z: 0 }));
+    this._wingLinks = [{ len: 0, x: 0, y: 0, z: 0 }, { len: 0, x: 0, y: 0, z: 0 }];
+    this._legLinks = [{ len: 0, x: 0, y: 0, z: 0 }, { len: 0, x: 0, y: 0, z: 0 }, { len: 0, x: 0, y: 0, z: 0 }];
+    this._bodyFrames = [];
+    this._flankPath = [new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3()];
+    this._bodyRibIn = [new THREE.Vector3(), new THREE.Vector3()];
+    this._armLeadIn = [new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3()];
     this._tmpQ = new THREE.Quaternion();
     this._tmpQ2 = new THREE.Quaternion();
     this.neckPitchSum = 0;
@@ -124,24 +164,29 @@ export class DragonRig {
 
     // ---------------------------------------------------------------- root
     // pelvis sits at the local origin; the torso chain runs forward
-    const spineQ = frameQuat(0, 0, 0, new THREE.Quaternion());
+    const spineQ = frameQuat(0, 0, 0, _spineQ);
 
     // ---------------------------------------------------------------- torso
-    const torsoLinks = [];
+    const torsoLinks = this._torsoLinks;
+    const torsoLinkLen = BODY.TORSO_LEN * (this.fine ? 1 : 1.45);
     for (let i = 0; i < TO_N; i++) {
       const u = i / (TO_N - 1);
       // gentle arch + breathing + a slow travelling flex
       const base = lerp(1.5, -1.0, u) * DEG;
       const arch = c.torsoArch * lerp(-0.55, 0.85, u) * 0.55;
       const breathe = Math.sin(t * 0.9 - u * 2.2) * 0.006 * (1 - c.flapAmp * 0.6);
-      torsoLinks.push({ len: BODY.TORSO_LEN * (this.fine ? 1 : 1.45), x: base + arch + breathe, y: c.torsoYaw * lerp(0.3, 1.0, u) * 0.28, z: 0 });
+      const L = torsoLinks[i];
+      L.len = torsoLinkLen;
+      L.x = base + arch + breathe;
+      L.y = c.torsoYaw * lerp(0.3, 1.0, u) * 0.28;
+      L.z = 0;
     }
-    const torso = walkChain(new THREE.Vector3(0, 0, 0), spineQ, torsoLinks);
+    const torso = walkChain(_zeroV, spineQ, torsoLinks, this._torsoBuf);
 
     // ---------------------------------------------------------------- neck
     const neckBase = torso.pos[torso.pos.length - 1];
-    const neckBaseQ = torso.quat[torso.quat.length - 1].clone();
-    const neckLinks = [];
+    const neckBaseQ = _neckBaseQ.copy(torso.quat[torso.quat.length - 1]);
+    const neckLinks = this._neckLinks;
     // The reference's neck is the animal's signature: it leaves the shoulders at
     // a steep angle, carries up over a high arch, then turns forward and drops
     // the muzzle. Cumulative pitch runs 30 -> 68 -> 8 degrees.
@@ -156,56 +201,46 @@ export class DragonRig {
     // pitch averaged 30 degrees and parked the skull 0.69 of a torso above the
     // chest — which is why the head overlapped the shoulders and the animal
     // read as neckless from every side. Cumulative here runs 14 -> 28 -> -34.
-    const restArc = [12, 8, 1, -8, -16, -20, -17, -7];
-    const straightArc = [9, 6, 2, -3, -8, -10, -9, -5];
+    const neckLinkLen = BODY.NECK_LEN * (this.fine ? 1 : 1.35);
+    let neckPitch = 0;
     for (let i = 0; i < NE_N; i++) {
       const u = i / (NE_N - 1);
-      const rest = lerp(restArc[Math.round(u * 7)], straightArc[Math.round(u * 7)], c.neckExtend) * DEG;
+      const rest = lerp(_restArc[Math.round(u * 7)], _straightArc[Math.round(u * 7)], c.neckExtend) * DEG;
       const arch = c.neckArch * Math.sin(Math.PI * u) * 20 * DEG;
       // per-link share of the total neck displacement (the chain accumulates,
       // so these are deliberately small)
       const pitch = c.neckPitch * lerp(0.6, 1.5, u) * 0.34;
       const yaw = c.neckYaw * lerp(0.35, 1.35, u) * 0.13 + Math.sin(t * 0.7 + u * 2.0) * 0.012 * (1 - c.alertness);
       const roll = c.neckRoll * Math.sin(Math.PI * u) * 0.15;
-      neckLinks.push({ len: BODY.NECK_LEN * (this.fine ? 1 : 1.35), x: rest + arch + pitch, y: yaw, z: roll });
+      const L = neckLinks[i];
+      L.len = neckLinkLen;
+      L.x = rest + arch + pitch;
+      L.y = yaw;
+      L.z = roll;
+      neckPitch += L.x;
     }
-    const neck = walkChain(neckBase, neckBaseQ, neckLinks);
-    let neckPitch = 0;
-    for (const l of neckLinks) neckPitch += l.x;
+    const neck = walkChain(neckBase, neckBaseQ, neckLinks, this._neckBuf);
     this.neckPitchSum = neckPitch;
 
     // ---------------------------------------------------------------- tail
-    const tailLinks = [];
-    // A slight lift the whole way, not a droop: the painting's tail leaves the
-    // rump above the line of the back and climbs from there.
-    // The painting's tail is the shape that carries its silhouette: it leaves
-    // the rump at a steep angle and sweeps up over the back, so the animal ends
-    // in a raised whip rather than in a level extension of the spine. This arc
-    // summed to 22 degrees — barely a lift — and every profile read as a lizard
-    // with a long tail. Doubled, without letting the last links curl over into
-    // a scorpion's hook.
-    // The painting's tail is the largest shape on the animal: it leaves the
-    // rump and sweeps up in a near-vertical C, curling forward over the back so
-    // that the tip hangs above the shoulders. Summed, this arc turns the tail
-    // through about 145 degrees; the old table summed to 50, which barely lifted
-    // it off the line of the spine and read as a long lizard's tail.
-    // ...and the last three links ease off: at a full 145 degrees the tip hung
-    // out over the rump and, from above, lay across the near wing's membrane.
-    // The painting's hook stops clear of the body.
-    const tailRest = [-4.5, -1.0, 3.0, 7.0, 11.0, 14.5, 17.0, 18.5, 18.5, 16.5, 12.5, 7.0];
+    const tailLinks = this._tailLinks;
+    const tailLinkLen = BODY.TAIL_LEN * (this.fine ? 1 : 1.4);
     for (let i = 0; i < T_N; i++) {
       const u = i / (T_N - 1);
       const idx = Math.round(u * 11);
-      const base = tailRest[idx] * DEG;
+      const base = _tailRest[idx] * DEG;
       const curve = c.tailCurve * Math.sin(Math.PI * u * 0.95) * 20 * DEG;
       const lash = Math.sin(t * 1.35 - u * 3.4) * 0.026 * (0.4 + c.tailLash);
       const pitch = c.tailPitch * lerp(0.4, 1.2, u) * 0.30;
       const yaw = (c.tailYaw * lerp(0.3, 1.6, u)) * 0.10 + lash + Math.sin(t * 0.55 - u * 2.0) * 0.030;
-      tailLinks.push({ len: BODY.TAIL_LEN * (this.fine ? 1 : 1.4), x: base + curve + pitch, y: yaw, z: c.tailRoll * lerp(0.2, 1.0, u) * 0.12 });
+      const L = tailLinks[i];
+      L.len = tailLinkLen;
+      L.x = base + curve + pitch;
+      L.y = yaw;
+      L.z = c.tailRoll * lerp(0.2, 1.0, u) * 0.12;
     }
     // tail hangs off the pelvis pointing backwards: rotate the chain 180 degrees
-    const tailRootQ = frameQuat(0, Math.PI, 0);
-    const tail = walkChain(new THREE.Vector3(0, 0, 0), tailRootQ, tailLinks);
+    const tail = walkChain(_zeroV, TAIL_ROOT_Q, tailLinks, this._tailBuf);
 
     // ---------------------------------------------------------------- assemble body path
     // order: tail tip -> pelvis -> chest -> neck -> head base
@@ -216,7 +251,7 @@ export class DragonRig {
 
     // frames along the assembled spine drive the dorsal blades and let the
     // wings find their attachment points on the flank
-    const bf = framesAlong(j.body);
+    const bf = framesAlong(j.body, UP, this._bodyFrames);
     for (let i = 0; i < this.rings; i++) {
       j.bodyUp[i].copy(bf[i].up);
       j.bodySide[i].copy(bf[i].side);
@@ -226,20 +261,12 @@ export class DragonRig {
     // ---------------------------------------------------------------- head
     const neckEndQ = neck.quat[neck.quat.length - 1];
     const headPos = neck.pos[neck.pos.length - 1];
-    // Head stabilisation: cancel most of the neck's accumulated pitch so the
-    // dragon keeps its eyes on the horizon while the neck swings.
-    //
-    // The sign is the whole thing. A link's `x` is "pitch up", and walkChain
-    // applies it as frameQuat(-x), so the neck's chain ends up rotated by
-    // -Σx about X; the head's own rotation goes in unnegated. Cancelling a
-    // chain pitch of -Σx therefore takes +Σx, not -Σx: with the old minus the
-    // head added a second neck's worth of lift on top of the first and flew
-    // with its muzzle 50 degrees above the horizon in every pose.
     const stab = neckPitch * 0.88;
     const headLocal = frameQuat(
       stab + c.headPitch,
       c.headYaw + Math.sin(t * 0.62) * 0.05 * (1 - c.alertness),
-      c.headRoll + Math.sin(t * 0.9) * 0.03
+      c.headRoll + Math.sin(t * 0.9) * 0.03,
+      _headLocalQ
     );
     j.head.quat.copy(neckEndQ).multiply(headLocal);
     j.head.pos.copy(headPos);
@@ -262,55 +289,37 @@ export class DragonRig {
   _poseWing(w, side, c, t, shoulderBase, bodyQ) {
     const amp = clamp(c.flapAmp, 0, 1.25);
     const p = c.flapPhase + (side > 0 ? 0 : c.flapOffset);
-    const glide = clamp(1 - amp * 0.85, 0, 1);
     const sin = Math.sin(p), cos = Math.cos(p);
-    // an asymmetric stroke: fast, powerful downstroke, patient recovery
-    const down = clamp(-cos, 0, 1) * amp;
 
     // ---- base frame: rotate the chain so +Z points out along the wing
-    const q = bodyQ.clone().multiply(frameQuat(0, side * Math.PI / 2, 0, new THREE.Quaternion()));
+    const q = _wingBaseQ.copy(bodyQ).multiply(frameQuat(0, side * Math.PI / 2, 0, _wingRotQ));
 
     const spread = c.wingSpread;
     const asym = 1 + c.wingAsym * side * 0.07;
 
-    // Phase convention: p = 0 is the top of the recovery, 0..pi is the power
-    // stroke, pi..2pi the recovery. Elevation swings from a raised V above the
-    // back down to well below the belly line.
-    // The reference's arm is nearly level — its whole rise happens in the hand.
-    // A 18-degree arm tilted the membrane plane toward vertical, so from any
-    // three-quarter camera the wing read as a knife edge instead of a sail.
     const elev = 0.015 + c.wingDihedral * (1 - 0.55 * amp) + amp * 0.72 * cos + c.wingLift;
     const sweep = c.wingSweep + amp * (-0.16 * sin) + c.wingFold * 0.55;
     // feathering: the leading edge bites down through the power stroke
     const twist = -amp * 0.34 * sin + c.wingTwist;
 
-    const links = [];
+    const links = this._wingLinks;
     const climb = Math.max(0, -sin);   // the wing is travelling up
     const bend = c.wingFold * 0.9;
 
-    // Wing scale: the reference's wings *dwarf* the body. Measured against the
-    // painting — the far wing's shoulder-to-tip against the nose-to-rump length
-    // — the half span is 1.4 body lengths, where the model was at 0.77. 1.52 is
-    // +7% of span, which puts it at 0.83 without pushing the planform's aspect
-    // (2.33 against the painting's 2.4) any further from the reference.
     const WS = 1.52;
-    // shoulder -> elbow  (the long humerus of the reference's dark leading edge)
-    // The arm carries two thirds of the way out and the hand is the short
-    // outer third: the painting's wrist sits at ~70% of the half span, and
-    // with a wrist at 56% the whole outer wing was one empty triangle.
-    links.push({ len: 1.42 * WS * spread * asym, x: elev, y: side * (sweep + bend * 0.55), z: side * twist });
+    // shoulder -> elbow
+    links[0].len = 1.42 * WS * spread * asym;
+    links[0].x = elev;
+    links[0].y = side * (sweep + bend * 0.55);
+    links[0].z = side * twist;
     // elbow -> wrist
     const el = 0.30 + 0.44 * climb * amp + bend * 0.7;
-    // more elbow sweep than 0.26: at that angle the leading edge came out as
-    // one straight line from shoulder to tip, and a straight leading edge on a
-    // curved trailing one is the whole "paper dart" read
-    // 0.24, not 0.38: at 0.38 the forearm trailed a third of the way back
-    // before the hand even started, so from any three-quarter view the near
-    // wing presented itself edge-on and the far one covered the body. The
-    // painting's arm leaves the shoulder almost straight out to the side and
-    // the sweep lives in the hand.
-    links.push({ len: 1.10 * WS * spread, x: -0.015 + el * 0.16, y: side * (0.24 * spread - 0.18 * amp + c.wingFold * 0.5), z: side * (twist * 0.5 - 0.1 * amp) });
-    const arm = walkChain(shoulderBase.clone().add(_v1.set(side * 0.34, 0.16, 0.10)), q, links, this._linkBuf);
+    links[1].len = 1.10 * WS * spread;
+    links[1].x = -0.015 + el * 0.16;
+    links[1].y = side * (0.24 * spread - 0.18 * amp + c.wingFold * 0.5);
+    links[1].z = side * (twist * 0.5 - 0.1 * amp);
+    const armRoot = _armRoot.copy(shoulderBase).add(_v1.set(side * 0.34, 0.16, 0.10));
+    const arm = walkChain(armRoot, q, links, this._linkBuf);
     w.shoulder.copy(arm.pos[0]);
     w.elbow.copy(arm.pos[1]);
     w.wrist.copy(arm.pos[2]);
@@ -321,53 +330,32 @@ export class DragonRig {
     w.wrist.lerp(_v1.set(side * 0.60, -0.20, 0.18).applyQuaternion(bodyQ).add(shoulderBase), folded);
 
     // ------------------------------------------------------------ the hand
-    // The reference's wing is not an arm with a sail behind it: it is a fan.
-    // Four digits leave the wrist — the leading one continuing the arm, the
-    // other three splitting off toward the trailing edge — and each ends in a
-    // little hooked claw. That stagger is what puts the scallops in the
-    // margin; a single smooth trailing curve reads as a paper dart no matter
-    // how carefully it is shaped. It also fixes the topology: with the digits
-    // ending *inside* the sheet there was no margin to scallop, which is why
-    // the old planform came out a delta.
     const j = this.j;
-    // The painting's membrane does not stop at the hip: its trailing edge runs
-    // back over the first third of the tail. Attaching at the pelvis alone gave
-    // a root chord of 1.2 against a 6-unit half span — a 5:1 blade, where the
-    // reference is nearer 2.4:1.
-    // -5 rather than -4: with the hand lengthened to the painting's proportion
-    // the span outran the chord and the planform went to 2.64 against 2.4. One
-    // more ring's worth of trailing edge — the painting's sheet does run back
-    // over the first third of the tail — puts the aspect back. (At -6 the
-    // chord overshoots to 3.3 and the aspect drops to 2.1.)
     const hipRing = Math.max(0, this.TAIL_N - 5);
-    // On the *flank*, not on the spine: at 0.06 off the midline the sheet ran
-    // through the body's own radius, so the hips and the last third of the
-    // torso were buried under the wing.
-    const hipAttach = j.body[hipRing].clone()
+    const hipAttach = _hipAttach.copy(j.body[hipRing])
       .addScaledVector(j.bodySide[hipRing], side * 0.235)
       .addScaledVector(j.bodyUp[hipRing], -0.03);
     const ribs = w.ribPoints;
     const spans = ribs[0].length;
     const wristQ = arm.quat[2];
     const prof = this.prof;
-    const flankAt = (ri) => j.body[ri].clone()
+    const flankPath = this._flankPath;
+    const writeFlankAt = (ri, dst) => dst.copy(j.body[ri])
       .addScaledVector(j.bodySide[ri], side * (prof ? prof.radii[ri] : 0.3) * 0.96)
       .addScaledVector(j.bodyUp[ri], -(prof ? prof.radiiY[ri] : 0.3) * 0.30);
     const shoulderRing = this.rings - this.NECK_N - 1;
-    const hipFlankPt = flankAt(hipRing);
-    const flankPath = [flankAt(shoulderRing), flankAt(shoulderRing - 4), flankAt(shoulderRing - 8), hipFlankPt];
-    // One material domain on each side of the wrist→hip hinge. Independent
-    // elbow/tip target blends can otherwise exchange sides midway through
-    // folding, even with perfectly flat cloth. Constrain the bones first.
+    writeFlankAt(shoulderRing, flankPath[0]);
+    writeFlankAt(shoulderRing - 4, flankPath[1]);
+    writeFlankAt(shoulderRing - 8, flankPath[2]);
+    const hipFlankPt = writeFlankAt(hipRing, flankPath[3]);
+    // One material domain on each side of the wrist→hip hinge.
     const axis = w.hingeAxis.subVectors(hipFlankPt, w.wrist).normalize();
     const normal = w.hingeNormal.set(side, 0, 0).applyQuaternion(bodyQ);
     normal.addScaledVector(axis, -normal.dot(axis)).normalize();
     w.hingeTangent.crossVectors(axis, normal);
-    // Support the actual curved flank, not a radius-free torso estimate.
-    // In this perpendicular basis each attachment gives x + y*tan(theta) ≤ 0.
-    // Intersect those angular bounds and take the closest outward plane.
     let low = -Infinity, high = Infinity;
-    for (const p of [w.shoulder, ...flankPath.slice(0, -1)]) {
+    for (let fi = -1; fi < 3; fi++) {
+      const p = fi < 0 ? w.shoulder : flankPath[fi];
       const x = (p.x - w.wrist.x) * normal.x + (p.y - w.wrist.y) * normal.y + (p.z - w.wrist.z) * normal.z;
       const y = (p.x - w.wrist.x) * w.hingeTangent.x + (p.y - w.wrist.y) * w.hingeTangent.y + (p.z - w.wrist.z) * w.hingeTangent.z;
       if (y > 0) high = Math.min(high, -x / y);
@@ -383,60 +371,32 @@ export class DragonRig {
     };
     keepSide(w.elbow, -1);
 
-    const hipPt = hipAttach.clone().addScaledVector(_v2.set(side * 0.30, -0.16, -0.16).normalize(), 0.06);
-    const spanDir = _v1.subVectors(w.wrist, w.shoulder).normalize();
-    const chordDir = _v2.subVectors(hipPt, w.wrist);
+    const hipPt = _hipPt.copy(hipAttach).addScaledVector(_v2.set(side * 0.30, -0.16, -0.16).normalize(), 0.06);
+    const spanDir = _spanDir.subVectors(w.wrist, w.shoulder).normalize();
+    const chordDir = _chordDir.subVectors(hipPt, w.wrist);
     // Near full fold the wrist passes the hip, so its geometric chord reverses.
     // Anchor the folded hand aft instead of allowing a cross-spine fan.
-    chordDir.normalize().lerp(new THREE.Vector3(side * 0.12, -0.28, -0.95).normalize(),
+    chordDir.normalize().lerp(_foldTargetDir.set(side * 0.12, -0.28, -0.95).normalize(),
       smoothstep(0.35, 0.85, c.wingFold));
     chordDir.addScaledVector(spanDir, -chordDir.dot(spanDir));
     if (chordDir.lengthSq() < 1e-8) chordDir.set(0, 0, -1);
     chordDir.normalize();
-    const chordLen = clamp(new THREE.Vector3().subVectors(hipPt, w.wrist).dot(chordDir), 0.75, 3.2);
-    // The painting's wrist sits a little past mid-span: 336 px of arm to 306
-    // of hand. At two thirds the arm sheet swallowed the wing and the digit
-    // fan became a corner.
-    //
-    // Measured in *heads* instead, the two lengths are nearly equal — arm 2.6
-    // heads, hand 2.4 — where the model's hand was 1.7. A short hand on a long
-    // arm is the difference between a bat's wing and a hang glider's: the fan
-    // is the part that carries the silhouette.
+    const chordLen = clamp(_v3.subVectors(hipPt, w.wrist).dot(chordDir), 0.75, 3.2);
     const handLen = 2.05 * WS * spread;
 
-    // how far out along the span and how far back along the chord each tip sits
-    // four free digits plus the leading one. The painting's sheet carries four
-    // dark bones across it; with three the inner web was a bare panel.
-    // Measured off the painting's fan: the hand is *swept*, not circular. The
-    // tips used to sit on one radius (lengths 2.6, 2.2, 1.9, 1.7, 1.9), so the
-    // margin came out as a chord of a circle — a slice of pie. In the painting
-    // each digit back from the leading one reaches further back and less far
-    // out, and the web between the last two is the widest on the wing.
-    const TIPS = [
-      [0.98, 0.15],   // leading digit: kinked back at the wrist
-      [0.80, 0.38],
-      [0.56, 0.60],
-      [0.34, 0.79],
-      [0.14, 0.95],
-    ];
-    const bow = _v2.clone().multiplyScalar(0.055);
+    const bow = _bow.copy(chordDir).multiplyScalar(0.055);
     for (let f = 0; f < 5; f++) {
-      const [sf, cf] = TIPS[f];
+      const [sf, cf] = _TIPS[f];
       // folding sweeps the hand back against the body instead of out
       const sl = handLen * sf * (1 - 0.40 * c.wingFold);
       const cl = chordLen * cf * (1 + 0.28 * c.wingFold) + amp * 0.030 * Math.max(0, cos);
-      // the hand lifts out of the wrist, which is where the painting's wing
-      // gets its upward curl — not from the arm. 0.20, not 0.14: at 0.14 the
-      // leading edge ran dead straight from shoulder to tip, and a wing with no
-      // gull bend over the wrist reads as a hang glider however good the
-      // membrane is.
       const rise = (0.20 * sf + 0.10 * Math.max(0, -sin) * amp) * sl;
-      const tip = w.wrist.clone()
+      const tip = _tip.copy(w.wrist)
         .addScaledVector(spanDir, sl)
         .addScaledVector(chordDir, cl)
         .addScaledVector(UP, rise);
       // Stack the hand below the folded forearm sheet, not inside its plane.
-      tip.lerp(new THREE.Vector3(side * (0.55 + f * 0.045), -0.44 - f * 0.035, -2.4 + f * 0.14)
+      tip.lerp(_v3.set(side * (0.55 + f * 0.045), -0.44 - f * 0.035, -2.4 + f * 0.14)
         .applyQuaternion(bodyQ).add(shoulderBase), folded);
       keepSide(tip, 1);
       w.fingers[f][0].copy(w.wrist);
@@ -454,48 +414,21 @@ export class DragonRig {
     // ------------------------------------------------------------ membrane ribs
     // Ribs 0..4 follow the five digits from the wrist; rib 5 returns to the
     // hip. The separate arm sheet meets that wrist→hip body attachment.
-    // The arm sheet already covers shoulder→wrist. Starting the digit web
-    // at the shoulder duplicated that sheet and pierced it during folding.
-    const leadPts = resample(w.fingers[0], spans);
-    for (let i = 0; i < spans; i++) ribs[0][i].copy(leadPts[i]);
-    for (let f = 1; f < 5; f++) {
-      const rs = resample([w.wrist, w.fingers[f][1], w.fingers[f][2], w.fingers[f][3]], spans);
-      for (let i = 0; i < spans; i++) ribs[f][i].copy(rs[i]);
+    for (let f = 0; f < 5; f++) {
+      resample(w.fingers[f], spans, ribs[f]);
     }
-    // The inner edge has to *hug* the flank. A straight line from the wrist to
-    // the hip passes over the back, which draped the sheet across the shoulders
-    // and hid the whole torso from behind.
-    // the silhouette tables live in dragon.js and are handed over to the rig
-    // so it can find the skin it is attaching to
-    // One straight-ish edge from the wrist to the hip, bowed a little outward.
-    // It is the *shared* edge with the arm patch; when it detoured up to the
-    // flank instead, the fan's last panel and the arm patch overlapped and the
-    // two surfaces met at a hard V halfway across the wing.
-    // Straight, because the arm sheet's outer edge has to be this same line:
-    // the seam is the boundary the two patches share.
-    const bodyRib = resample([w.wrist, hipFlankPt], spans);
-    for (let i = 0; i < spans; i++) ribs[5][i].copy(bodyRib[i]);
+    this._bodyRibIn[0].copy(w.wrist);
+    this._bodyRibIn[1].copy(hipFlankPt);
+    resample(this._bodyRibIn, spans, ribs[5]);
 
     // ---- arm / body sheet (the plagiopatagium)
-    // A ruled quad between the arm and the flank: shoulder -> wrist on the
-    // leading edge, shoulder-flank -> hip on the trailing one, and the wrist ->
-    // hip seam closing it outboard. The old version ran the flank rib all the
-    // way *back* to the wrist, so both ribs ended at the same point and the
-    // patch collapsed into a twisted triangle there — which is what put the
-    // hard bright wedge at the wrist in every three-quarter view.
-    const armLead = resample([w.shoulder, w.elbow, w.wrist], spans);
-    const armFlank = resample(flankPath, spans);
-    for (let i = 0; i < spans; i++) {
-      w.armRibs[0][i].copy(armLead[i]);
-      w.armRibs[1][i].copy(armFlank[i]);
-    }
+    this._armLeadIn[0].copy(w.shoulder);
+    this._armLeadIn[1].copy(w.elbow);
+    this._armLeadIn[2].copy(w.wrist);
+    resample(this._armLeadIn, spans, w.armRibs[0]);
+    resample(flankPath, spans, w.armRibs[1]);
 
     // Per-vertex lag: how far behind the bones this patch of sheet trails.
-    // It has to be zero ON the bones and at the trailing edge — keying it to
-    // distance-along-the-rib (as the first version did) let the whole tip lag,
-    // which left every finger sticking out past the membrane as a bare rod.
-    // The slop belongs in the free web: mid-panel, mid-chord, loose near the
-    // body and stiff out at the tips.
     if (!w.lagFrac) {
       const cols = BODY.MEM_COLS;
       const totalCols = (BODY.MEM_RIBS - 1) * cols + 1;
@@ -503,9 +436,6 @@ export class DragonRig {
       for (let cc = 0; cc < totalCols; cc++) {
         const ribF = cc / (totalCols - 1);
         const tcol = (cc % cols) / cols;
-        // A *small* spread around the local value: a wide one shears adjacent
-        // columns apart and shreds the sheet into crumpled facets.
-        // Lower = tighter to the bones (see Membrane.update).
         const shape = 0.85 + 0.15 * Math.sin(Math.PI * tcol);
         for (let kk = 0; kk < spans; kk++) {
           const v = kk / (spans - 1);
@@ -520,6 +450,7 @@ export class DragonRig {
 
   _poseLegs(c, t, j) {
     const F = this.fine ? 1 : 1.3;
+    const links = this._legLinks;
     for (let i = 0; i < 4; i++) {
       const a = LEG_ANCHORS[i];
       const leg = j.legs[i];
@@ -527,34 +458,31 @@ export class DragonRig {
       const sway = Math.sin(t * (a.front ? 1.1 : 0.85) + i * 1.7) * (0.05 + 0.03 * (1 - tuck));
       const reach = a.front ? c.frontLegReach : 0;
 
-      // 1.60 of hind limb on a 1.47 torso hung a pair of stilts off a barrel:
-      // the reference's folded hind leg is about two thirds of the torso's
-      // length, tip of the claws to the hip.
       const l0 = a.front ? 0.30 : 0.48;
       const l1 = a.front ? 0.27 : 0.44;
       const l2 = a.front ? 0.18 : 0.25;
 
-      // the chain starts pointing straight down (-pi/2); positive = swings forward.
-      // tucking folds the knee so the shin tucks back under the belly.
       const DOWN = -Math.PI / 2;
-      // the hind thigh hangs forward of the hip, as the reference's haunch
-      // does; both pairs sit back a little when tucked
       const swing = (a.front ? 0.10 : 0.20) + reach * 0.70 + sway * 0.35;
-      // A *hanging* hind leg is a shallow Z: the thigh drops forward, the shin
-      // comes back under the belly and the foot points down. The old low-tuck
-      // values (knee 1.15 back, ankle 0.55 the same way) folded it into a
-      // squat, so with the new loose hind tuck the whole limb sat inside the
-      // chest's own silhouette and read as an orange patch on the belly.
       const thigh = DOWN + lerp(swing, swing + 0.34, tuck);
       const knee = lerp(0.62, 2.35, tuck) + reach * 0.30 + sway * 0.9;
       const ankle = lerp(0.40, -0.95, tuck) - reach * 0.55 - sway * 0.7;
 
-      const links = [
-        { len: l0 * F, x: thigh, y: a.side * sway * 0.25, z: a.side * (0.16 + 0.10 * tuck) },
-        { len: l1 * F, x: knee, y: a.side * sway * 0.2, z: 0 },
-        { len: l2 * F, x: ankle, y: 0, z: 0 },
-      ];
-      const chain = walkChain(a.pos.clone().add(_v1.set(0, -0.06, 0)), IDENT_Q, links, null);
+      links[0].len = l0 * F;
+      links[0].x = thigh;
+      links[0].y = a.side * sway * 0.25;
+      links[0].z = a.side * (0.16 + 0.10 * tuck);
+      links[1].len = l1 * F;
+      links[1].x = knee;
+      links[1].y = a.side * sway * 0.2;
+      links[1].z = 0;
+      links[2].len = l2 * F;
+      links[2].x = ankle;
+      links[2].y = 0;
+      links[2].z = 0;
+
+      _legRoot.copy(a.pos).add(_v1.set(0, -0.06, 0));
+      const chain = walkChain(_legRoot, IDENT_Q, links, this._legBuf);
       for (let k = 0; k < 4; k++) leg.joints[k].copy(chain.pos[Math.min(k, chain.pos.length - 1)]);
       const footQ = chain.quat[chain.quat.length - 1];
       for (let k = 0; k < 3; k++) {

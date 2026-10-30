@@ -195,8 +195,9 @@ function updateCamera(dt, dragon) {
   const camFloor = Math.max(6, map.heightAt(cam.pos.x, cam.pos.z) + 3.2);
   if (cam.pos.y < camFloor) { cam.pos.y = camFloor; cam.vel.y = Math.max(0, cam.vel.y); }
 
+  const pitchBias = Math.min(0, (dragon?.state.pitch ?? 0) + 0.18) * 2.2;
   const ahead = focus.clone().add(new THREE.Vector3(
-    (dragon?.state.roll ?? 0) * 1.4, 1.6, 2.4).applyQuaternion(q));
+    (dragon?.state.roll ?? 0) * 1.4, 1.6 + pitchBias, 2.4).applyQuaternion(q));
   const acc2 = ahead.clone().sub(cam.look).multiplyScalar(9).addScaledVector(cam.lookVel, -6);
   cam.lookVel.addScaledVector(acc2, dt);
   cam.look.addScaledVector(cam.lookVel, dt);
@@ -285,6 +286,9 @@ let last = performance.now();
 let fpsT = 0, fpsN = 0;
 const fpsEl = document.getElementById('fps');
 const modeEl = document.getElementById('mode');
+const syncModeLabel = () => {
+  if (modeEl) modeEl.textContent = hud?.atlasOpen ? 'atlas' : (tour?.active ? tour.label : camRig.mode);
+};
 
 function frame(now) {
   audio.setPaused(paused || !!hud?.atlasOpen);
@@ -296,7 +300,7 @@ function frame(now) {
   fpsT += dt; fpsN++;
   if (fpsT > 0.5) {
     fpsEl.textContent = `${Math.round(fpsN / fpsT)} fps`;
-    modeEl.textContent = hud?.atlasOpen ? 'atlas' : (tour?.active ? tour.label : camRig.mode);
+    syncModeLabel();
     fpsT = 0; fpsN = 0;
   }
   requestAnimationFrame(frame);
@@ -311,25 +315,35 @@ addEventListener('resize', () => {
 addEventListener('keydown', (e) => {
   const k = e.key.toLowerCase();
   if (e.repeat) return;
-  if (k === 'm') { hud?.toggleAtlas(); return; }
+  if (k === 'm') { hud?.toggleAtlas(); syncModeLabel(); return; }
   if (k === 'escape') {
     if (hud?.atlasOpen) hud.setAtlas(false);
     else if (tour?.active) tour.stop('Free flight');
+    syncModeLabel();
     return;
   }
   if (hud?.atlasOpen) return;
   if (e.target?.closest?.('input, select, textarea') ||
     ((k === ' ' || k === 'enter') && e.target?.closest?.('button'))) return;
-  if (k === 'c') camRig.mode = camRig.mode === 'cinematic' ? 'orbit' : 'cinematic';
-  if (k === 'h') camRig.mode = camRig.mode === 'head' ? 'cinematic' : 'head';
+  if (k === 'c') { camRig.mode = camRig.mode === 'cinematic' ? 'orbit' : 'cinematic'; syncModeLabel(); }
+  if (k === 'h') { camRig.mode = camRig.mode === 'head' ? 'cinematic' : 'head'; syncModeLabel(); }
   if (k === 't') {
     if (tour?.active) tour.stop('Free flight');
     else if (tour?.start(params.get('slice') === 'coastal' ? 'coastal' : 'landmarks')) { camRig.mode = 'cinematic'; snapCamera(); }
+    syncModeLabel();
+  }
+  if (k === 'v') {
+    if (tour?.active && tour.state.coastal) tour.stop('Free flight');
+    else {
+      if (tour?.active) tour.stop();
+      if (tour?.start('coastal')) { camRig.mode = 'cinematic'; snapCamera(); }
+    }
+    syncModeLabel();
   }
   if (k === 'n' && dragon) dragon.newMood();
   if (k === 'f') actions?.press('fire');
   if (k === 'r') actions?.press('roar');
-  if (k === 'e') { tour?.stop(); actions?.press('land'); }
+  if (k === 'e') { tour?.stop(); syncModeLabel(); actions?.press('land'); }
   if (k === 'g') {
     if (!actions?.state.carrying && eggs?.grab(dragon.state.position)) {
       hud?.checkDiscovery(dragon.state.position, eggs.collected);
@@ -390,6 +404,10 @@ function travelTo(place) {
 // ---------------------------------------------------------------- boot
 if (params.get('dragon') !== '0') {
   const { createDragon } = await import('./dragon/dragon.js');
+  const headParam = params.get('head');
+  const headGlb = headParam
+    ? (headParam === 'glb' || headParam === '1' || headParam === 'true' ? '/dragon-head.glb' : headParam)
+    : null;
   dragon = createDragon({
     scene,
     sunDir: SUN_DIR,
@@ -399,7 +417,9 @@ if (params.get('dragon') !== '0') {
     // start off the southern coast, pointed north at the island
     start: new THREE.Vector3(60, 145, 820),
     heading: Math.PI,
+    headGlb,
   });
+  if (headGlb) await dragon.instance.headReady;
 
   eggs = createEggs({ heightAt: map.heightAt });
   scene.add(eggs.group);
@@ -410,8 +430,24 @@ if (params.get('dragon') !== '0') {
     onToast: (t) => hud.toast(t),
   });
 
+  const pitchKeysEl = document.getElementById('pitch-keys');
+  const syncPitchHint = (inv) => {
+    if (pitchKeysEl) {
+      pitchKeysEl.innerHTML = inv
+        ? '<span class="k">W</span> climb <span class="k">S</span> dive'
+        : '<span class="k">W</span> dive <span class="k">S</span> climb';
+    }
+  };
+  const initialInvert = params.get('invert') === '1' || params.get('invert') === 'true';
+  syncPitchHint(initialInvert);
+
   input = createInput({
     enabled: () => !hud?.atlasOpen,
+    invertPitch: initialInvert,
+    onInvert: (inv) => {
+      syncPitchHint(inv);
+      hud?.toast(inv ? 'Pitch: W climb / S dive' : 'Pitch: W dive / S climb', { immediate: true });
+    },
     onBurst: () => dragon?.flapBurst(),
     onMood: () => dragon?.newMood(),
   });
@@ -421,7 +457,8 @@ if (params.get('dragon') !== '0') {
     map,
     places: PLACES,
     playerInput: input.state,
-    onToast: (t) => hud.toast(t),
+    actions,
+    onToast: (t, opts) => hud.toast(t, opts),
   });
 }
 
@@ -430,6 +467,7 @@ step(1 / 120);
 // the rig springs from wherever it was left; start it already behind the dragon
 snapCamera();
 if (params.get('slice') === 'coastal') tour?.start('coastal');
+syncModeLabel();
 render();
 document.getElementById('loading')?.classList.add('gone');
 
@@ -439,7 +477,7 @@ if (import.meta.env.DEV) {
   window.__dragon = dragon;
 window.__ready = true;
 window.__three = { scene, camera, renderer, dragon, camRig, THREE };
-window.__world = { map, marks, eggs, hud, actions, places: PLACES, regions: REGIONS, ocean, rocks, tour };
+window.__world = { map, marks, eggs, hud, actions, places: PLACES, regions: REGIONS, ocean, rocks, tour, input };
 Object.defineProperty(window, '__audio', { get: () => audio.status });
 window.__travel = travelTo;
 window.__teleport = (x, y, z, heading) => {
@@ -593,14 +631,31 @@ window.__log = (seconds = 20, step = 0.25) => {
 };
 
 window.__bench = (frames = 180, sync = false) => {
+  const gl = renderer.getContext();
   const t0 = performance.now();
   for (let i = 0; i < frames; i++) {
     step(FIXED); render();
-    if (sync) renderer.getContext().finish();
+    if (sync) gl.finish();
   }
   const ms = (performance.now() - t0) / frames;
-  return { msPerFrame: +ms.toFixed(2), measurement: sync ? 'forced-sync diagnostic' : 'CPU + GL submission',
-    frames, draws: renderer.info.render.calls, tris: renderer.info.render.triangles };
+  let msSync = ms;
+  if (!sync) {
+    const syncFrames = Math.max(12, Math.min(60, frames));
+    const ts0 = performance.now();
+    for (let i = 0; i < syncFrames; i++) {
+      step(FIXED); render();
+      gl.finish();
+    }
+    msSync = (performance.now() - ts0) / syncFrames;
+  }
+  return {
+    msPerFrame: +ms.toFixed(2),
+    msPerFrameSync: +msSync.toFixed(2),
+    measurement: sync ? 'forced-sync diagnostic' : 'CPU + GL submission',
+    frames,
+    draws: renderer.info.render.calls,
+    tris: renderer.info.render.triangles,
+  };
 };
 window.__benchCpu = (frames = 1200) => {
   const start = performance.now();

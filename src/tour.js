@@ -26,7 +26,7 @@ export const COASTAL_ROUTE = [
   { x: 770, z: 325, name: 'Mint Sea' },
   { x: 535, z: 470, name: 'Southern Archipelago' },
   { x: 285, z: 585, name: 'Sunset Surf' },
-  { x: 80, z: 690, name: 'Southern Coast' },
+  { x: 80, z: 690, name: 'Southern Coast', roar: true },
 ].map(p => ({ ...p, r: 65 }));
 
 /** least-distance ordering of the landmarks from a starting point */
@@ -47,7 +47,7 @@ function nearestNeighbour(places, from) {
   return order;
 }
 
-export function createTour({ dragon, map, places, playerInput, onToast = null }) {
+export function createTour({ dragon, map, places, playerInput, actions = null, onToast = null }) {
   const d = dragon.instance ?? dragon;
   const flight = d.flight;
 
@@ -65,13 +65,14 @@ export function createTour({ dragon, map, places, playerInput, onToast = null })
     altitude: 62,
     coastal: false,
     elapsed: 0,
+    roared: false,
   };
 
   const current = () => state.order[state.index] ?? null;
 
-  function announce() {
+  function announce(immediate = false) {
     const p = current();
-    if (p && onToast) onToast(`${p.name} · ${state.index + 1}/${state.order.length}`);
+    if (p && onToast) onToast(`${p.name} · ${state.index + 1}/${state.order.length}`, { immediate });
   }
 
   function start(kind = 'landmarks') {
@@ -80,6 +81,7 @@ export function createTour({ dragon, map, places, playerInput, onToast = null })
     if (flight.landing) flight.landing = null;
     state.coastal = kind === 'coastal';
     state.elapsed = 0;
+    state.roared = false;
     state.order = state.coastal ? COASTAL_ROUTE : nearestNeighbour(places, flight.position);
     state.index = 0;
     state.active = true;
@@ -91,7 +93,7 @@ export function createTour({ dragon, map, places, playerInput, onToast = null })
     input.sprint = false;
     input.manual = true;
     flight.input = input;
-    announce();
+    announce(true);
     return true;
   }
 
@@ -103,11 +105,16 @@ export function createTour({ dragon, map, places, playerInput, onToast = null })
     input.pitch = 0;
     input.sprint = false;
     input.manual = false;
-    if (reason && onToast) onToast(reason);
+    if (reason && onToast) onToast(reason, { immediate: true });
   }
 
   function advance() {
     state.index = (state.index + 1) % state.order.length;
+    const p = current();
+    if (state.coastal && p?.roar && !state.roared) {
+      state.roared = true;
+      actions?.press('roar');
+    }
     announce();
   }
 
@@ -119,7 +126,11 @@ export function createTour({ dragon, map, places, playerInput, onToast = null })
   function update(dt) {
     if (!state.active) return;
     state.elapsed += dt;
-    if (state.coastal && state.elapsed >= 180 - 1e-7) { stop('Coastal flight complete'); return; }
+    if (state.coastal && state.elapsed >= 180 - 1e-7) {
+      if (!state.roared) { state.roared = true; actions?.press('roar'); }
+      stop('Coastal flight complete');
+      return;
+    }
     state.grace = Math.max(0, state.grace - dt);
     if (!state.order.length) return;
     // A flight key takes the animal back. Checked on the intent layer rather

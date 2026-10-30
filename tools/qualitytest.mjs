@@ -60,14 +60,15 @@ try {
 
   await key('m');
   const before = await ev(() => ({ mode: window.__three.camRig.mode, mood: window.__dragon.instance.flight.mode }));
-  for (const k of ['e', 'f', 'r', 'g', 'c', 'h', 'n', 't', 'a', ' ']) { await key(k); await key(k, false); }
+  for (const k of ['e', 'f', 'r', 'g', 'c', 'h', 'n', 't', 'v', 'i', 'a', ' ']) { await key(k); await key(k, false); }
   const locked = await ev(() => {
     const w = window.__world, f = window.__dragon.instance.flight;
     return { atlas: w.hud.atlasOpen, landing: !!f.landing, firing: w.actions.state.firing,
-      mode: window.__three.camRig.mode, manual: f.input.manual, burst: f.burst, tour: w.tour.active };
+      mode: window.__three.camRig.mode, manual: f.input.manual, burst: f.burst, tour: w.tour.active,
+      invert: Boolean(f.input.invertPitch) };
   });
   check('atlas owns all flight/action input', locked.atlas && !locked.landing && !locked.firing &&
-    !locked.manual && !locked.tour && locked.mode === before.mode && locked.burst <= 0, locked);
+    !locked.manual && !locked.tour && !locked.invert && locked.mode === before.mode && locked.burst <= 0, locked);
   await key('escape');
   await ev(() => window.__teleport(120, 70, 400, Math.PI));
   await key('t'); await key('e');
@@ -163,6 +164,33 @@ try {
   await ev(() => window.__view('face', 3.2)); await shot('head');
   await ev(() => window.__view('fhSide', 3.2)); await shot('head-side');
   await ev(() => window.__view('hero', 16)); await shot('hero');
+  // B-08: WebAudio lifecycle & mute toggle via trusted U gesture.
+  await ev(() => window.__pause(false));
+  await new Promise(r => setTimeout(r, 40));
+  await page.keyboard.press('KeyU');
+  await step(0.1);
+  const audioUnlocked = await ev(() => ({
+    ...window.__audio,
+    label: document.querySelector('#audio-state')?.textContent,
+  }));
+  await page.keyboard.press('KeyU');
+  await step(0.1);
+  const audioMuted = await ev(() => ({
+    ...window.__audio,
+    label: document.querySelector('#audio-state')?.textContent,
+  }));
+  await page.keyboard.press('KeyU');
+  await step(0.1);
+  const audioUnmuted = await ev(() => ({
+    ...window.__audio,
+    label: document.querySelector('#audio-state')?.textContent,
+  }));
+  check('webaudio unlock and U mute toggle',
+    audioUnlocked.unlocked && !audioUnlocked.muted && audioUnlocked.masterGain === 0.32 &&
+    audioUnlocked.sources === 8 && audioUnlocked.label === 'Sound on · U' &&
+    audioMuted.muted && audioMuted.masterGain === 0 && audioMuted.label === 'Sound off · U' &&
+    !audioUnmuted.muted && audioUnmuted.masterGain === 0.32 && audioUnmuted.label === 'Sound on · U',
+    { audioUnlocked, audioMuted, audioUnmuted });
   check('no page errors', errors.length === 0, errors);
   writeFileSync(`${out}/results.json`, JSON.stringify(results, null, 2));
   if (!capture) assert(results.every(r => r.ok !== false), 'quality regressions failed');
