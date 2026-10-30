@@ -184,108 +184,27 @@ export function cgIrisTexture() {
  * - Procedural 3D radial iris stroma & collarette normal relief on the underlying `normal`
  * - Internal caustic & subsurface amber iris glow
  */
+/**
+ * Baseline eye shading, reused verbatim from the 1.0 head. Per independent
+ * review 0938 the CG stroma/clearcoat stack produced a bright radial burst
+ * and reflections that obscured the dark slit pupil. The small hard glint
+ * dot mesh (dragon.js) remains as the single restrained corneal highlight,
+ * so the pupil stays clear.
+ */
 export function createCgEyeMaterial(iTex = cgIrisTexture()) {
-  const m = new THREE.MeshPhysicalMaterial({
-    map: iTex,
-    roughness: 0.24,
-    metalness: 0.0,
-    clearcoat: 0.62,
-    clearcoatRoughness: 0.10,
-    ior: 1.50,
-    reflectivity: 0.98,
-    specularIntensity: 1.0,
-    specularColor: C('#fffdf6'),
-    emissive: C('#6b3808'),
-    emissiveMap: iTex,
-    emissiveIntensity: 0.26,
+  return new THREE.MeshStandardMaterial({
+    map: iTex, roughness: 0.38, metalness: 0.0,
+    emissive: C('#3a1c05'), emissiveMap: iTex, emissiveIntensity: 0.12,
   });
-  m.customProgramCacheKey = () => 'dragon-cg-eye-v2';
-  m.onBeforeCompile = (shader) => {
-    shader.vertexShader = 'varying vec2 vEyeUv;\n' + shader.vertexShader.replace(
-      '#include <begin_vertex>',
-      '#include <begin_vertex>\n  vEyeUv = uv;'
-    );
-    shader.fragmentShader = 'float hideHeight = 0.0;\nvarying vec2 vEyeUv;\n' + shader.fragmentShader
-      .replace(
-        '#include <color_fragment>',
-        /* glsl */ `#include <color_fragment>
-        {
-          vec2 p = (vEyeUv - 0.5) * 2.0;
-          float r = length(p);
-          float ang = atan(p.y, p.x);
-          float pupilMask = smoothstep(0.14, 0.28, abs(p.x) + 0.18 * p.y * p.y);
-          float limbusMask = 1.0 - smoothstep(0.78, 0.98, r);
-          float stromaMask = pupilMask * limbusMask;
-          float fibers = sin(ang * 34.0 + sin(r * 12.0) * 1.2) * 0.65
-                       + cos(ang * 56.0 - r * 16.0) * 0.35;
-          float collarette = exp(-pow((r - 0.34) / 0.09, 2.0));
-          hideHeight = (fibers * 0.0016 + collarette * 0.0024) * stromaMask;
-          // Gentle warm internal iris refraction on the mid-stroma and collarette
-          diffuseColor.rgb *= 1.0 + (0.10 * collarette + 0.05 * max(0.0, fibers)) * stromaMask;
-        }`
-      )
-      .replace(
-        '#include <normal_fragment_maps>',
-        '#include <normal_fragment_maps>\n' + HIDE_NORMAL_CG
-        // Note: clearcoatNormal is intentionally NOT coupled to normal here so the
-        // outer cornea remains a glass-smooth spherical dome over the 3D iris stroma.
-      );
-  };
-  return m;
 }
 
 /**
- * Palpebral Eyelid Rim Material:
- * - Sculpted marginal scale beads along the upper and lower ciliary rims
- * - Wet tear-line sheen and physical clearcoat along the inner lid margin
+ * Baseline eyelid material, reused from the 1.0 head: dark enough to read as
+ * the rim of a socket, warm enough to stay skin (independent review 0938
+ * called out the sculpted/clearcoated lid beads as over-detailed).
  */
 export function createCgLidMaterial() {
-  const m = new THREE.MeshPhysicalMaterial({
-    color: C('#3d2013'),
-    roughness: 0.42,
-    metalness: 0.0,
-    clearcoat: 0.54,
-    clearcoatRoughness: 0.20,
-    ior: 1.48,
-    sheen: 0.38,
-    sheenColor: C('#c97642'),
-    sheenRoughness: 0.40,
-  });
-  m.customProgramCacheKey = () => 'dragon-cg-lid-v1';
-  m.onBeforeCompile = (shader) => {
-    shader.vertexShader = 'varying vec3 vLidPos;\n' + shader.vertexShader.replace(
-      '#include <begin_vertex>',
-      '#include <begin_vertex>\n  vLidPos = position;'
-    );
-    shader.fragmentShader = 'float hideHeight = 0.0;\nfloat hideRoughnessMod = 1.0;\nvarying vec3 vLidPos;\n' + shader.fragmentShader
-      .replace(
-        '#include <color_fragment>',
-        /* glsl */ `#include <color_fragment>
-        {
-          // Palpebral marginal scale tubercles along the ciliary arch
-          float u = vLidPos.z * 210.0 + vLidPos.y * 95.0;
-          float v = vLidPos.x * 240.0;
-          float bead = 0.5 + 0.5 * cos(u) * cos(v * 0.6);
-          float sulcus = smoothstep(0.35, 0.05, bead);
-          hideHeight = (bead - 0.45 * sulcus) * 0.0026;
-          diffuseColor.rgb *= mix(0.72, 1.16, bead);
-          hideRoughnessMod = mix(0.68, 1.35, sulcus);
-        }`
-      )
-      .replace(
-        '#include <roughnessmap_fragment>',
-        '#include <roughnessmap_fragment>\n  roughnessFactor = clamp(roughnessFactor * hideRoughnessMod, 0.14, 0.94);'
-      )
-      .replace(
-        '#include <normal_fragment_maps>',
-        '#include <normal_fragment_maps>\n' + HIDE_NORMAL_CG
-      )
-      .replace(
-        '#include <clearcoat_normal_fragment_maps>',
-        '#include <clearcoat_normal_fragment_maps>\n' + CLEARCOAT_NORMAL_COUPLE
-      );
-  };
-  return m;
+  return new THREE.MeshStandardMaterial({ color: C('#4a281a'), roughness: 0.60, metalness: 0.0 });
 }
 
 /**
@@ -296,27 +215,31 @@ export function createCgLidMaterial() {
  * - Per-scale roughness modulation (glossy scale crowns vs. matte engraved crevices)
  * - Warm subdermal rim scattering and physical clearcoat coupling
  */
+/**
+ * Warm Body Hide Material (`MAT.skin`), post-0938 subtraction pass.
+ * Rejected premise (independent review 0938): more surface relief and
+ * specular detail imply CG quality. The embossed lacquered scale grid
+ * overwhelmed the sculptural volumes. What remains is a matte warm hide:
+ * NO clearcoat, NO scale height relief, NO per-scale roughness polish —
+ * only gentle organic tonal banding and blotching over the vertex-painted
+ * hide, fading cleanly to 0 at the neck seam (`vBodyUv.x >= 0.995`).
+ */
 export function createCgSkinMaterial() {
   const m = new THREE.MeshPhysicalMaterial({
     vertexColors: true,
-    roughness: 0.56,
+    roughness: 0.72,
     metalness: 0.0,
-    clearcoat: 0.30,
-    clearcoatRoughness: 0.28,
-    ior: 1.48,
-    specularIntensity: 0.94,
-    specularColor: C('#ffe8ce'),
-    sheen: 0.42,
+    sheen: 0.25,
     sheenColor: C('#ff9a56'),
-    sheenRoughness: 0.44,
+    sheenRoughness: 0.55,
   });
-  m.customProgramCacheKey = () => 'dragon-cg-skin-v6';
+  m.customProgramCacheKey = () => 'dragon-cg-skin-v7';
   m.onBeforeCompile = (shader) => {
     shader.vertexShader = 'attribute vec3 aSkin;\nvarying vec2 vBodyUv;\nvarying vec3 vSkin;\nvarying vec3 vSkinPos;\n' + shader.vertexShader.replace(
       '#include <begin_vertex>',
       '#include <begin_vertex>\n  vBodyUv = uv;\n  vSkin = aSkin;\n  vSkinPos = position;'
     );
-    shader.fragmentShader = 'float hideHeight = 0.0;\nfloat hideRoughnessMod = 1.0;\nvarying vec2 vBodyUv;\nvarying vec3 vSkin;\nvarying vec3 vSkinPos;\n' + shader.fragmentShader
+    shader.fragmentShader = 'varying vec2 vBodyUv;\nvarying vec3 vSkin;\nvarying vec3 vSkinPos;\n' + shader.fragmentShader
       .replace(
         '#include <color_fragment>',
         /* glsl */ `#include <color_fragment>
@@ -324,116 +247,53 @@ export function createCgSkinMaterial() {
           vec3 sp = vSkinPos;
           float arc = vSkin.x;
           float turn = vSkin.y * 6.2831853;
-          float rowLen = clamp(7.0 / max(vSkin.z, 0.030), 5.0, 34.0);
-
-          float rowAngle = turn;
-          float along = arc * rowLen + sin(rowAngle * 3.4) * 0.12;
-          float around = rowAngle * 7.0 + mod(floor(along), 2.0) * 0.5;
-          vec2 sc = floor(vec2(along, around));
-          vec2 sf = vec2(fract(along), fract(around)) - 0.5;
-          vec2 q = abs(sf) * vec2(1.0, 0.92);
-          float sd = mix(length(q), max(q.x, q.y), 0.62);
-          float rowAA = smoothstep(0.42, 0.92, max(fwidth(along), fwidth(around)));
-
-          float seamRow = smoothstep(0.425, 0.50, abs(sf.x)) * (1.0 - rowAA);
-          float seamCol = smoothstep(0.445, 0.50, abs(sf.y)) * (1.0 - rowAA);
-          float crown = (1.0 - smoothstep(0.05, 0.46, sd)) * (1.0 - rowAA);
-          // Central longitudinal osteoderm keel along each dorsal/lateral scale plate
-          float keel = exp(-pow(sf.y * 5.2, 2.0)) * (1.0 - smoothstep(0.10, 0.42, abs(sf.x))) * (1.0 - rowAA);
 
           float joinFade = 1.0 - smoothstep(0.93, 0.995, vBodyUv.x);
-          seamRow *= joinFade;
-          seamCol *= joinFade;
-          crown *= joinFade;
-          keel *= joinFade;
 
-          // ---- Ventral belly scutes with 3D imbricated plate relief
-          float belly = 1.0 - smoothstep(0.10, 0.27, abs(vBodyUv.y - 0.5));
-          float scutePhase = fract(arc * 17.0 + turn * 0.5);
-          float plate = smoothstep(0.62, 0.36, abs(scutePhase - 0.5));
-          float scuteGroove = smoothstep(0.38, 0.49, abs(scutePhase - 0.5)) * (1.0 - rowAA * 0.7);
-          float sternalSeam = exp(-pow((vBodyUv.y - 0.5) * 42.0, 2.0)) * (1.0 - rowAA * 0.7);
-          plate = mix(0.5, plate, 1.0 - rowAA * 0.7);
-
-          // Combined 3D height field: keeled osteoderms on back/flanks + overlapping scutes on belly
-          float scaleRelief = (crown * 0.0030 + keel * 0.0015 - (seamRow * 0.68 + seamCol * 0.38) * 0.0022);
-          float scuteRelief = (plate * 0.0046 - scuteGroove * 0.0032 - sternalSeam * 0.0018) * joinFade;
-          hideHeight = mix(scaleRelief, scuteRelief, belly * 0.78);
-
-          // Warm crevice AO & specular crown lift
-          float seamAO = clamp(seamRow * 0.38 + seamCol * 0.18, 0.0, 0.46);
-          diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(0.48, 0.24, 0.14), seamAO);
-          diffuseColor.rgb *= 1.0 + crown * 0.055 + keel * 0.045;
-
-          float sh = fract(sin(dot(sc, vec2(127.1, 311.7))) * 43758.5453);
-          diffuseColor.rgb *= mix(1.0, 0.965 + sh * 0.07, (1.0 - rowAA) * joinFade);
-
-          diffuseColor.rgb *= mix(1.0, 0.88 + 0.14 * plate - 0.08 * scuteGroove, belly * 0.75 * joinFade);
-
-          // Spatially varying roughness: polished scale crowns/keels vs. matte interstitial seams
-          float crownPolish = mix(1.0, 0.62 - 0.12 * keel, crown);
-          float seamMatte = clamp(seamRow * 0.85 + seamCol * 0.55 + belly * scuteGroove * 0.75 * joinFade, 0.0, 1.0);
-          hideRoughnessMod = mix(crownPolish, 1.62, seamMatte);
-
-          // ---- Dark dorsolateral banding
+          // ---- Gentle dark dorsolateral tonal banding (colour only, no relief)
           float dorsal = smoothstep(0.15, 0.44, abs(vBodyUv.y - 0.5));
           float neckEnd = smoothstep(0.93, 0.995, vBodyUv.x);
           dorsal *= 1.0 - neckEnd;
           float neckNow = smoothstep(0.56, 0.80, vBodyUv.x) * (1.0 - neckEnd);
           float wrap = mix(dorsal, 0.86, neckNow);
           float band = pow(max(0.0, sin(arc * 15.5 + 1.6)), 1.5);
-          diffuseColor.rgb *= 1.0 - band * wrap * (0.20 + 0.10 * neckNow);
+          diffuseColor.rgb *= 1.0 - band * wrap * (0.12 + 0.06 * neckNow);
           float broad = pow(max(0.0, sin(arc * 4.7 + 1.1)), 1.35);
-          diffuseColor.rgb *= 1.0 - broad * wrap * (0.08 + 0.05 * neckNow);
+          diffuseColor.rgb *= 1.0 - broad * wrap * (0.05 + 0.03 * neckNow);
 
           // ---- Broad organic toning (fades cleanly to 0 at neck seam)
           float blotch = sin(arc * 19.0 + turn * 2.0) * sin(sp.y * 17.0 - arc * 7.0);
-          diffuseColor.rgb *= 1.0 + blotch * 0.045 * joinFade;
+          diffuseColor.rgb *= 1.0 + blotch * 0.03 * joinFade;
         }`
-      )
-      .replace(
-        '#include <roughnessmap_fragment>',
-        '#include <roughnessmap_fragment>\n  roughnessFactor = clamp(roughnessFactor * hideRoughnessMod, 0.18, 0.96);'
-      )
-      .replace(
-        '#include <normal_fragment_maps>',
-        '#include <normal_fragment_maps>\n' + HIDE_NORMAL_CG
-      )
-      .replace(
-        '#include <clearcoat_normal_fragment_maps>',
-        '#include <clearcoat_normal_fragment_maps>\n' + CLEARCOAT_NORMAL_COUPLE
       );
   };
   return m;
 }
 
 /**
- * Sculptural CG Cranial Scale Armor Material (`MAT.skinHead`):
- * - Fades smoothly to 0 at `hp.z <= -0.02` (`back = 1.0`) to preserve 100% neck seam continuity
- * - Multi-zone cranial scale plates (supraorbital/snout polygonal scutes, labial shields, cheek osteoderms)
- * - Deep 3D bevelled scale relief + central keel + per-plate roughness contrast
+ * Warm Cranial Hide Material (`MAT.skinHead`), post-0938 subtraction pass.
+ * Same rejected premise reset as the body: the bevelled cranial scale grid
+ * and its clearcoat overwhelmed the sculpted snout/lids/jaw volumes. Removed
+ * all cell-based scale relief, sulci, per-plate roughness contrast, and
+ * clearcoat. Only a whisper of organic toning remains over the vertex-painted
+ * head, fading smoothly to 0 at the neck boundary (`hp.z <= -0.02`).
  */
 export function createCgSkinHeadMaterial() {
   const m = new THREE.MeshPhysicalMaterial({
     vertexColors: true,
-    roughness: 0.56,
+    roughness: 0.70,
     metalness: 0.0,
-    clearcoat: 0.30,
-    clearcoatRoughness: 0.28,
-    ior: 1.48,
-    specularIntensity: 0.94,
-    specularColor: C('#ffe8ce'),
-    sheen: 0.42,
+    sheen: 0.22,
     sheenColor: C('#ff9a56'),
-    sheenRoughness: 0.44,
+    sheenRoughness: 0.55,
   });
-  m.customProgramCacheKey = () => 'dragon-cg-head-skin-v3';
+  m.customProgramCacheKey = () => 'dragon-cg-head-skin-v4';
   m.onBeforeCompile = (shader) => {
     shader.vertexShader = 'varying vec3 vHeadPos;\n' + shader.vertexShader.replace(
       '#include <begin_vertex>',
       '#include <begin_vertex>\n  vHeadPos = position;'
     );
-    shader.fragmentShader = 'float hideHeight = 0.0;\nfloat hideRoughnessMod = 1.0;\nvarying vec3 vHeadPos;\n' + shader.fragmentShader
+    shader.fragmentShader = 'varying vec3 vHeadPos;\n' + shader.fragmentShader
       .replace(
         '#include <color_fragment>',
         /* glsl */ `#include <color_fragment>
@@ -443,57 +303,10 @@ export function createCgSkinHeadMaterial() {
           float back = 1.0 - smoothstep(-0.14, 0.02, hp.z);
           float mask = 1.0 - back;
 
-          // Anatomical scale size zoning: broader armor plates on brow/snout roof,
-          // finer pebbled osteoderms on cheek/temple
-          float roofZone = smoothstep(0.08, 0.24, hp.y) * smoothstep(0.05, 0.35, hp.z);
-          float freqZ = mix(54.0, 38.0, roofZone);
-          float freqY = mix(62.0, 44.0, roofZone);
-
-          float wob = sin(hp.z * 17.0 + hp.y * 8.0) * 0.30 + sin(hp.y * 27.0) * 0.18;
-          float sx = hp.z * freqZ + wob;
-          float sy = (hp.y * 0.95 + hp.x * 0.5) * freqY + mod(floor(sx), 2.0) * 0.5 + wob * 0.8;
-          vec2 cell = floor(vec2(sx, sy));
-          vec2 f = vec2(fract(sx), fract(sy)) - 0.5;
-          // Polygonal bevelled cranial scute metric (blend of Euclidean and Chebyshev)
-          vec2 q = abs(f) * vec2(1.0, 1.10);
-          float d = mix(length(q), max(q.x, q.y), 0.48);
-
-          float aa = fwidth(sx) + fwidth(sy);
-          float fade = clamp(aa * 1.4 - 0.15, 0.0, 1.0);
-          float scaleMask = (1.0 - fade) * mask;
-
-          float seam = smoothstep(0.35, 0.49, d) * scaleMask;
-          float plateCrown = (1.0 - smoothstep(0.06, 0.45, d)) * scaleMask;
-          float plateKeel = exp(-pow(f.y * 5.0, 2.0)) * (1.0 - smoothstep(0.08, 0.38, abs(f.x))) * scaleMask;
-
-          // Deep 3D cranial scale relief (vanishes to 0 at neck ring via scaleMask -> 0)
-          hideHeight = (plateCrown * 0.0026 + plateKeel * 0.0014 - seam * 0.0022);
-
-          // Warm dark sulci between cranial plates + specular crown lift
-          diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(0.46, 0.22, 0.13), seam * 0.45);
-          diffuseColor.rgb *= 1.0 + plateCrown * 0.075 + plateKeel * 0.045;
-
-          float h = fract(sin(dot(cell, vec2(127.1, 311.7))) * 43758.5453);
-          diffuseColor.rgb *= mix(1.0, 0.92 + h * 0.16, mask);
-
-          // Glossy scale crowns vs. matte sulci (fades to 1.0 at neck seam)
-          hideRoughnessMod = mix(1.0 - 0.42 * plateCrown - 0.10 * plateKeel, 1.68, seam);
-
+          // Whisper-soft organic toning over the vertex paint (no relief, no grid)
           float bl = sin(hp.z * 9.0 + hp.y * 13.0) * sin(hp.x * 17.0 - hp.z * 6.0);
-          diffuseColor.rgb *= 1.0 + bl * 0.05 * mask;
+          diffuseColor.rgb *= 1.0 + bl * 0.03 * mask;
         }`
-      )
-      .replace(
-        '#include <roughnessmap_fragment>',
-        '#include <roughnessmap_fragment>\n  roughnessFactor = clamp(roughnessFactor * hideRoughnessMod, 0.16, 0.96);'
-      )
-      .replace(
-        '#include <normal_fragment_maps>',
-        '#include <normal_fragment_maps>\n' + HIDE_NORMAL_CG
-      )
-      .replace(
-        '#include <clearcoat_normal_fragment_maps>',
-        '#include <clearcoat_normal_fragment_maps>\n' + CLEARCOAT_NORMAL_COUPLE
       );
   };
   return m;
