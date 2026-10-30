@@ -39,7 +39,7 @@ export const BODY = {
   // neck leaves a head's worth of visible column.
   NECK_LEN: 0.175,
   RINGS: 28,          // 12 tail + 6 torso + 8 neck + head base
-  SIDES: 16,
+  SIDES: 32,
   MEM_RIBS: 6,        // leading edge + 4 fingers + the rib back to the hip
   // More columns = a smooth concave margin. At 6 the outer edge was a coarse
   // zigzag between the digital tips, which read as saw teeth.

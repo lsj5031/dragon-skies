@@ -13,6 +13,7 @@ import { PLACES } from './places.js';
 const MATS = {
   stone: { color: PAL.build.stone, roughness: 0.95, flatShading: true },
   stoneDark: { color: PAL.build.stoneDark, roughness: 0.95, flatShading: true },
+  granite: { color: PAL.map.rock, roughness: 0.96, flatShading: true },
   red: { color: PAL.build.red, roughness: 0.9, flatShading: true },
   redDark: { color: PAL.build.redDark, roughness: 0.9, flatShading: true },
   sand: { color: PAL.build.sand, roughness: 0.98, flatShading: true },
@@ -65,6 +66,13 @@ export function createLandmarks({ heightAt, quality = 'high' }) {
 
   function icePalace(x, y, z, rng) {
     const P = at(x, y, z);
+    // Tapered glacial sub-shelf tucked inside the 46..54m upper shelf so it anchors
+    // into the snow slope without sticking out past the ridge
+    add('iceDeep', xform(new THREE.CylinderGeometry(36, 44, 22, 11), P(0, -13.0, 0)));
+    for (let i = 0; i < 7; i++) {
+      const a = (i / 7) * Math.PI * 2 + 0.2;
+      add('iceDeep', xform(new THREE.ConeGeometry(8, 28, 5), P(Math.cos(a) * 34, -12, Math.sin(a) * 34)));
+    }
     // a wide shelf so the crystal cluster reads as a palace on a glacier, not
     // a handful of shards growing out of a slope
     add('iceDeep', xform(new THREE.CylinderGeometry(46, 54, 7, 11), P(0, -2.4, 0)));
@@ -88,7 +96,12 @@ export function createLandmarks({ heightAt, quality = 'high' }) {
 
   function scarletPalace(x, y, z, rng) {
     const P = at(x, y, z);
-    add('redDark', xform(new THREE.CylinderGeometry(23, 27, 8, 8), P(0, -1.5, 0)));
+    // Alpine granite crag + deep curtain-wall ramparts and corner bastions anchoring the keep
+    add('granite', xform(new THREE.CylinderGeometry(24, 31, 28, 9), P(0, -15, 0)));
+    add('redDark', xform(new THREE.CylinderGeometry(23, 27, 10, 8), P(0, -2.5, 0)));
+    for (const [bx, bz] of [[-25, -19], [25, -19], [-25, 19], [25, 19]]) {
+      add('redDark', xform(new THREE.CylinderGeometry(3.4, 5.2, 24, 7), P(bx, -8, bz)));
+    }
     // keep
     add('red', xform(new THREE.BoxGeometry(18, 17, 15), P(0, 9.5, 0)));
     add('redDark', xform(new THREE.BoxGeometry(19.5, 2, 16.5), P(0, 18.5, 0)));
@@ -101,11 +114,11 @@ export function createLandmarks({ heightAt, quality = 'high' }) {
       add('redDark', xform(new THREE.ConeGeometry(5.4, 8, 8), P(tx, 27.5, tz)));
       add('gold', xform(new THREE.ConeGeometry(1.0, 3.2, 4), P(tx, 33, tz)));
     }
-    // outer wall
-    add('redDark', xform(new THREE.BoxGeometry(52, 4, 2.4), P(0, 2, -19)));
-    add('redDark', xform(new THREE.BoxGeometry(52, 4, 2.4), P(0, 2, 19)));
-    add('redDark', xform(new THREE.BoxGeometry(2.4, 4, 38), P(-25, 2, 0)));
-    add('redDark', xform(new THREE.BoxGeometry(2.4, 4, 38), P(25, 2, 0)));
+    // outer curtain walls grounded down into the mountain ridge
+    add('redDark', xform(new THREE.BoxGeometry(52, 20, 2.6), P(0, -6, -19)));
+    add('redDark', xform(new THREE.BoxGeometry(52, 20, 2.6), P(0, -6, 19)));
+    add('redDark', xform(new THREE.BoxGeometry(2.6, 20, 38), P(-25, -6, 0)));
+    add('redDark', xform(new THREE.BoxGeometry(2.6, 20, 38), P(25, -6, 0)));
     for (let i = -10; i <= 10; i += 3.4) {
       add('red', xform(new THREE.BoxGeometry(1.6, 2.4, 1.6), P(i, 5.2, -19)));
       add('red', xform(new THREE.BoxGeometry(1.6, 2.4, 1.6), P(i, 5.2, 19)));
@@ -116,6 +129,7 @@ export function createLandmarks({ heightAt, quality = 'high' }) {
 
   function stronghold(x, y, z, rng) {
     const P = at(x, y, z);
+    add('sandDark', xform(new THREE.CylinderGeometry(21, 32, 36, 8), P(0, -18.5, 0)));
     add('sandDark', xform(new THREE.CylinderGeometry(19, 23, 5, 7), P(0, -1, 0)));
     add('sand', xform(new THREE.BoxGeometry(16, 12, 14), P(0, 6.5, 0)));
     const cren = [];
@@ -135,6 +149,7 @@ export function createLandmarks({ heightAt, quality = 'high' }) {
 
   function dens(x, y, z, rng) {
     const P = at(x, y, z);
+    add('sandDark', xform(new THREE.CylinderGeometry(20, 30, 32, 9), P(0, -16.2, 0)));
     // a huddle of burrow domes and tents
     for (let i = 0; i < 7; i++) {
       const a = rng() * Math.PI * 2;
@@ -162,6 +177,7 @@ export function createLandmarks({ heightAt, quality = 'high' }) {
 
   function gate(x, y, z) {
     const P = at(x, y, z);
+    add('granite', xform(new THREE.BoxGeometry(17, 26, 15), P(0, -12.8, 3.0)));
     // a cut-stone doorway into the mountain
     add('stoneDark', xform(new THREE.BoxGeometry(3.2, 15, 3.2), P(-5.6, 7.5, 0)));
     add('stoneDark', xform(new THREE.BoxGeometry(3.2, 15, 3.2), P(5.6, 7.5, 0)));
@@ -175,6 +191,8 @@ export function createLandmarks({ heightAt, quality = 'high' }) {
 
   function jade(x, y, z) {
     const P = at(x, y, z);
+    add('granite', xform(new THREE.CylinderGeometry(14.2, 19.0, 22, 9), P(0, -11.2, 0)));
+    add('stoneDark', xform(new THREE.CylinderGeometry(13.8, 15.2, 3.2, 9), P(0, -1.2, 0)));
     // standing stones around a jade arch
     for (let i = 0; i < 7; i++) {
       const a = (i / 7) * Math.PI * 2 + 0.3;
@@ -205,6 +223,7 @@ export function createLandmarks({ heightAt, quality = 'high' }) {
 
   function beacon(x, y, z) {
     const P = at(x, y, z);
+    add('granite', xform(new THREE.CylinderGeometry(8.2, 13.5, 22, 9), P(0, -10.5, 0)));
     add('stoneDark', xform(new THREE.CylinderGeometry(7, 9, 4, 9), P(0, 1, 0)));
     add('stone', xform(new THREE.CylinderGeometry(3.2, 4.6, 16, 9), P(0, 10, 0)));
     add('red', xform(new THREE.CylinderGeometry(4.2, 4.4, 2.2, 9), P(0, 17.4, 0)));

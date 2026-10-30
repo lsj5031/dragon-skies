@@ -471,8 +471,8 @@ const SKULL = [
   [ 0.80, 0.257, 0.146, 0.126, 0.52],
   // Carry the descending roof to the pad's shoulder, then turn down over a
   // short steep face with the nostril on the plate above it, not a long dome.
-  [0.860, 0.248, 0.142, 0.122, 0.56],
-  [0.895, 0.244, 0.126, 0.112, 0.60],   // the pad's own shoulder
+  [0.862, 0.247, 0.141, 0.121, 0.55],
+  [0.890, 0.232, 0.118, 0.100, 0.44],   // the pad's own shoulder
   // Three shrinking rings rather than one: a single big drop to a flat end
   // section is what put a cut face on the front of the snout. The muzzle now
   // runs 0.43 of the head past the brow; read off the painting's section it is
@@ -482,8 +482,8 @@ const SKULL = [
   // front of the snout became a flat plate with a ledge under it, which read as
   // a duck's bill from the front: blunt in profile comes from the *depth*
   // holding out to 0.85, not from squaring the tip.
-  [0.912, 0.228, 0.090, 0.086, 0.54],   // the pad's front face
-  [0.926, 0.202, 0.028, 0.062, 0.30],   // blunt tip, still a pad across
+  [0.912, 0.198, 0.084, 0.072, 0.30],   // the pad's front face
+  [0.928, 0.144, 0.036, 0.036, 0.16],   // sculpted rostral tip
 ].map(([z, top, h, w, boxy]) => [z, top, h, w, boxy * 0.65]);
 /** the mouth line: the underside of the skull's section at z */
 function biteAt(z) {
@@ -588,13 +588,30 @@ function buildHead(skinMat, hornMat) {
     radiiY.push(h);
     square.push(sq);
   }
+  const rostralTop = C('#8f5633');
+  const rostralMid = C('#a35e30');
+  const rostralLip = C('#914f27');
   skull.set(path, {
     radii, radiiY, square,
     // The orange cheek begins below the eye; the muzzle's taupe reaches the
     // tooth line. Blend their ramps through the stop instead of painting a
     // hard section boundary onto the otherwise continuous skin.
-    ramp: (i) => CHEEK_RAMP.map(([c, color], j) => [c, color.clone().lerp(
-      MUZZLE_RAMP[j][1], smoothstep(0.27, 0.43, stations[i][0]))]),
+    // Ahead of the tooth line (z > 0.82), the underside rounds up to form the
+    // visible front face of the rostral nose pad rather than the interior roof
+    // of the mouth, so transition out of mouthDeep into warm rostral rust.
+    ramp: (i) => {
+      const z = stations[i][0];
+      const tMuzzle = smoothstep(0.27, 0.43, z);
+      const tTip = smoothstep(0.81, 0.90, z);
+      return CHEEK_RAMP.map(([c, color], j) => {
+        const col = color.clone().lerp(MUZZLE_RAMP[j][1], tMuzzle);
+        if (tTip > 0) {
+          const tipCol = c > 0.2 ? rostralTop : (c > -0.4 ? rostralMid : rostralLip);
+          col.lerp(tipCol, c < -0.2 ? tTip * 0.92 : tTip * 0.45);
+        }
+        return [c, col];
+      });
+    },
     top: C(PAL.dragon.headTop), side: C(PAL.dragon.back), belly: C(PAL.dragon.cheek),
     // flat toning: the head skins gets its detail from the shader lattice,
     // not from per-ring banding, which turned the skull into a drum
@@ -605,14 +622,27 @@ function buildHead(skinMat, hornMat) {
   // around the varying section centers tilted/overlapped the brow rings,
   // whereas every fitted ridge and tooth uses skullSurf's fixed Z sections.
   const skullPos = skull.geometry.attributes.position;
+  const skullCol = skull.geometry.attributes.color;
+  const skullSkin = skull.geometry.attributes.aSkin;
   for (let i = 0; i < rings; i++) {
+    const z = stations[i][0];
+    const w = stations[i][3];
+    const tipFade = 1 - 0.78 * smoothstep(0.84, 0.925, z);
     for (let j = 0; j < skull.sides; j++) {
-      const p = skullSurf(stations[i][0], j / skull.sides * Math.PI * 2).p;
-      skullPos.setXYZ(i * skull.sides + j, p.x, p.y, p.z);
+      const idx = i * skull.sides + j;
+      const p = skullSurf(z, j / skull.sides * Math.PI * 2).p;
+      skullPos.setXYZ(idx, p.x, p.y, p.z);
+      if (skullSkin && z > 0.84) {
+        skullSkin.setZ(idx, w * tipFade);
+      }
     }
   }
   for (const [index, station] of [[skull.capStartAt, stations[0]], [skull.capEndAt, stations.at(-1)]]) {
     if (index >= 0) skullPos.setXYZ(index, 0, station[1] - station[2], station[0]);
+  }
+  if (skull.capEndAt >= 0) {
+    skullCol.setXYZ(skull.capEndAt, rostralMid.r, rostralMid.g, rostralMid.b);
+    if (skullSkin) skullSkin.setXYZ(skull.capEndAt, skullSkin.getX(skull.capEndAt), 0.5, 0.004);
   }
   skull.geometry.computeVertexNormals();
   const skullMesh = new THREE.Mesh(skull.geometry, skinMat);
@@ -636,15 +666,16 @@ function buildHead(skinMat, hornMat) {
   // two steps too light to read as a crease: the lip line and the shadow under
   // the brow both rendered as a warm brown line lying on the face rather than
   // as a cut.
-  const CREASE = C('#3b1d11');
+  const CREASE = C('#4a2214');
   const sculpt = [];
   /** pts: [[z, theta], ...] in skull space; rx across, ry out of the surface */
   const ridge = (pts, rx, ry, top, side, belly, name = 'ridge', sink = 0.010, sides = 7, mirror = 1) => {
-    // Broad plates are part of the skull, not overlapping capped tubes.
+    // Broad plates and facial contours are part of the skull, not overlapping capped tubes.
     // Displace the existing surface along its normal with a smooth falloff.
-    if (['brow', 'nosepad', 'keel'].includes(name)) {
+    if (['brow', 'nosepad', 'keel', 'cheek', 'muzzleedge', 'lip'].includes(name)) {
       const pos = skull.geometry.attributes.position, normals = skull.geometry.attributes.normal;
-      const p = new THREE.Vector3(), n = new THREE.Vector3();
+      const col = skull.geometry.attributes.color;
+      const p = new THREE.Vector3(), n = new THREE.Vector3(), curC = new THREE.Color();
       for (let i = 0; i < pos.count; i++) {
         p.fromBufferAttribute(pos, i);
         const z = p.z;
@@ -656,11 +687,19 @@ function buildHead(skinMat, hornMat) {
         const surface = skullSurf(z, theta).p;
         const width = THREE.MathUtils.lerp(rx[j], rx[j + 1], t);
         const height = THREE.MathUtils.lerp(ry[j], ry[j + 1], t);
-        const d = p.distanceTo(surface) / Math.max(0.001, width);
+        const effW = name === 'muzzleedge' ? width * 2.4 : (name === 'lip' ? width * 2.2 : (name === 'cheek' ? width * 1.45 : width));
+        const d = p.distanceTo(surface) / Math.max(0.001, effW);
         if (d >= 1) continue;
+        const w = (1 - d * d) ** 2;
         n.fromBufferAttribute(normals, i);
-        p.addScaledVector(n, height * (1 - d * d) ** 2);
+        p.addScaledVector(n, height * (name === 'lip' ? 0.35 : 1.0) * w);
         pos.setXYZ(i, p.x, p.y, p.z);
+        // Never touch the neck boundary ring (z <= 0.02) so neck seam colorGap stays 0.
+        if (z > 0.06 && (name === 'muzzleedge' || name === 'cheek' || name === 'lip')) {
+          curC.fromBufferAttribute(col, i);
+          curC.lerp(side, w * (name === 'muzzleedge' ? 0.38 : (name === 'lip' ? 0.34 : 0.26)));
+          col.setXYZ(i, curC.r, curC.g, curC.b);
+        }
       }
       return;
     }
@@ -672,7 +711,7 @@ function buildHead(skinMat, hornMat) {
     // so every ridge ended in a small cream triangle lying on the cheek. Buried
     // ends have no cap to shade.
     const path = pts.map(([z, th], i) => skullSurf(z, th * mirror,
-      i === 0 || i === pts.length - 1 ? sink - 0.030 : sink).p);
+      i === 0 || i === pts.length - 1 ? sink - 0.018 : sink).p);
     const t = new Tube({ rings: path.length, sides, name, capStart: true, capEnd: true });
     t.set(path, {
       radii: rx, radiiY: ry, top, side, belly,
@@ -740,16 +779,15 @@ function buildHead(skinMat, hornMat) {
       [0.008, 0.042, 0.052, 0.008], [0.002, 0.012, 0.013, 0.002],
       TOP, SIDE, SIDE, 'nosepad', 0.004, 7, side);
 
-    // lip: a dark crease along the *bite line*, which is what the mouth
-    // actually is. It used to ride 20-28 degrees up the cheek and converged
-    // only at the snout, so the face carried two dark slashes that never met
-    // the mouth. Keep theta within a few degrees of PI the whole way.
+    // lip: a dark crease along the *outer lip margin* where the cheek meets the
+    // tooth row (theta ~ 2.40..2.54). At theta ~ 3.00 it ran near the midline
+    // of the palate inside the teeth instead of framing the upper lip border.
     ridge([
-      [0.16, 2.96], [0.28, 2.98], [0.40, 3.00], [0.52, 3.02],
-      [0.63, 3.03], [0.72, 3.04], [0.80, 3.05], [0.85, 3.05],
-    ], [0.007, 0.008, 0.008, 0.008, 0.008, 0.007, 0.006, 0.004],
-       [0.006, 0.007, 0.007, 0.007, 0.007, 0.006, 0.005, 0.004],
-       CREASE, CREASE, CREASE, 'lip', -0.001, 5, side);
+      [0.21, 2.38], [0.31, 2.42], [0.42, 2.46], [0.53, 2.49],
+      [0.64, 2.52], [0.73, 2.54], [0.80, 2.56], [0.845, 2.58],
+    ], [0.004, 0.005, 0.0055, 0.0055, 0.005, 0.0045, 0.004, 0.003],
+       [0.004, 0.0045, 0.005, 0.005, 0.0045, 0.004, 0.0035, 0.0025],
+       CREASE, CREASE, CREASE, 'lip', -0.0025, 5, side);
   }
   // nasal keel down the midline of the muzzle, breaking the top plane
   ridge([[0.36, 0.0], [0.48, 0.0], [0.60, 0.0], [0.70, 0.0], [0.78, 0.0], [0.85, 0.0]],
@@ -757,12 +795,14 @@ function buildHead(skinMat, hornMat) {
     [0.004, 0.011, 0.011, 0.010, 0.007, 0.003],
     TOP, SIDE, SIDE, 'keel', 0.004);
 
-  const sculptGeo = mergeGeometries(sculpt, false);
   skull.geometry.computeVertexNormals();
-  for (const gg of sculpt) gg.dispose();
-  const sculptMesh = new THREE.Mesh(sculptGeo, skinMat);
-  sculptMesh.frustumCulled = false;
-  g.add(sculptMesh);
+  if (sculpt.length) {
+    const sculptGeo = mergeGeometries(sculpt, false);
+    for (const gg of sculpt) gg.dispose();
+    const sculptMesh = new THREE.Mesh(sculptGeo, skinMat);
+    sculptMesh.frustumCulled = false;
+    g.add(sculptMesh);
+  }
 
   // ---- lower jaw, hinged where the mouth line meets the skull ----------
   const jawPivot = new THREE.Group();
@@ -816,31 +856,16 @@ function buildHead(skinMat, hornMat) {
   chinMesh.frustumCulled = false;
   jawPivot.add(chinMesh);
 
-  // ---- mouth: a narrow dark wedge *inside* the bite, never wider than it
-  // The cavity is hung off the bite line, not off fixed heights: any part of it
-  // that rises above `top - 2*halfHeight` is outside the skull's solid and
-  // shows through the cheek as a slab of red.
+  // ---- mouth: a narrow dark palatal vault *inside* the upper skull
+  // Seated at biteAt(z) + radiiY[idx] + 0.004 so its bottom floor sits strictly
+  // above the upper lip margin and never hangs down into the open mouth gap.
   const cav = new Tube({ rings: 6, sides: 10, name: 'mouth', capStart: true, capEnd: true });
+  const cavRadiiY = [0.036, 0.036, 0.032, 0.026, 0.018, 0.010];
   cav.set(
-    // Back to z=0.05, i.e. all the way to the hinge. Starting at 0.18 left the
-    // mouth's *corner* unsealed, and with the jaw down that corner was a wedge
-    // of open air with the sea showing through it.
-    [0.05, 0.20, 0.36, 0.52, 0.66, 0.79].map((z) => new THREE.Vector3(0, biteAt(z) - 0.040, z)),
+    [0.14, 0.25, 0.38, 0.52, 0.65, 0.77].map((z, idx) => new THREE.Vector3(0, biteAt(z) + cavRadiiY[idx] + 0.004, z)),
     {
-      // kept well inside the bite: a cavity wider than the jaw shows through
-      // the hinge as a hole in the side of the head. Tall enough to fill the
-      // *open* gape, though: at 0.14 of vertical extent the jaw swung away from
-      // a thin red slot and left the sky visible between them.
-      // Wide enough at the back to reach the *lips*. A cavity kept well inboard
-      // of the cheek sealed the middle of the mouth but left the corners open:
-      // with the jaw down there was a sliver of sky visible between the lips
-      // where the red wedge stopped short of them.
-      // Elliptical, not boxy. The cave has to reach the lips, which sit at the
-      // section's widest point, so an ellipse is exactly right — its corners
-      // pull in, and a square one pushed the mouth's interior out through the
-      // cheek as a red patch at the jaw's hinge.
-      radii: [0.212, 0.200, 0.176, 0.146, 0.090, 0.033],
-      radiiY: [0.115, 0.108, 0.100, 0.092, 0.074, 0.038],
+      radii: [0.106, 0.110, 0.102, 0.088, 0.068, 0.034],
+      radiiY: cavRadiiY,
       top: C(PAL.dragon.mouth), side: C('#5f2320'), belly: C('#4a1a18'),
       stripe: new Array(6).fill(0.10),
     }
@@ -903,32 +928,33 @@ function buildHead(skinMat, hornMat) {
   const N_UP = 12, N_LO = 11;
   // The profile runs nose→hinge, but tooth stations below run hinge→nose.
   // Reverse its input, not the roots: otherwise the rear corner gets the fangs.
-  const fang = (t, front) => front * (0.52 + 0.48 * Math.exp(-Math.pow((t - 0.055) / 0.115, 2))) * (1 - 0.16 * t);
+  const fang = (t, front) => front * (0.46 + 0.54 * Math.exp(-Math.pow((t - 0.055) / 0.115, 2))) * (1 - 0.24 * t);
   for (let side = -1; side <= 1; side += 2) {
     for (let i = 0; i < N_UP; i++) {
       const t = i / (N_UP - 1);
       // uneven spacing as well as uneven length: a metronome row of teeth is
       // what makes a jaw look like a zipper
-      const z = 0.19 + t * 0.64 + Math.sin(i * 1.9) * 0.014;
+      const z = 0.235 + t * 0.605 + Math.sin(i * 1.9) * 0.010;
       const w = sampleTable(SKULL, z, 3);
       const bite = sampleTable(SKULL, z, 1) - sampleTable(SKULL, z, 2) * 2;
       const jw = sampleTable(JAW, Math.max(0, z - 0.14), 3);
-      const s = fang(1 - t, 0.064) * (0.80 + 0.20 * Math.sin(i * 2.7 + 1.1));
-      const dir = new THREE.Vector3(side * -0.09, -1, 0.19);
+      const s = fang(1 - t, 0.064) * (0.82 + 0.18 * Math.sin(i * 2.7 + 1.1));
+      const dir = new THREE.Vector3(side * -0.08, -1, 0.19);
+      const archW = Math.min(w * 0.62, jw * 0.74, 0.044 + 0.062 * Math.pow(1 - t, 0.85));
       uppers.push({
-        m: coneXform(new THREE.Vector3(side * Math.min(w * 0.58, jw * 0.68), bite + 0.012, z), dir,
+        m: coneXform(new THREE.Vector3(side * archW, bite + 0.012, z), dir,
           new THREE.Vector3(0, 0, 1), s),
       });
     }
     for (let i = 0; i < N_LO; i++) {
       const t = i / (N_LO - 1);
-      const z = 0.11 + t * 0.60 + Math.sin(i * 2.2 + 0.8) * 0.013;
+      const z = 0.135 + t * 0.555 + Math.sin(i * 2.2 + 0.8) * 0.009;
       const w = sampleTable(JAW, z, 3);
       const bite = sampleTable(JAW, z, 1);
-      const s = fang(1 - t, 0.054) * (0.78 + 0.22 * Math.sin(i * 3.1 + 0.4));
-      const dir = new THREE.Vector3(side * -0.08, 1, 0.16);
+      const s = fang(1 - t, 0.054) * (0.80 + 0.20 * Math.sin(i * 3.1 + 0.4));
+      const dir = new THREE.Vector3(side * -0.07, 1, 0.16);
       lowers.push({
-        m: coneXform(new THREE.Vector3(side * w * 0.84, bite - 0.012, z), dir,
+        m: coneXform(new THREE.Vector3(side * w * 0.78, bite - 0.012, z), dir,
           new THREE.Vector3(0, 0, 1), s),
       });
     }
@@ -1186,13 +1212,41 @@ function buildHead(skinMat, hornMat) {
   // iris at this gauge reads as a cartoon googly eye however good the texture.
   capGeo.scale(1.16, 0.66, 0.80);
   capGeo.rotateX(Math.PI / 2);   // dome outward (+Z), not into the skull
-  // upper lid: an arc that reaches *over* the iris, which is what makes the
-  // eye read as lidded rather than as a painted almond
-  const lidGeo = new THREE.TorusGeometry(0.0390, 0.0128, 8, 22, Math.PI * 0.66);
-  lidGeo.rotateZ(Math.PI * 0.13);
-  lidGeo.scale(1.16, 0.62, 1);
-  lidGeo.translate(0, 0.001, 0.005);
-  const glintGeo = new THREE.SphereGeometry(0.0018, 8, 6);
+  // Remap UVs from equirectangular (phi, theta) to planar corneal projection
+  // so irisTexture()'s vertical slit pupil and radial fibres sit at the centre
+  // of the dome and the dark limbus ring frames the outer perimeter.
+  {
+    const p = capGeo.attributes.position;
+    const uv = capGeo.attributes.uv;
+    const rx = 0.052 * Math.sin(0.60) * 1.16;
+    const ry = 0.052 * Math.sin(0.60) * 0.80;
+    for (let i = 0; i < p.count; i++) {
+      const u = 0.5 + (p.getX(i) / rx) * 0.48;
+      const v = 0.5 + (p.getY(i) / ry) * 0.48;
+      uv.setXY(i, u, v);
+    }
+    uv.needsUpdate = true;
+  }
+  // upper + lower lids: a heavy upper arc that reaches *over* the iris plus a
+  // slender lower rim closing the socket floor so the eye sits inside a clean
+  // reptilian lid frame. Built per side so the anterior tilt toward the snout
+  // is symmetrical without negative-determinant scaling.
+  const makeLidForSide = (side) => {
+    const antTilt = -side * 0.05;
+    const upper = new THREE.TorusGeometry(0.0305, 0.0096, 9, 24, Math.PI * 1.18);
+    upper.rotateZ(-Math.PI * 0.09 + antTilt);
+    upper.scale(1.16, 0.74, 1.15);
+    upper.translate(0, 0.001, 0.027);
+    const lower = new THREE.TorusGeometry(0.0298, 0.0070, 8, 20, Math.PI * 1.12);
+    lower.rotateZ(-Math.PI * 1.06 + antTilt);
+    lower.scale(1.15, 0.70, 1.05);
+    lower.translate(0, -0.001, 0.026);
+    const merged = mergeGeometries([upper, lower], false);
+    upper.dispose();
+    lower.dispose();
+    return merged;
+  };
+  const glintGeo = new THREE.SphereGeometry(0.0032, 8, 6);
 
   const caps = [], lids = [], glints = [];
   for (let side = -1; side <= 1; side += 2) {
@@ -1220,10 +1274,11 @@ function buildHead(skinMat, hornMat) {
       .setPosition(pos);
 
     caps.push(capGeo.clone().applyMatrix4(m));
-    lids.push(lidGeo.clone().applyMatrix4(m));
-    // catchlight: one small hard dot, up and forward of the pupil
+    const sideLid = makeLidForSide(side);
+    lids.push(sideLid.applyMatrix4(m));
+    // catchlight: one small hard dot on the outer cornea surface, up and forward of the pupil
     const gl = glintGeo.clone();
-    gl.applyMatrix4(m.multiply(new THREE.Matrix4().makeTranslation(0.008, 0.007, 0.012)));
+    gl.applyMatrix4(m.clone().multiply(new THREE.Matrix4().makeTranslation(-0.007 * side, 0.006, 0.0355)));
     glints.push(gl);
   }
 
@@ -1237,7 +1292,7 @@ function buildHead(skinMat, hornMat) {
   glintMesh.frustumCulled = false;
   g.add(glintMesh);
   for (const q of [...caps, ...lids, ...glints]) q.dispose();
-  capGeo.dispose(); lidGeo.dispose(); glintGeo.dispose();
+  capGeo.dispose(); glintGeo.dispose();
 
   // the jaw is its own pivot, so it has to be attached: it was built, animated
   // and never added, which left the head with a permanent red gap where its
@@ -1631,7 +1686,7 @@ export class Dragon {
         // 0.040 against a 0.170 arm, i.e. two thirds of the arm's gauge, so
         // every wing read as a fan of four fat bones rather than as a sail
         // stretched on a frame.
-        const rr = [0.058, 0.048, 0.038, 0.029, 0.020];
+        const rr = [0.038, 0.045, 0.036, 0.028, 0.019];
         w.fingers[f].set(pts, {
           radii: rr, radiiY: rr.map((r) => r * 0.85),
           top: this._boneTop ??= C(PAL.dragon.boneLit),
@@ -1668,7 +1723,7 @@ export class Dragon {
         // 0.22 of bow, not 0.10: the plagiopatagium is the biggest pale panel on
         // the animal and at a tenth of a unit of sag it lit as a single flat
         // plane with one hard crease across it, which is what read as paper.
-        scallop: 0, lagLambda: 42, sag: 0.22, ripple: 0.13,
+        scallop: 0, lagLambda: 42, sag: 0.22, ripple: 0.13, isArm: true,
         cNear: C(PAL.dragon.membrane), cFar: C(PAL.dragon.membraneDeep),
         cEdge: C(PAL.dragon.membraneEdge), cDeep: C(PAL.dragon.membraneRoot),
         cVein: C(PAL.dragon.membraneVein),

@@ -256,6 +256,7 @@ function step(dt) {
     eggs?.update(dt);
     hud?.checkDiscovery(dragon.state.position, eggs?.collected ?? 0);
     hud?.update(dt, dragon.state.position, dragon.state.heading);
+    map.updateShadow?.(dragon);
   } else {
     hud?.update(dt, null, 0);
   }
@@ -263,6 +264,7 @@ function step(dt) {
 }
 
 function render() {
+  map.updateShadow?.(dragon);
   sky.update(0, camera);
   renderer.render(scene, camera);
 }

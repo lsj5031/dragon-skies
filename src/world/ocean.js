@@ -132,9 +132,13 @@ export function createOcean({ size = 5200, segments = 420, sunDir, center = new 
           chop = (n1 * 0.5 + n2 * 0.3 + n3 * 0.4 + n4 * 0.3);
         }
 
-        // ---- body colour: deep troughs, pale jade crests
-        vec3 col = mix(uDeep, uMid, smoothstep(-1.6, 0.5, vCrest));
-        col = mix(col, uShallow, smoothstep(0.55, 1.8, vCrest) * 0.75);
+        // ---- body colour: organic FBM-modulated swells + coastal turquoise shallows
+        float swellN = fbm(vWorld.xz * 0.0085 + vec2(uTime * 0.015, -uTime * 0.012));
+        float coast = 1.0 - smoothstep(420.0, 980.0, length(vWorld.xz * vec2(0.82, 1.08)));
+        float crestMod = vCrest + (swellN - 0.48) * 1.35 + chop * 0.35;
+        vec3 col = mix(uDeep, uMid, smoothstep(-1.75, 0.85, crestMod));
+        float shallowMix = smoothstep(0.78, 2.25, crestMod) * (0.26 + 0.46 * coast) + coast * 0.22 * smoothstep(-0.6, 0.9, crestMod);
+        col = mix(col, uShallow, clamp(shallowMix, 0.0, 0.72));
         float fres = pow(1.0 - clamp(dot(N, V), 0.0, 1.0), 3.2);
         col = mix(col, uSeaHaze, fres * 0.55);
 

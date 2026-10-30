@@ -280,6 +280,71 @@ export function createMap({ quality = 'high' } = {}) {
     return lerp(lerp(a, b, tx), lerp(c, e, tx), tz);
   }
 
+  // ---- carve monotonically descending river gorge into heightfield ------
+  // Without a monotonically descending bed, the spline crosses mountain spurs
+  // where the terrain rises and falls, leaving a flat ribbon floating high in
+  // the air across valleys or climbing uphill over ridges.
+  const rCurve = new THREE.CatmullRomCurve3(RIVER_CTRL.map(([x, z]) => new THREE.Vector3(x, 0, z)));
+  const rFineN = 180;
+  const rFine = [];
+  for (let i = 0; i < rFineN; i++) {
+    const t = i / (rFineN - 1);
+    const p = rCurve.getPoint(t);
+    const tan = rCurve.getTangent(t);
+    const nx = -tan.z, nz = tan.x;
+    const meander = Math.sin(t * Math.PI * 2.7 + 0.4) * 2.8;
+    const flare = 1 + 0.9 * Math.pow(smoothstep(0.84, 1.0, t), 1.5);
+    const rw = (2.4 + 5.2 * t) * flare * smoothstep(0.0, 0.07, t);
+    const rx = p.x + nx * meander, rz = p.z + nz * meander;
+    rFine.push({ x: rx, z: rz, nx, nz, w: rw, t, rawH: heightAt(rx, rz), bedY: 0 });
+  }
+  // Smooth downstream envelope so the riverbed never climbs uphill
+  let runY = Math.min(54, rFine[0].rawH - 2.2);
+  for (let i = 0; i < rFineN; i++) {
+    const f = rFine[i];
+    const target = Math.min(f.rawH - 1.8, 54 * Math.pow(1 - f.t, 1.35) + 0.4);
+    runY = Math.min(runY - 0.06, Math.max(0.35, target));
+    f.bedY = runY;
+  }
+  for (let pass = 0; pass < 4; pass++) {
+    for (let i = 1; i < rFineN - 1; i++) {
+      rFine[i].bedY = Math.min(rFine[i - 1].bedY - 0.03,
+        0.25 * rFine[i - 1].bedY + 0.5 * rFine[i].bedY + 0.25 * rFine[i + 1].bedY);
+    }
+  }
+  for (let j = 0; j < N; j++) {
+    const z = z0 + (j / seg) * d;
+    if (z < -280 || z > 180) continue;
+    for (let i = 0; i < N; i++) {
+      const x = x0 + (i / seg) * w;
+      if (x < -40 || x > 760) continue;
+      const k = j * N + i;
+      const h0 = heights[k];
+      if (h0 < 2.2) continue;
+      let bestD = 1e9, bestF = null;
+      for (let m = 0; m < rFineN; m++) {
+        const f = rFine[m];
+        const dist = Math.hypot(x - f.x, z - f.z);
+        if (dist < bestD) { bestD = dist; bestF = f; }
+      }
+      if (!bestF) continue;
+      const chW = Math.max(bestF.w * 2.7, 24.0);
+      const valW = Math.max(bestF.w * 5.2, 64.0);
+      if (bestD < valW) {
+        const gorgeInland = smoothstep(2.2, 7.5, h0);
+        let carvedH = h0;
+        if (bestD <= chW) {
+          const u = bestD / chW;
+          carvedH = bestF.bedY + Math.pow(u, 3) * 0.9;
+        } else {
+          const s = Math.pow(smoothstep(chW, valW, bestD), 1.55);
+          carvedH = lerp(bestF.bedY + 0.9, h0, s);
+        }
+        heights[k] = lerp(h0, Math.min(h0, carvedH), gorgeInland);
+      }
+    }
+  }
+
   const slopeAt = (x, z) => {
     const dx = heightAt(x + 2, z) - heightAt(x - 2, z);
     const dz = heightAt(x, z + 2) - heightAt(x, z - 2);
@@ -338,13 +403,13 @@ export function createMap({ quality = 'high' } = {}) {
   });
   // per-pixel grain: at 7 m between vertices the colours alone read as poured
   // clay, so a little world-space noise breaks up the smooth gradients
-  terrainMat.customProgramCacheKey = () => 'terrain-grain-v1';
+  terrainMat.customProgramCacheKey = () => 'terrain-grain-v2';
   terrainMat.onBeforeCompile = (shader) => {
-    shader.vertexShader = 'varying vec3 vWPos;\n' + shader.vertexShader.replace(
+    shader.vertexShader = 'varying vec3 vWPos;\nvarying vec3 vWNrm;\n' + shader.vertexShader.replace(
       '#include <begin_vertex>',
-      '#include <begin_vertex>\n  vWPos = (modelMatrix * vec4(position, 1.0)).xyz;'
+      '#include <begin_vertex>\n  vWPos = (modelMatrix * vec4(position, 1.0)).xyz;\n  vWNrm = normalize(mat3(modelMatrix) * normal);'
     );
-    shader.fragmentShader = 'varying vec3 vWPos;\n' + shader.fragmentShader.replace(
+    shader.fragmentShader = 'varying vec3 vWPos;\nvarying vec3 vWNrm;\n' + shader.fragmentShader.replace(
       '#include <color_fragment>',
       /* glsl */ `#include <color_fragment>
       {
@@ -352,9 +417,14 @@ export function createMap({ quality = 'high' } = {}) {
         float broad = sin(q.x * 0.043 + sin(q.y * 0.031) * 1.7) * sin(q.y * 0.037 + 1.3);
         float mid = sin(q.x * 0.13 + q.y * 0.07) * sin(q.y * 0.17 - q.x * 0.05 + 2.1);
         float fine = sin(q.x * 0.61 + q.y * 0.37) * sin(q.y * 0.53 - q.x * 0.29);
-        diffuseColor.rgb *= 1.0 + broad * 0.045 + mid * 0.028 + fine * 0.012;
-        // valleys a touch cooler and darker than the ridges
-        diffuseColor.rgb *= 0.955 + smoothstep(-10.0, 150.0, vWPos.y) * 0.05;
+        float steep = 1.0 - clamp(vWNrm.y, 0.0, 1.0);
+        // Sedimentary rock stratification along steep cliffs and mountain faces
+        float strata = sin(vWPos.y * 0.55 + broad * 2.4 + sin(q.x * 0.09 - q.y * 0.08) * 1.6);
+        float cliffBand = smoothstep(0.18, 0.52, steep) * strata * 0.075;
+        diffuseColor.rgb *= 1.0 + broad * 0.052 + mid * 0.032 + fine * 0.015 + cliffBand;
+        // Warm golden sunlight grazing on upper slopes, cooler ambient shadow in deep valleys
+        float alt = smoothstep(-8.0, 155.0, vWPos.y);
+        diffuseColor.rgb *= vec3(0.945 + alt * 0.075, 0.950 + alt * 0.055, 0.965 + alt * 0.030);
       }`
     );
   };
@@ -363,64 +433,90 @@ export function createMap({ quality = 'high' } = {}) {
   terrain.frustumCulled = false;
   group.add(terrain);
 
-  // ---- river / delta
+  // ---- river / delta: grounded 5-column ribbon inside the carved gorge
   const ribPos = [];
+  const ribCol = [];
   const ribIdx = [];
-  for (let i = 0; i < RIVER.length; i++) {
-    const [x, z, rw] = RIVER[i];
-    const cw = Math.max(rw * 1.6, 14);
-    const width = cw * 0.72;
-    const [ax, az] = RIVER[Math.max(0, i - 1)];
-    const [bx, bz] = RIVER[Math.min(RIVER.length - 1, i + 1)];
-    const dx = bx - ax, dz = bz - az;
-    const len = Math.hypot(dx, dz) || 1;
-    const nx = -dz / len, nz = dx / len;
-    // Sit the surface at the highest point of the valley rim. Any lower and the
-    // interpolated bed pokes through the flat ribbon between cross-sections,
-    // which reads as a chain of ponds instead of a river.
-    let bank = -Infinity;
-    for (const a of [0, Math.PI / 2, Math.PI, -Math.PI / 2]) {
-      const ca = Math.cos(a), sa = Math.sin(a);
-      bank = Math.max(bank, heightAt(x + ca * width * 1.1, z + sa * width * 1.1));
+  const cDeep = new THREE.Color('#1f6f8b');
+  const cMid = new THREE.Color(PAL.map.river);
+  const cBank = new THREE.Color('#78c6d4');
+  const colsAcross = 5;
+  for (let i = 0; i < rFine.length; i++) {
+    const f = rFine[i];
+    const width = Math.max(f.w * 1.38, 12.0);
+    let hMax = f.bedY;
+    for (const frac of [-1.05, -0.7, -0.35, 0, 0.35, 0.7, 1.05]) {
+      hMax = Math.max(hMax, heightAt(f.x + f.nx * width * frac, f.z + f.nz * width * frac));
     }
-    const y = Math.max(1.0, bank - 0.28);
-    ribPos.push(x + nx * width, y, z + nz * width, x - nx * width, y, z - nz * width);
+    const yWater = Math.max(0.92, hMax + 0.95);
+    for (let c = 0; c < colsAcross; c++) {
+      const s = (c / (colsAcross - 1)) * 2 - 1; // -1 .. +1
+      const wx = f.x + f.nx * width * s;
+      const wz = f.z + f.nz * width * s;
+      const edgeT = Math.abs(s);
+      const wy = Math.max(heightAt(wx, wz) + 0.65, edgeT > 0.8 ? Math.max(0.85, yWater - 0.10) : yWater);
+      ribPos.push(wx, wy, wz);
+      const colMix = edgeT < 0.45
+        ? cDeep.clone().lerp(cMid, edgeT / 0.45)
+        : cMid.clone().lerp(cBank, (edgeT - 0.45) / 0.55 * 0.65);
+      ribCol.push(colMix.r, colMix.g, colMix.b);
+    }
     if (i > 0) {
-      const a = (i - 1) * 2;
-      ribIdx.push(a, a + 2, a + 1, a + 1, a + 2, a + 3);
+      const base = (i - 1) * colsAcross;
+      for (let c = 0; c < colsAcross - 1; c++) {
+        const a = base + c, b = a + 1, d0 = a + colsAcross, d1 = d0 + 1;
+        ribIdx.push(a, d0, b, b, d0, d1);
+      }
     }
   }
   const ribGeo = new THREE.BufferGeometry();
   ribGeo.setAttribute('position', new THREE.Float32BufferAttribute(ribPos, 3));
+  ribGeo.setAttribute('color', new THREE.Float32BufferAttribute(ribCol, 3));
   ribGeo.setIndex(ribIdx);
   ribGeo.computeVertexNormals();
   const river = new THREE.Mesh(ribGeo, new THREE.MeshStandardMaterial({
-    color: new THREE.Color(PAL.map.river), roughness: 0.16, metalness: 0.2,
-    transparent: true, opacity: 0.86, side: THREE.DoubleSide,
+    vertexColors: true, roughness: 0.14, metalness: 0.22,
+    transparent: true, opacity: 0.90, side: THREE.DoubleSide,
+    polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2,
   }));
   river.name = 'river';
   river.frustumCulled = false;
   group.add(river);
 
-  // ---- forests
+  // ---- forests: 3-tier AO-shaded conifers
   const rng = mulberry(91);
   const treeGeo = (() => {
-    const trunk = new THREE.CylinderGeometry(0.26, 0.4, 2.6, 5);
-    trunk.translate(0, 1.3, 0);
+    const trunk = new THREE.CylinderGeometry(0.24, 0.42, 2.7, 6);
+    trunk.translate(0, 1.35, 0);
     const trunkCols = new Float32Array(trunk.attributes.position.count * 3);
     for (let i = 0; i < trunkCols.length; i += 3) {
-      trunkCols[i] = 0.30; trunkCols[i + 1] = 0.21; trunkCols[i + 2] = 0.15;
+      trunkCols[i] = 0.28; trunkCols[i + 1] = 0.19; trunkCols[i + 2] = 0.13;
     }
     trunk.setAttribute('color', new THREE.BufferAttribute(trunkCols, 3));
-    const c1 = new THREE.ConeGeometry(2.3, 5.8, 7);
-    c1.translate(0, 4.6, 0);
-    c1.setAttribute('color', new THREE.BufferAttribute(
-      new Float32Array(c1.attributes.position.count * 3).fill(0.95), 3));
-    const c2 = new THREE.ConeGeometry(1.6, 4.2, 7);
-    c2.translate(0, 7.4, 0);
-    c2.setAttribute('color', new THREE.BufferAttribute(
-      new Float32Array(c2.attributes.position.count * 3).fill(1.0), 3));
-    return mergeGeometries([trunk, c1, c2]);
+    const paintCone = (geo, yMin, yMax, baseMul, topMul) => {
+      const p = geo.attributes.position;
+      const cols = new Float32Array(p.count * 3);
+      for (let i = 0; i < p.count; i++) {
+        const u = clamp((p.getY(i) - yMin) / Math.max(0.1, yMax - yMin), 0, 1);
+        const shade = lerp(baseMul, topMul, smoothstep(0.0, 1.0, u));
+        cols[i * 3] = shade * (0.96 + 0.08 * u);
+        cols[i * 3 + 1] = shade;
+        cols[i * 3 + 2] = shade * (1.02 - 0.06 * u);
+      }
+      geo.setAttribute('color', new THREE.BufferAttribute(cols, 3));
+    };
+    const c1 = new THREE.ConeGeometry(2.45, 4.4, 8);
+    c1.translate(0, 3.8, 0);
+    paintCone(c1, 1.6, 6.0, 0.62, 0.94);
+    const c2 = new THREE.ConeGeometry(1.90, 3.8, 8);
+    c2.rotateY(0.38);
+    c2.translate(0, 6.1, 0);
+    paintCone(c2, 4.2, 8.0, 0.72, 1.02);
+    const c3 = new THREE.ConeGeometry(1.25, 3.2, 8);
+    c3.rotateY(0.76);
+    c3.translate(0, 8.2, 0);
+    paintCone(c3, 6.6, 9.8, 0.82, 1.12);
+    return mergeGeometries([trunk, c1, c2, c3]);
   })();
 
   const treeCount = quality === 'low' ? 700 : 1700;
@@ -515,6 +611,86 @@ export function createMap({ quality = 'high' } = {}) {
   rocks.frustumCulled = false;
   group.add(rocks);
 
+  // ---- soft terrain-draped ground contact shadow for the hero dragon -----
+  const shSeg = 8;
+  const shadowGeo = new THREE.PlaneGeometry(1, 1, shSeg, shSeg);
+  shadowGeo.rotateX(-Math.PI / 2);
+  const shBasePos = shadowGeo.attributes.position.array.slice();
+  const shadowMat = new THREE.ShaderMaterial({
+    transparent: true,
+    depthWrite: false,
+    polygonOffset: true,
+    polygonOffsetFactor: -2,
+    polygonOffsetUnits: -2,
+    uniforms: {
+      uOpacity: { value: 0.35 },
+      uFold: { value: 0.0 },
+    },
+    vertexShader: /* glsl */ `
+      varying vec2 vUv;
+      void main() {
+        vUv = uv * 2.0 - 1.0;
+        gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+      }
+    `,
+    fragmentShader: /* glsl */ `
+      uniform float uOpacity;
+      uniform float uFold;
+      varying vec2 vUv;
+      void main() {
+        // Anisotropic dragon silhouette: wider across wings when flying, compact oval when perched
+        vec2 p = vUv;
+        float wingSpan = mix(1.0, 0.52, uFold);
+        float body = exp(-dot(vec2(p.x * 2.6, p.y * 1.15), vec2(p.x * 2.6, p.y * 1.15)) * 2.4);
+        float wings = exp(-pow(p.x / wingSpan, 2.0) * 2.2 - pow((p.y - 0.06) * 2.4, 2.0) * 2.2) * (1.0 - 0.55 * uFold);
+        float a = clamp(max(body, wings * 0.85) * smoothstep(1.0, 0.25, length(p)), 0.0, 1.0);
+        gl_FragColor = vec4(0.06, 0.08, 0.11, a * uOpacity);
+      }
+    `,
+  });
+  const dragonShadow = new THREE.Mesh(shadowGeo, shadowMat);
+  dragonShadow.name = 'dragonShadow';
+  dragonShadow.frustumCulled = false;
+  dragonShadow.renderOrder = 1;
+  group.add(dragonShadow);
+
+  function updateShadow(dragon) {
+    const f = dragon?.instance?.flight ?? dragon?.state;
+    if (!f || !f.position) {
+      dragonShadow.visible = false;
+      return;
+    }
+    const px = f.position.x, py = f.position.y, pz = f.position.z;
+    const gCenter = heightAt(px, pz);
+    const agl = Math.max(0, py - gCenter);
+    if (gCenter < 0.6 || agl > 85) {
+      dragonShadow.visible = false;
+      return;
+    }
+    dragonShadow.visible = true;
+    const fold = dragon?.instance?.flight?.controls?.wingFold ?? (f.perched ? 0.94 : 0.0);
+    shadowMat.uniforms.uFold.value = fold;
+    shadowMat.uniforms.uOpacity.value = (0.44 - 0.26 * smoothstep(2.0, 55.0, agl)) *
+      smoothstep(85.0, 35.0, agl) * smoothstep(0.6, 2.4, gCenter);
+    const heading = f.heading ?? 0;
+    const ch = Math.cos(heading), sh = Math.sin(heading);
+    const rx = lerp(7.8, 5.2, fold) + clamp(agl * 0.06, 0, 2.5);
+    const rz = lerp(6.8, 5.8, fold) + clamp(agl * 0.05, 0, 2.0);
+    // Offset slightly away from sun direction with altitude
+    const ox = px - clamp(agl * 0.16, 0, 5.0);
+    const oz = pz - clamp(agl * 0.10, 0, 3.2);
+    const posAttr = shadowGeo.attributes.position;
+    for (let i = 0; i < posAttr.count; i++) {
+      const lx = shBasePos[i * 3] * rx;
+      const lz = shBasePos[i * 3 + 2] * rz;
+      const wx = ox + lx * ch + lz * sh;
+      const wz = oz - lx * sh + lz * ch;
+      const wy = Math.max(0.85, heightAt(wx, wz) + 0.16);
+      posAttr.setXYZ(i, wx, wy, wz);
+    }
+    posAttr.needsUpdate = true;
+  }
+
   return {
     group,
     terrain,
@@ -525,6 +701,7 @@ export function createMap({ quality = 'high' } = {}) {
     biomeAt,
     landness: (x, z) => landness(x, z) > 0.2,
     treeCount: placed,
+    updateShadow,
     update() {},
   };
 }

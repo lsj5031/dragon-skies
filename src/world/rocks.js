@@ -96,6 +96,9 @@ export function makeSpire({
   geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
   geo.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
   geo.computeVertexNormals();
+  geo.computeBoundingSphere();
+  geo.userData.baseRadius = baseRadius;
+  geo.userData.waterlineRadius = topRadius + (baseRadius - topRadius) * Math.pow(0.65, 1.7);
   return geo;
 }
 
@@ -208,12 +211,18 @@ export function createSurf({ rocks, seed = 9 } = {}) {
       float noise(vec2 p){ vec2 i=floor(p), f=fract(p); f=f*f*(3.0-2.0*f);
         return mix(mix(hash(i),hash(i+vec2(1,0)),f.x), mix(hash(i+vec2(0,1)),hash(i+vec2(1,1)),f.x), f.y); }
       void main() {
-        float r = length(vUv - 0.5) * 2.0;
-        float n = noise(vWorld.xz * 0.09 + uTime * 0.15) * 0.5 + noise(vWorld.xz * 0.3 - uTime * 0.25) * 0.5;
-        float band = smoothstep(1.0, 0.15, r) * smoothstep(0.05, 0.55, r + n * 0.15);
-        float a = band * (0.35 + 0.5 * n);
-        vec3 col = mix(uTint, uColor, smoothstep(0.2, 0.9, n));
-        gl_FragColor = vec4(col, a * 0.85);
+        vec2 uv = vUv - 0.5;
+        float ang = atan(uv.y, uv.x);
+        float n = noise(vWorld.xz * 0.08 + uTime * 0.14) * 0.55 + noise(vWorld.xz * 0.26 - uTime * 0.22) * 0.45;
+        float rWarp = length(uv) * 2.0 + (n - 0.5) * 0.22 + sin(ang * 5.0 + n * 4.0) * 0.04;
+        // Inner splash ring hugging the rock base + outer secondary breaker ring
+        float innerRing = smoothstep(0.24, 0.44, rWarp) * smoothstep(0.76, 0.48, rWarp);
+        float outerRipple = smoothstep(0.62, 0.74, rWarp) * smoothstep(0.94, 0.78, rWarp) * 0.55;
+        float falloff = smoothstep(1.0, 0.55, length(uv) * 2.0);
+        float band = (innerRing + outerRipple) * falloff;
+        float a = band * (0.42 + 0.52 * n);
+        vec3 col = mix(uTint, uColor, smoothstep(0.18, 0.78, n + innerRing * 0.35));
+        gl_FragColor = vec4(col, a * 0.88);
         #include <colorspace_fragment>
       }
     `,
@@ -221,11 +230,11 @@ export function createSurf({ rocks, seed = 9 } = {}) {
 
   rocks.traverse((o) => {
     if (!o.isMesh) return;
-    const r = Math.max(24, o.geometry.boundingSphere?.radius ?? 40);
+    const wlR = (o.geometry.userData?.waterlineRadius ?? 12) * o.scale.x;
     const pad = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), mat);
     pad.rotation.x = -Math.PI / 2;
-    pad.scale.setScalar(r * 5.2);
-    pad.position.set(o.position.x, 0.6, o.position.z);
+    pad.scale.setScalar(Math.max(12, wlR * 3.1));
+    pad.position.set(o.position.x, 0.55, o.position.z);
     pad.renderOrder = 2;
     group.add(pad);
   });

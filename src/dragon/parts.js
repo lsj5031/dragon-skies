@@ -461,23 +461,28 @@ export class Membrane {
           // distinctly *orange*, and only the digit fan is bleached cream. At
           // 0.55 the whole sheet read as one pale colour with a faint wash at
           // the far edge.
-          const kRoot = smoothstep(0.06, 0.92, ribF) * 0.85;
+          const seamMatch = ribs > 2 ? (1.0 + (smoothstep(0.06, 0.92, v) - 1.0) * smoothstep(0.76, 1.0, ribF)) : 1.0;
+          const kRoot = smoothstep(0.06, 0.92, ribF) * 0.85 * seamMatch;
           let r = ca.r + (cd.r - ca.r) * kRoot;
           let g = ca.g + (cd.g - ca.g) * kRoot;
           let b = ca.b + (cd.b - ca.b) * kRoot;
           // The sheet warms where it folds into the arm and the body and bleaches
           // out along the outer web. The old gradient ran the other way, so the
           // tips were tan and the wrist was paper.
-          const tail = smoothstep(0.62, 0.02, v) * 0.24;
+          const tailFade = o.isArm ? 0.35 : (ribs > 2 ? (1.0 - smoothstep(0.76, 1.0, ribF)) : 1.0);
+          const tail = smoothstep(0.62, 0.02, v) * 0.24 * tailFade;
           r += (cb.r - r) * tail; g += (cb.g - g) * tail; b += (cb.b - b) * tail;
 
           // veins: soft darkening along the bones, plus fine streaking running
           // outward from the wrist like a real blood supply
-          const bone = Math.pow(1 - Math.sin(Math.PI * Math.min(1, panelT * 1.02)), 2.6);
+          const bone = o.isArm
+            ? Math.pow(1 - Math.sin(Math.PI * Math.min(1, panelT * 1.02)), 3.2) * 0.45
+            : Math.pow(1 - Math.sin(Math.PI * Math.min(1, panelT * 1.02)), 2.6);
           // A thin rim, not a wash: the painting's outer panels are the palest
           // thing on the animal, and holding a brown gradient over the last 40%
           // of every rib turned the digit fan salmon.
-          const edge = smoothstep(0.80, 1.0, v);
+          const edgeMask = o.isArm ? smoothstep(0.55, 1.0, ribF) * 0.35 : (ribs > 2 ? (1.0 - 0.65 * smoothstep(0.78, 1.0, ribF)) : 1.0);
+          const edge = smoothstep(0.80, 1.0, v) * edgeMask;
           // a few soft rays, not a 44-cycle comb — the fine version aliased into
           // a starburst of hard lines across the sheet
           const streak = Math.pow(Math.abs(Math.sin(v * 9.0 + ribF * 4.0)), 6) * (0.25 + 0.75 * v);
@@ -501,7 +506,7 @@ export class Membrane {
           // the very outer edge shade, so the silhouette reads defined — a thin
           // rim, not a wash: at 0.62 over the last 14% it painted a brown border
           // round every panel
-          const rim = smoothstep(0.93, 1.0, v) * 0.38;
+          const rim = smoothstep(0.93, 1.0, v) * 0.38 * edgeMask;
           r += (cc.r - r) * rim; g += (cc.g - g) * rim; b += (cc.b - b) * rim;
 
           // mottling so the big sheet never reads as one flat colour swatch. The
