@@ -54,8 +54,10 @@ export class FlightController {
     circleCenter = new THREE.Vector3(),
     speed = 21,
     ground = null,          // (x,z) -> terrain height, for clearance and perching
+    collision = null,       // solid-world resolver (src/world/collision.js)
   } = {}) {
     this.ground = ground;
+    this.collision = collision;
     this.seed = seed;
     this.behaviour = behaviour;
     this.circleRadius = circleRadius;
@@ -278,6 +280,8 @@ export class FlightController {
     this.position.x += Math.sin(this.heading) * cp * this.speed * dt;
     this.position.z += Math.cos(this.heading) * cp * this.speed * dt;
     this.position.y += Math.sin(this.pitch) * this.speed * dt;
+    // a building in the approach path is solid too
+    if (this.collision) this.collision.resolve(this, dt);
 
     g.flapAmp = 0.16 + 0.10 * Math.sin(this.t * 7);
     g.flapOffset = 0;
@@ -469,6 +473,9 @@ export class FlightController {
       this.pitch = Math.max(this.pitch, 0.16);
       this.verticalSpeed = Math.max(0, this.verticalSpeed);
     }
+    // buildings and rock spires are not in the height field: keep the body
+    // out of the solid world and slide along it (src/world/collision.js)
+    if (this.collision) this.collision.resolve(this, dt);
 
     // ------------------------------------------------------------ wing beat
     const wantAmp =
