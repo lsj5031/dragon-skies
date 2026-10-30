@@ -41,19 +41,33 @@ export function makeSpire({
   const wet = dark.clone().multiplyScalar(0.68);
   const moss = new THREE.Color('#5a6d52').lerp(base, 0.45);
 
+  // Per-spire silhouette identity: each stack gets its own taper profile,
+  // mid-spire bulge, strata step rhythm and wave-cut shelf, driven by the
+  // existing deterministic seed so no two spires share a profile.
+  const profileExp = 1.25 + rng() * 0.9;
+  const bulgeAmp = 0.08 + rng() * 0.18;
+  const bulgeT = 0.28 + rng() * 0.45;
+  const bulgeW = 0.05 + rng() * 0.09;
+  const stepFreq = 6 + rng() * 8;
+  const stepAmp = 0.014 + rng() * 0.026;
+  const shelfT = 0.30 + rng() * 0.2;
+  const shelfAmp = 0.12 + rng() * 0.2;
+
   const pushTri = (a, b, c) => {
     const ys = (a.y + b.y + c.y) / 3;
     const hN = THREE.MathUtils.clamp((ys + height * 0.35) / height, 0, 1);
     const n = new THREE.Vector3().subVectors(b, a).cross(new THREE.Vector3().subVectors(c, a)).normalize();
     const facing = THREE.MathUtils.clamp(n.x * 0.6 + n.y * 0.75 - n.z * 0.2, -1, 1) * 0.5 + 0.5;
-    const strataBand = 0.5 + 0.5 * Math.sin(ys * 0.55 + seed * 2.1);
+    // Form-driven tone: facet orientation is the single shading rule. The only
+    // height-based tone is restrained water-contact at the actual waterline
+    // (no global periodic strata, no broad collars).
     const col = base.clone()
       .lerp(lit, facing * 0.78)
-      .lerp(shade, (1 - hN) * 0.35 + (1 - strataBand) * 0.12)
+      .lerp(shade, (1 - hN) * 0.35)
       .lerp(dark, (1 - facing) * 0.24);
-    // Wet intertidal basalt band near sea level (y in -3..+4.5)
-    const wetMask = THREE.MathUtils.smoothstep(4.8, -1.5, ys);
-    col.lerp(wet, wetMask * 0.48);
+    // Wet basalt contact tone hugging the waterline band only
+    const wetMask = THREE.MathUtils.smoothstep(3.4, -2.2, ys);
+    col.lerp(wet, wetMask * 0.40);
     // Coastal lichen/moss on upper sun-facing ledges
     if (hN > 0.58 && n.y > 0.42) {
       col.lerp(moss, (hN - 0.58) * n.y * 0.65);
@@ -75,10 +89,11 @@ export function makeSpire({
     const ringPts = [];
     for (let r = 0; r < colRings; r++) {
       const t = r / (colRings - 1);
-      // Stepped geological strata profile + flared intertidal wave-cut foot
-      const stepT = t + 0.022 * Math.sin(t * Math.PI * 10.0 + colSeed);
-      const shelfFlare = t < 0.42 ? 1.0 + 0.24 * Math.pow(1 - t / 0.42, 1.8) : 1.0;
-      const radius = (colTopR + (colBaseR - colTopR) * Math.pow(1 - THREE.MathUtils.clamp(stepT, 0, 1), 1.65)) * shelfFlare;
+      // Stepped geological strata profile + flared wave-cut foot, per-spire
+      const stepT = t + stepAmp * Math.sin(t * Math.PI * stepFreq + colSeed);
+      const shelfFlare = t < shelfT ? 1.0 + shelfAmp * Math.pow(1 - t / shelfT, 1.8) : 1.0;
+      const bulge = 1.0 + bulgeAmp * Math.exp(-((t - bulgeT) * (t - bulgeT)) / (2 * bulgeW * bulgeW));
+      const radius = (colTopR + (colBaseR - colTopR) * Math.pow(1 - THREE.MathUtils.clamp(stepT, 0, 1), profileExp)) * shelfFlare * bulge;
       const rJit = (0.90 + crng() * 0.20) * (1.0 + 0.06 * Math.cos(t * 24.0 + colSeed));
       const y = colH * t - height * 0.35;
       const cx = ox + colLeanX * colH * t + Math.sin(t * 4.5 + colSeed) * wobble * colBaseR * 0.42 * t;
@@ -208,17 +223,15 @@ export function createRocks({ seed = 3, center = new THREE.Vector3(), avoid = nu
         vec3 diffTex = sampleTriplanar(uRockDiff, vRockWorldPos, wn, 0.06);
         vec3 diffDetail = sampleTriplanar(uRockDiff, vRockWorldPos + vec3(19.3, 7.1, 11.4), wn, 0.16);
         float rockLuma = dot(diffTex * 0.7 + diffDetail * 0.3, vec3(0.299, 0.587, 0.114));
-        diffuseColor.rgb *= mix(0.90, 1.10, clamp((rockLuma - 0.25) * 1.65, 0.0, 1.0));
-        // Intertidal wet basalt collar near sea level (y < 11m)
-        float wetBand = 1.0 - smoothstep(0.5, 11.5, vRockWorldPos.y);
-        diffuseColor.rgb *= mix(1.0, 0.58, wetBand);`,
+        diffuseColor.rgb *= mix(0.90, 1.10, clamp((rockLuma - 0.25) * 1.65, 0.0, 1.0));`,
       )
       .replace(
         '#include <roughnessmap_fragment>',
         `#include <roughnessmap_fragment>
         vec3 armSample = sampleTriplanar(uRockArm, vRockWorldPos, normalize(vRockWorldNrm), 0.048);
-        float wetSurf = 1.0 - smoothstep(0.4, 10.5, vRockWorldPos.y);
-        roughnessFactor = clamp(mix(0.48 + armSample.g * 0.44, 0.16, wetSurf * 0.85), 0.12, 0.96);`,
+        // Glistening contact only at the actual waterline band (-1.5..+3 m)
+        float wetSurf = smoothstep(3.0, -1.5, vRockWorldPos.y);
+        roughnessFactor = clamp(mix(0.48 + armSample.g * 0.44, 0.18, wetSurf), 0.12, 0.96);`,
       )
       .replace(
         '#include <normal_fragment_maps>',
@@ -245,10 +258,10 @@ export function createRocks({ seed = 3, center = new THREE.Vector3(), avoid = nu
       height: h,
       baseRadius: 34 + rng() * 62,
       topRadius: 9 + rng() * 22,
-      rings: 18,
-      sides: 14,
+      rings: 14 + Math.floor(rng() * 8),
+      sides: 11 + Math.floor(rng() * 7),
       seed: rng() * 100,
-      wobble: 0.18,
+      wobble: 0.14 + rng() * 0.12,
       lean: new THREE.Vector2((rng() - 0.5) * 0.16, (rng() - 0.5) * 0.16),
     });
     const m = new THREE.Mesh(geo, mat);
@@ -269,10 +282,10 @@ export function createRocks({ seed = 3, center = new THREE.Vector3(), avoid = nu
       height: h,
       baseRadius: 5 + rng() * 9,
       topRadius: 1.5 + rng() * 4,
-      rings: 18,
-      sides: 14,
+      rings: 12 + Math.floor(rng() * 9),
+      sides: 10 + Math.floor(rng() * 7),
       seed: rng() * 100,
-      wobble: 0.3,
+      wobble: 0.24 + rng() * 0.16,
       lean: new THREE.Vector2((rng() - 0.5) * 0.5, (rng() - 0.5) * 0.5),
     });
     const m = new THREE.Mesh(geo, mat);
