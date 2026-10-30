@@ -419,7 +419,6 @@ if (params.get('dragon') !== '0') {
     heading: Math.PI,
     headGlb,
   });
-  if (headGlb) await dragon.instance.headReady;
 
   eggs = createEggs({ heightAt: map.heightAt });
   scene.add(eggs.group);
@@ -460,6 +459,7 @@ if (params.get('dragon') !== '0') {
     actions,
     onToast: (t, opts) => hud.toast(t, opts),
   });
+  if (headGlb) await dragon.instance.headReady;
 }
 
 renderer.compile(scene, camera);
@@ -477,8 +477,10 @@ if (import.meta.env.DEV) {
   window.__dragon = dragon;
 window.__ready = true;
 window.__three = { scene, camera, renderer, dragon, camRig, THREE };
-window.__world = { map, marks, eggs, hud, actions, places: PLACES, regions: REGIONS, ocean, rocks, tour, input };
-Object.defineProperty(window, '__audio', { get: () => audio.status });
+window.__world = { map, marks, eggs, hud, actions, places: PLACES, regions: REGIONS, ocean, rocks, tour, input, audio };
+Object.defineProperty(window, '__audio', {
+  get: () => ({ ...audio.status, dispose: () => audio.dispose() }),
+});
 window.__travel = travelTo;
 window.__teleport = (x, y, z, heading) => {
   if (!dragon) return null;

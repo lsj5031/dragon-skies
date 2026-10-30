@@ -87,14 +87,51 @@ try {
   });
   if (outDir) await page.screenshot({ path: `${outDir}/01-head-glb-loaded.png` });
 
-  const openState = await page.evaluate(() => {
+  const openState = await page.evaluate(async () => {
     const d = window.__dragon.instance;
+    const { renderer, scene, camera } = window.__three;
     window.__pose({ jaw: 1, neckPitch: 0.4, neckYaw: -0.35, headPitch: 0.25, headYaw: -0.2 });
-    if (window.__render) window.__render();
+    renderer.render(scene, camera);
+    const openJaw = d.jawPivot.rotation.x;
+    const headPos1 = d.headGroup.position.toArray();
+    const headQuat1 = d.headGroup.quaternion.toArray();
+
+    // Verify repeated loadHeadAsset disposes old head geometries and reuses shared materials/textures
+    const memBefore = { ...renderer.info.memory };
+    const reloadRes = await d.loadHeadAsset('/shots/dragon-head-export.glb');
+    window.__pose({ jaw: 1, neckPitch: 0.4, neckYaw: -0.35, headPitch: 0.25, headYaw: -0.2 });
+    renderer.render(scene, camera);
+    const memAfter = { ...renderer.info.memory };
+
+    // Verify pre-attach validation rejects a corrupt candidate (NaN vertex position) without mutating active head
+    const activeHead = d.headGroup;
+    const activeJaw = d.jawPivot;
+    const badRoot = activeHead.clone(true);
+    let corruptedMesh = null;
+    badRoot.traverse((m) => {
+      if (!corruptedMesh && m.isMesh) {
+        m.geometry = m.geometry.clone();
+        m.geometry.attributes.position.array[0] = Number.NaN;
+        corruptedMesh = m.name;
+      }
+    });
+    let rejectedError = null;
+    try {
+      d.attachHeadGroup(badRoot, 'bad://nan');
+    } catch (err) {
+      rejectedError = err?.message || String(err);
+    }
+    const activeHeadUnchanged = d.headGroup === activeHead && d.jawPivot === activeJaw;
+
     return {
-      openJaw: d.jawPivot.rotation.x,
-      headPos1: d.headGroup.position.toArray(),
-      headQuat1: d.headGroup.quaternion.toArray(),
+      openJaw,
+      headPos1,
+      headQuat1,
+      reloadStatus: reloadRes.status,
+      memBefore,
+      memAfter,
+      rejectedError,
+      activeHeadUnchanged,
     };
   });
   if (outDir) await page.screenshot({ path: `${outDir}/02-head-glb-open-jaw.png` });
@@ -117,22 +154,46 @@ try {
     });
     return {
       status: d.headAssetStatus,
+      error: d.headAssetError,
       headTris,
       jawAngle: d.jawPivot.rotation.x,
     };
   });
   if (outDir) await page.screenshot({ path: `${outDir}/03-head-fallback-missing.png` });
 
-  // 3. Graceful fallback on corrupt data URI (?head=data:application/octet-stream;base64,bm90LWEtZ2xi)
+  // 3. Graceful fallback on corrupt data URI + bounded timeout check
   await page.goto(`${baseUrl}/?q=high&head=data:application/octet-stream;base64,bm90LWEtZ2xi&cam=head`, {
     waitUntil: 'domcontentloaded',
   });
   await page.waitForFunction('window.__ready === true', { timeout: 20000 });
-  const corruptFallback = await page.evaluate(() => {
+  const corruptFallback = await page.evaluate(async () => {
     const d = window.__dragon.instance;
+    const corruptStatus = d.headAssetStatus;
+    const corruptError = d.headAssetError;
+    const hasJawPivot = Boolean(d.jawPivot && d.jawPivot.parent === d.headGroup);
+
+    // Test bounded AbortController timeout against a stalled fetch
+    const origFetch = window.fetch;
+    window.fetch = (_url, opts) => new Promise((_resolve, reject) => {
+      opts?.signal?.addEventListener('abort', () => {
+        const e = new Error('The operation was aborted.');
+        e.name = 'AbortError';
+        reject(e);
+      });
+    });
+    let timeoutRes;
+    try {
+      timeoutRes = await d.loadHeadAsset('/stalled-head.glb', { timeoutMs: 120 });
+    } finally {
+      window.fetch = origFetch;
+    }
+
     return {
-      status: d.headAssetStatus,
-      hasJawPivot: Boolean(d.jawPivot && d.jawPivot.parent === d.headGroup),
+      status: corruptStatus,
+      error: corruptError,
+      hasJawPivot,
+      timeoutStatus: timeoutRes?.status,
+      timeoutError: d.headAssetError,
     };
   });
 
@@ -163,10 +224,22 @@ try {
   assert.equal(loadedState.headTris, 35064, 'imported headGroup preserves all 35,064 triangles');
   assert(openState.openJaw > loadedState.closedJaw + 0.4, 'DragonRig drives imported jawPivot.rotation.x');
   assert.notDeepEqual(openState.headPos1, loadedState.headPos0, 'DragonRig drives imported headGroup.position');
+  assert.equal(openState.reloadStatus, 'loaded', 'repeated loadHeadAsset succeeds');
+  assert.equal(openState.memAfter.geometries, openState.memBefore.geometries, 'repeated loadHeadAsset disposes old head geometries (zero geometry leak)');
+  assert.equal(openState.memAfter.textures, openState.memBefore.textures, 'repeated loadHeadAsset reuses head textures (zero texture leak)');
+  assert.equal(openState.activeHeadUnchanged, true, 'corrupt NaN mesh candidate is rejected before mutating active headGroup/jawPivot');
+  assert(openState.rejectedError && openState.rejectedError.includes('non-finite'), 'rejected candidate reports descriptive non-finite coordinate error');
   assert.equal(missingFallback.status, 'fallback', 'missing .glb URL falls back cleanly to procedural head');
+  assert(
+    missingFallback.error && (missingFallback.error.includes('404') || missingFallback.error.includes('invalid glTF/GLB header')),
+    'missing .glb fallback preserves diagnostic reason in headAssetError'
+  );
   assert.equal(missingFallback.headTris, 35064, 'procedural fallback head remains intact');
   assert.equal(corruptFallback.status, 'fallback', 'corrupt .glb data falls back cleanly to procedural head');
+  assert(corruptFallback.error && corruptFallback.error.includes('invalid'), 'corrupt .glb fallback preserves header diagnostic in headAssetError');
   assert.equal(corruptFallback.hasJawPivot, true, 'procedural fallback jawPivot remains bound');
+  assert.equal(corruptFallback.timeoutStatus, 'fallback', 'stalled fetch aborts cleanly after timeoutMs and falls back');
+  assert(corruptFallback.timeoutError && corruptFallback.timeoutError.includes('Timed out after 120ms'), 'timeout fallback preserves timeout diagnostic in headAssetError');
 } finally {
   await browser.close();
   if (!hadDevGlb) rmSync(devGlbPath, { force: true });

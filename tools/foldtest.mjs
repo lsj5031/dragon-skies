@@ -4,7 +4,11 @@ import puppeteer from 'puppeteer-core';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import assert from 'node:assert/strict';
-const out = resolve(process.argv[2]);
+const args = process.argv.slice(2);
+const urlArg = args.find(a => /^https?:\/\//.test(a));
+const outArg = args.find(a => !a.startsWith('--') && !/^https?:\/\//.test(a));
+const out = resolve(outArg ?? 'shots/fold');
+const baseUrl = urlArg ? (urlArg.includes('?') ? urlArg : `${urlArg.replace(/\/$/, '')}/?q=high`) : 'http://127.0.0.1:5175/?q=high';
 mkdirSync(out, { recursive: true });
 const browser = await puppeteer.launch({
   executablePath: '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
@@ -13,7 +17,7 @@ const browser = await puppeteer.launch({
 const rows = [];
 try {
   const page = await browser.newPage();
-  await page.goto(`http://127.0.0.1:5175/?q=high${process.argv.includes('--diagnose') ? '#diagnose' : ''}`, { waitUntil: 'domcontentloaded' });
+  await page.goto(`${baseUrl}${process.argv.includes('--diagnose') ? '#diagnose' : ''}`, { waitUntil: 'domcontentloaded' });
   await page.waitForFunction('window.__ready');
   await page.evaluate(() => { window.__pause(true); window.__teleport(120, 70, 400, Math.PI); window.__key('e'); });
   const sweep = process.argv.includes('--sweep');

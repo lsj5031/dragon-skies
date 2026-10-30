@@ -113,7 +113,7 @@ const MAT = {
           float seamCol = smoothstep(0.455, 0.50, abs(sf.y)) * (1.0 - rowAA);
           // a shallow crown filling the plate, so a row has some body to it
           float crown = (1.0 - smoothstep(0.06, 0.46, sd)) * (1.0 - rowAA);
-          float joinFade = 1.0 - smoothstep(0.94, 0.995, vBodyUv.x);
+          float joinFade = 1.0 - smoothstep(0.93, 0.995, vBodyUv.x);
           seamRow *= joinFade; seamCol *= joinFade; crown *= joinFade;
           hideHeight = crown * 0.0012;
           diffuseColor.rgb *= 1.0 - clamp(seamRow * 0.34 + seamCol * 0.15, 0.0, 0.42);
@@ -138,7 +138,7 @@ const MAT = {
           // neck is the *most* strongly ringed part of the animal — dark
           // collars right up to the jaw. Only the last few centimetres under
           // the occiput are clean.
-          float neckEnd = smoothstep(0.94, 0.995, vBodyUv.x);
+          float neckEnd = smoothstep(0.93, 0.995, vBodyUv.x);
           dorsal *= 1.0 - neckEnd;
           // on the neck the collars wrap further down the sides than the back
           // stripes do, which is what makes them read as rings
@@ -183,7 +183,7 @@ const MAT = {
           // and the rounded falloff are what make it read as hide.
           // fade the lattice out at the back of the skull: the neck behind it
           // is smooth, and a hard texture change there draws a line at the join
-          float back = 1.0 - smoothstep(-0.13, 0.02, hp.z);
+          float back = 1.0 - smoothstep(-0.14, 0.02, hp.z);
           float wob = sin(hp.z * 17.0 + hp.y * 8.0) * 0.30 + sin(hp.y * 27.0) * 0.18;
           float sx = hp.z * 54.0 + wob;
           float sy = (hp.y * 0.95 + hp.x * 0.5) * 62.0 + mod(floor(sx), 2.0) * 0.5 + wob * 0.8;
@@ -1438,6 +1438,20 @@ export class Dragon {
     this._makeOralCavityUpdater = head.makeOralCavityUpdater;
     this.headAssetStatus = 'procedural';
     this.headAssetUrl = null;
+    this.headAssetError = null;
+    this._headMats = new Map();
+    this.headGroup.traverse((obj) => {
+      if (obj.isMesh && obj.name && obj.material) {
+        this._headMats.set(obj.name, obj.material);
+      }
+    });
+    if (this._headMats.has('frills') && !this._headMats.has('frill')) {
+      this._headMats.set('frill', this._headMats.get('frills'));
+    }
+    this._keptHeadMats = new Set([
+      ...Object.values(this.mats),
+      ...this._headMats.values(),
+    ]);
     this.group.add(this.headGroup);
     // Match the animated neck's terminal section to the actual skull skin,
     // including its color and longitudinal normal, rather than intersecting
@@ -1635,84 +1649,112 @@ export class Dragon {
       : Promise.resolve({ status: 'procedural', url: null });
   }
 
+  _disposeHeadGroup(group, keepGeometries = null) {
+    if (!group) return;
+    group.traverse((obj) => {
+      if (!obj.isMesh) return;
+      if (obj.geometry && (!keepGeometries || !keepGeometries.has(obj.geometry))) {
+        obj.geometry.dispose();
+      }
+      const mats = Array.isArray(obj.material) ? obj.material : obj.material ? [obj.material] : [];
+      for (const mat of mats) {
+        if (mat && !this._keptHeadMats?.has(mat)) {
+          if (mat.map) mat.map.dispose?.();
+          if (mat.emissiveMap && mat.emissiveMap !== mat.map) mat.emissiveMap.dispose?.();
+          mat.dispose?.();
+        }
+      }
+    });
+  }
+
   attachHeadGroup(root, url = null) {
     const headGroup = (root?.name === 'head' ? root : root?.getObjectByName?.('head')) ?? root;
     const jawPivot = headGroup?.getObjectByName?.('jawPivot')
       ?? headGroup?.children?.find?.((c) => c.name === 'jawPivot' || (c.isGroup && c.children.length > 0));
-    if (!headGroup || !jawPivot) {
+    if (!headGroup || !jawPivot || headGroup === jawPivot) {
+      if (root && root !== this.headGroup) this._disposeHeadGroup(root);
       throw new Error('Invalid glTF head asset: missing head group or jawPivot child');
     }
-    let meshCount = 0;
-    const skinMat = MAT.skinHead();
-    const keratinMat = MAT.keratin();
-    const lidMat = MAT.lid();
-    const toothMat = new THREE.MeshStandardMaterial({ color: C(PAL.dragon.tooth), roughness: 0.24 });
-    const nostrilMat = new THREE.MeshStandardMaterial({ color: C(PAL.dragon.nostril), roughness: 0.95 });
-    const frillMat = new THREE.MeshStandardMaterial({
-      vertexColors: true, roughness: 0.68, metalness: 0.0, side: THREE.DoubleSide,
-    });
-    const mouthMat = new THREE.MeshStandardMaterial({
-      vertexColors: true, roughness: 0.90, side: THREE.BackSide,
-      emissive: C('#3d110e'), emissiveIntensity: 0.42,
-    });
-    const tongueMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.78 });
-    const iTex = irisTexture();
-    const irisMat = new THREE.MeshStandardMaterial({
-      map: iTex, roughness: 0.38, metalness: 0.0,
-      emissive: C('#3a1c05'), emissiveMap: iTex, emissiveIntensity: 0.12,
-    });
-    const glintMat = new THREE.MeshBasicMaterial({ color: C('#fffdf4') });
-    let mouthPosAttr = null;
+
+    const meshes = [];
+    let jawMeshCount = 0;
+    let upperMeshCount = 0;
+    let invalidReason = null;
+    const bounds = new THREE.Box3();
+    const tmpBox = new THREE.Box3();
+    const isDescendantOf = (node, ancestor) => {
+      let cur = node?.parent;
+      while (cur) {
+        if (cur === ancestor) return true;
+        cur = cur.parent;
+      }
+      return false;
+    };
 
     headGroup.traverse((obj) => {
-      obj.frustumCulled = false;
-      if (!obj.isMesh) return;
-      const pos = obj.geometry?.attributes?.position;
-      if (!pos || pos.count === 0) return;
-      meshCount++;
-      switch (obj.name) {
-        case 'skull':
-        case 'sculpt':
-        case 'jaw':
-        case 'chin':
-          obj.material = skinMat;
-          break;
-        case 'mouth':
-          obj.material = mouthMat;
-          mouthPosAttr = pos;
-          break;
-        case 'tongue':
-          obj.material = tongueMat;
-          break;
-        case 'upperTeeth':
-        case 'lowerTeeth':
-          obj.material = toothMat;
-          break;
-        case 'horns':
-          obj.material = keratinMat;
-          break;
-        case 'frill':
-        case 'frills':
-          obj.material = frillMat;
-          break;
-        case 'nostrils':
-          obj.material = nostrilMat;
-          break;
-        case 'eyes':
-          obj.material = irisMat;
-          break;
-        case 'lids':
-          obj.material = lidMat;
-          break;
-        case 'glints':
-          obj.material = glintMat;
-          break;
-        default:
-          break;
+      if (invalidReason || !obj.isMesh) return;
+      const geo = obj.geometry;
+      const pos = geo?.isBufferGeometry ? geo.attributes?.position : null;
+      if (!pos || pos.itemSize < 3 || pos.count < 3 || !pos.array) {
+        invalidReason = `mesh "${obj.name || 'unnamed'}" has missing or degenerate position attribute`;
+        return;
       }
+      const limit = pos.count * pos.itemSize;
+      for (let i = 0; i < limit; i++) {
+        if (!Number.isFinite(pos.array[i])) {
+          invalidReason = `mesh "${obj.name || 'unnamed'}" contains non-finite vertex coordinates`;
+          return;
+        }
+      }
+      geo.computeBoundingBox();
+      if (!geo.boundingBox || geo.boundingBox.isEmpty()) {
+        invalidReason = `mesh "${obj.name || 'unnamed'}" has empty bounding box`;
+        return;
+      }
+      tmpBox.copy(geo.boundingBox);
+      bounds.union(tmpBox);
+      meshes.push(obj);
+      if (isDescendantOf(obj, jawPivot)) jawMeshCount++;
+      else upperMeshCount++;
     });
-    if (meshCount === 0) {
-      throw new Error('Invalid glTF head asset: contains zero meshes');
+
+    if (invalidReason || meshes.length === 0 || jawMeshCount === 0 || upperMeshCount === 0) {
+      if (root && root !== this.headGroup) this._disposeHeadGroup(root);
+      throw new Error(
+        `Invalid glTF head asset: ${invalidReason || `requires upper and jaw meshes (found ${upperMeshCount} upper, ${jawMeshCount} jaw)`}`
+      );
+    }
+    const extent = bounds.max.distanceTo(bounds.min);
+    if (!Number.isFinite(extent) || extent < 0.05) {
+      if (root && root !== this.headGroup) this._disposeHeadGroup(root);
+      throw new Error(`Invalid glTF head asset: degenerate bounding extent (${extent})`);
+    }
+
+    let mouthPosAttr = null;
+    const newGeos = new Set();
+    headGroup.traverse((obj) => {
+      obj.frustumCulled = false;
+    });
+    for (const obj of meshes) {
+      newGeos.add(obj.geometry);
+      if (!obj.geometry.attributes.normal) {
+        obj.geometry.computeVertexNormals();
+      }
+      const targetMat = this._headMats?.get(obj.name) ?? this._headMats?.get('skull');
+      if (targetMat) {
+        const prevMats = Array.isArray(obj.material) ? obj.material : obj.material ? [obj.material] : [];
+        for (const pm of prevMats) {
+          if (pm && pm !== targetMat && !this._keptHeadMats?.has(pm)) {
+            if (pm.map) pm.map.dispose?.();
+            if (pm.emissiveMap && pm.emissiveMap !== pm.map) pm.emissiveMap.dispose?.();
+            pm.dispose?.();
+          }
+        }
+        obj.material = targetMat;
+      }
+      if (obj.name === 'mouth') {
+        mouthPosAttr = obj.geometry.attributes.position;
+      }
     }
 
     headGroup.name = 'head';
@@ -1724,51 +1766,79 @@ export class Dragon {
     headGroup.quaternion.identity();
     headGroup.scale.setScalar(HEAD_SCALE);
 
-    if (this.headGroup && this.headGroup.parent === this.group) {
-      this.group.remove(this.headGroup);
+    const prevHead = this.headGroup;
+    if (prevHead && prevHead.parent === this.group) {
+      this.group.remove(prevHead);
+    }
+    if (prevHead && prevHead !== headGroup) {
+      this._disposeHeadGroup(prevHead, newGeos);
     }
     this.headGroup = headGroup;
     this.jawPivot = jawPivot;
-    this._updateOralCavity = this._makeOralCavityUpdater ? this._makeOralCavityUpdater(mouthPosAttr) : null;
+    const expectedOralVerts = 13 * 24;
+    this._updateOralCavity = (mouthPosAttr && mouthPosAttr.count === expectedOralVerts && this._makeOralCavityUpdater)
+      ? this._makeOralCavityUpdater(mouthPosAttr)
+      : null;
     this.headAssetStatus = 'loaded';
     this.headAssetUrl = url;
+    this.headAssetError = null;
     this.group.add(this.headGroup);
     this.repose(0);
-    return { status: this.headAssetStatus, url };
+    return { status: this.headAssetStatus, url, error: null };
   }
 
-  async loadHeadAsset(url = '/dragon-head.glb') {
+  async loadHeadAsset(url = '/dragon-head.glb', { timeoutMs = 3500 } = {}) {
     const normalized = url === 'glb' || url === '1' || url === 'true' ? '/dragon-head.glb' : url;
     const candidates = normalized === '/dragon-head.glb'
       ? ['/dragon-head.glb', '/shots/dragon-head-export.glb']
       : [normalized];
     this.headAssetStatus = 'loading';
     this.headAssetUrl = normalized;
+    const errors = [];
     try {
       const { GLTFLoader } = await import('three/addons/loaders/GLTFLoader.js');
       const loader = new GLTFLoader();
       for (const candidate of candidates) {
+        const controller = new AbortController();
+        const timer = setTimeout(() => {
+          controller.abort(new Error(`Timed out after ${timeoutMs}ms`));
+        }, timeoutMs);
         try {
-          const res = await fetch(candidate);
-          if (!res.ok) continue;
+          const res = await fetch(candidate, { signal: controller.signal });
+          if (!res.ok) {
+            errors.push(`${candidate}: HTTP ${res.status}`);
+            continue;
+          }
           const buf = await res.arrayBuffer();
-          if (buf.byteLength < 12) continue;
+          if (buf.byteLength < 12) {
+            errors.push(`${candidate}: invalid byteLength (${buf.byteLength})`);
+            continue;
+          }
           const view = new DataView(buf);
           const magic = view.getUint32(0, true);
           const firstByte = view.getUint8(0);
           // 0x46546C67 === 'glTF' (binary .glb), 0x7B === '{' (JSON .gltf)
-          if (magic !== 0x46546C67 && firstByte !== 0x7B) continue;
+          if (magic !== 0x46546C67 && firstByte !== 0x7B) {
+            errors.push(`${candidate}: invalid glTF/GLB header`);
+            continue;
+          }
           const gltf = await loader.parseAsync(buf, '');
           return this.attachHeadGroup(gltf.scene, candidate);
-        } catch (_candidateErr) {
-          // Try next candidate or fall back to procedural head
+        } catch (candidateErr) {
+          const msg = (controller.signal.aborted || candidateErr?.name === 'AbortError')
+            ? `Timed out after ${timeoutMs}ms`
+            : (candidateErr?.message || String(candidateErr));
+          errors.push(`${candidate}: ${msg}`);
+        } finally {
+          clearTimeout(timer);
         }
       }
-    } catch (_err) {
-      // Fall back cleanly to procedural head
+    } catch (err) {
+      errors.push(err?.message || String(err));
     }
     this.headAssetStatus = 'fallback';
-    return { status: 'fallback', url: normalized };
+    this.headAssetError = errors.join('; ') || 'No valid glTF head candidate found';
+    return { status: 'fallback', url: normalized, error: this.headAssetError, errors };
   }
 
   get controls() { return this.flight.controls; }

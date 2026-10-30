@@ -3,7 +3,11 @@ import puppeteer from 'puppeteer-core';
 import assert from 'node:assert/strict';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
-const out = resolve(process.argv[2]);
+const args = process.argv.slice(2);
+const urlArg = args.find(a => /^https?:\/\//.test(a));
+const outArg = args.find(a => !a.startsWith('--') && !/^https?:\/\//.test(a));
+const out = resolve(outArg ?? 'shots/profile');
+const targetUrl = urlArg ? (urlArg.includes('?') ? urlArg : `${urlArg.replace(/\/$/, '')}/?q=high`) : 'http://127.0.0.1:5175/?q=high';
 mkdirSync(out, { recursive: true });
 const browser = await puppeteer.launch({
   executablePath: '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
@@ -12,7 +16,7 @@ const browser = await puppeteer.launch({
 try {
   const page = await browser.newPage(), errors = [];
   page.on('pageerror', e => errors.push(e.message));
-  await page.goto('http://127.0.0.1:5175/?q=high');
+  await page.goto(targetUrl);
   await page.waitForFunction('window.__ready');
   const result = await page.evaluate(() => {
     window.__pause(true); window.__setTime(7);

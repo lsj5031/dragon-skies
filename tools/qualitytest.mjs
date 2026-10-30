@@ -191,6 +191,41 @@ try {
     audioMuted.muted && audioMuted.masterGain === 0 && audioMuted.label === 'Sound off · U' &&
     !audioUnmuted.muted && audioUnmuted.masterGain === 0.32 && audioUnmuted.label === 'Sound on · U',
     { audioUnlocked, audioMuted, audioUnmuted });
+  await ev(() => {
+    window.__pause(true);
+    window.__teleport(120, 140, 350, Math.PI);
+  });
+  for (let i = 0; i < 24; i++) await step(0.05);
+  await key('f', true);
+  for (let i = 0; i < 8; i++) await step(0.05);
+  const audioFire = await ev(() => ({ ...window.__audio }));
+  await key('f', false);
+  await key('r', true);
+  await step(0.1);
+  await key('r', false);
+  for (let i = 0; i < 6; i++) await step(0.05);
+  const audioActive = await ev(() => ({ ...window.__audio }));
+  await ev(() => window.__pause(false));
+  await new Promise(r => setTimeout(r, 60));
+  await key('m', true);
+  await key('m', false);
+  await new Promise(r => setTimeout(r, 120));
+  const audioAtlasSuspended = await ev(() => ({ ...window.__audio }));
+  await key('escape', true);
+  await key('escape', false);
+  await new Promise(r => setTimeout(r, 120));
+  const audioAtlasResumed = await ev(() => ({ ...window.__audio }));
+  const audioDisposed = await ev(async () => {
+    await window.__audio.dispose();
+    return { ...window.__audio };
+  });
+  check('webaudio flap/wind/fire/roar synthesis, atlas suspend, and dispose',
+    audioActive.flapCount >= 1 && audioActive.windGain > 0.01 &&
+    audioFire.fireGain > 0.05 && audioActive.roarCount >= 1 &&
+    audioAtlasSuspended.state === 'suspended' && audioAtlasSuspended.masterGain === 0 &&
+    audioAtlasResumed.state === 'running' &&
+    audioDisposed.sources === 0 && audioDisposed.masterGain === 0,
+    { audioFire, audioActive, audioAtlasSuspended, audioAtlasResumed, audioDisposed });
   check('no page errors', errors.length === 0, errors);
   writeFileSync(`${out}/results.json`, JSON.stringify(results, null, 2));
   if (!capture) assert(results.every(r => r.ok !== false), 'quality regressions failed');
