@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { PAL, toLinearVec3 } from '../palette.js';
-import { attachEnvironmentToSky, getSkyHdriTexture, setupEnvironment } from '../rendering/environment.js';
+import { attachEnvironmentToSky, getSkyHdriTexture } from '../rendering/environment.js';
 
 /**
  * Physically-grounded painterly sky dome backed by PolyHaven CC0
@@ -71,16 +71,19 @@ export function createSky({ sunDir = new THREE.Vector3(-0.45, 0.16, -0.85) } = {
         col = mix(col, uUpper,   smoothstep(0.36, 0.74, h));
         col = mix(col, uZenith,  smoothstep(0.66, 1.0,  h));
 
-        // Sample PolyHaven CC0 evening_road_01_puresky equirectangular sky detail
+        // Sample PolyHaven CC0 evening_road_01_puresky equirectangular sky detail.
+        // uSkyEnvMap is linear data (RGBELoader half-float HDRI or the linear
+        // procedural fallback), so no sRGB decode happens here.
         float az = atan(d.z, d.x);
         float u = fract(az * 0.15915494 + 0.5);
         float v = clamp(0.5 - asin(clamp(h, -1.0, 1.0)) * 0.31830988, 0.02, 0.98);
-        vec3 hdriSrgb = texture2D(uSkyEnvMap, vec2(u, v)).rgb;
-        vec3 hdriLin = pow(max(hdriSrgb, vec3(0.0)), vec3(2.2));
-        float hdriLum = dot(hdriLin, vec3(0.2126, 0.7152, 0.0722));
+        vec3 skySample = texture2D(uSkyEnvMap, vec2(u, v)).rgb;
+        float hdriLum = dot(skySample, vec3(0.2126, 0.7152, 0.0722));
+        // Soft HDR range compression so bright cloud detail varies, not clips.
+        float lumN = clamp(hdriLum / (hdriLum + 0.35), 0.0, 1.0);
         // Modulate upper/mid sky with real HDRI cloud-veil luminance variation
         float veilMask = smoothstep(-0.02, 0.18, h) * (1.0 - smoothstep(0.68, 0.96, h));
-        col = mix(col, col * (0.86 + 0.30 * clamp(hdriLum * 1.35, 0.5, 1.45)), veilMask * 0.48);
+        col = mix(col, col * (0.86 + 0.30 * clamp(lumN * 2.0, 0.5, 1.45)), veilMask * 0.48);
 
         // High-altitude cirrus streaks projected onto the upper sky dome
         if (h > 0.03) {
@@ -122,7 +125,12 @@ export function createSky({ sunDir = new THREE.Vector3(-0.45, 0.16, -0.85) } = {
     mesh,
     uniforms,
     update(dt, camera) {
-      if (mesh.parent) setupEnvironment(mesh.parent);
+      // Swap in the settled CC0 HDRI sky sample once async loading resolves
+      // (initial value is the deterministic procedural fallback).
+      const settled = getSkyHdriTexture();
+      if (settled && uniforms.uSkyEnvMap.value !== settled) {
+        uniforms.uSkyEnvMap.value = settled;
+      }
       uniforms.uTime.value += dt;
       mesh.position.copy(camera.position);
     },
