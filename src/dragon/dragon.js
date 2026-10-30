@@ -213,8 +213,8 @@ const SKULL = [
   // the cheek is the widest thing on the skull. Widening it here (while the
   // muzzle below stays narrow) is what puts a step in the outline behind the
   // eye; without it the profile was one smooth wedge from occiput to nose.
-  [ 0.25, 0.372, 0.250, 0.230, 0.50],   // brow shelf, the high point
-  [ 0.31, 0.368, 0.240, 0.214, 0.48],   // brow ends
+  [ 0.25, 0.372, 0.250, 0.218, 0.50],   // brow shelf, the high point
+  [ 0.31, 0.368, 0.240, 0.205, 0.48],   // brow ends
   // Smooth brow/muzzle stop and cheek-to-snout transition so the face flows into
   // a tapered reptilian wedge rather than stepping into a parallel square box.
   [ 0.332, 0.350, 0.213, 0.194, 0.38],
@@ -251,10 +251,10 @@ const JAW = [
   // Deep, heavy and wide at the hinge (that mass is the cheek), then tapering
   // into a sleek predatory mandible that tucks cleanly inside the upper snout.
   [-0.09, 0.024, 0.038, 0.10],  // rounded ramus end, buried under cheek tissue
-  [0.00, 0.086, 0.128, 0.16],
-  [0.10, 0.086, 0.135, 0.22],
-  [0.20, 0.092, 0.138, 0.22],
-  [0.30, 0.080, 0.120, 0.20],
+  [0.00, 0.066, 0.128, 0.16],
+  [0.10, 0.070, 0.135, 0.22],
+  [0.20, 0.076, 0.138, 0.22],
+  [0.30, 0.072, 0.120, 0.20],
   [0.40, 0.069, 0.102, 0.18],
   [0.48, 0.059, 0.086, 0.17],
   [0.56, 0.048, 0.069, 0.16],
@@ -510,7 +510,7 @@ export function buildHead(skinMat = MAT.skinHead(), hornMat = MAT.horn()) {
     ridge([
       [0.10, 2.10], [0.17, 2.06], [0.25, 1.96], [0.33, 1.86], [0.43, 1.78],
     ], [0.006, 0.048, 0.056, 0.044, 0.004],
-       [0.001, 0.012, 0.016, 0.010, 0.001],
+       [0.001, 0.006, 0.008, 0.006, 0.001],
        CHEEK, CHEEK, CHEEK, 'cheek', 0.008, 7, side);
 
     // Nose pad: a blunt plate over the front of the snout with the slit sitting
@@ -700,8 +700,8 @@ export function buildHead(skinMat = MAT.skinHead(), hornMat = MAT.horn()) {
   mouthMesh.frustumCulled = false;
   g.add(mouthMesh);
 
-  // The rictus is skin between skull and moving ramus, not a second hinge ball.
-  // Sample both existing surfaces so the tissue stays attached as the jaw opens.
+  // Keep only a short, thin mouth corner at the hinge. The former broad
+  // cheek sheet covered the mandible instead of defining its separation.
   const cheekRows = 17, cheekCols = 9;
   const cheekGeo = new THREE.BufferGeometry();
   const cheekPos = new THREE.Float32BufferAttribute(new Float32Array(2 * cheekRows * cheekCols * 3), 3);
@@ -719,9 +719,9 @@ export function buildHead(skinMat = MAT.skinHead(), hornMat = MAT.horn()) {
   for (let s = 0; s < 2; s++) {
     const side = s ? 1 : -1;
     for (let r = 0; r < cheekRows; r++) {
-      const u = r / (cheekRows - 1), z = 0.045 + u * 0.285;
-      const upperTheta = 2.10 + u * 0.20;
-      const lowerTheta = Math.PI / 2;
+      const u = r / (cheekRows - 1), z = 0.095 + u * 0.105;
+      const upperTheta = 2.52 + u * 0.12;
+      const lowerTheta = 0.72 + u * 0.18;
       const upper = cheekSample(stations, skull.geometry.attributes, skull.sides, z, upperTheta, 'position');
       const lower = cheekSample(jawStations, jaw.geometry.attributes, jaw.sides, z - 0.14, lowerTheta, 'position');
       const upperColor = cheekSample(stations, skull.geometry.attributes, skull.sides, z, upperTheta, 'color');
@@ -771,7 +771,7 @@ export function buildHead(skinMat = MAT.skinHead(), hornMat = MAT.horn()) {
       for (let c = 0; c < cheekCols; c++) {
         const v = c / (cheekCols - 1);
         tissuePoint.copy(upper).lerp(jawPoint, v);
-        tissuePoint.x += side * 0.010 * Math.sin(v * Math.PI) * Math.sin(u * Math.PI);
+        tissuePoint.x += side * 0.002 * Math.sin(v * Math.PI) * Math.sin(u * Math.PI);
         cheekPos.setXYZ(r * cheekCols + c, tissuePoint.x, tissuePoint.y, tissuePoint.z);
       }
     });
@@ -1112,7 +1112,7 @@ export function buildHead(skinMat = MAT.skinHead(), hornMat = MAT.horn()) {
   // squashed vertically: the painting's eye is a horizontal almond, and only
   // the middle third of its height shows any amber under the lids. A round
   // iris at this gauge reads as a cartoon googly eye however good the texture.
-  capGeo.scale(1.16, 0.66, 0.80);
+  capGeo.scale(1.16, 0.40, 0.80);
   capGeo.rotateX(Math.PI / 2);   // dome outward (+Z), not into the skull
   // Remap UVs from equirectangular (phi, theta) to planar corneal projection
   // so irisTexture()'s vertical slit pupil and radial fibres sit at the centre
@@ -1133,16 +1133,15 @@ export function buildHead(skinMat = MAT.skinHead(), hornMat = MAT.horn()) {
   // fine lower rim closing the socket floor so the eye sits inside a crisp
   // almond lid frame rather than heavy rubbery tubes.
   const makeLidForSide = (side) => {
-    // A broad skin fold sinks into the face outside and meets the cornea at
-    // the inner almond. Unlike a torus it has no round bead silhouette.
+    // A narrow lid margin sinks into the skull, without a projecting tray.
     const segments = 48, rows = 4, positions = [], colors = [], indices = [];
     for (let r = 0; r < rows; r++) {
       const t = r / (rows - 1);
       for (let k = 0; k <= segments; k++) {
         const a = k / segments * Math.PI * 2, sn = Math.sin(a), cs = Math.cos(a);
-        const x = cs * THREE.MathUtils.lerp(0.0325, 0.050, t);
-        const y = sn * Math.pow(Math.abs(sn), 0.32) * THREE.MathUtils.lerp(sn > 0 ? 0.0155 : 0.018, 0.032, t);
-        positions.push(x, y - side * x * 0.05, THREE.MathUtils.lerp(0.031, 0.011, t) + 0.003 * Math.sin(t * Math.PI));
+        const x = cs * THREE.MathUtils.lerp(0.0325, 0.038, t);
+        const y = sn * Math.pow(Math.abs(sn), 0.32) * THREE.MathUtils.lerp(sn > 0 ? 0.0155 : 0.018, 0.022, t);
+        positions.push(x, y - side * x * 0.05, THREE.MathUtils.lerp(0.0195, -0.006, t));
         const col = C('#4a281a').lerp(C(sn > 0 ? '#94715a' : '#b56b39'), smoothstep(0, 0.72, t));
         colors.push(col.r, col.g, col.b);
         if (r < rows - 1 && k < segments) {
@@ -1173,10 +1172,8 @@ export function buildHead(skinMat = MAT.skinHead(), hornMat = MAT.horn()) {
     const surf = skullSurf(0.330, 1.62);
     surf.p.x *= side;
     const dir = new THREE.Vector3(side * 0.88, 0.34, 0.30).normalize();
-    // sunk a little deeper than the rim so the brow actually shades it
-    // (-0.027: at -0.021 the dome read as mounted/protruding on top of the
-    // hide instead of seated inside its socket ring — review 1008)
-    const pos = surf.p.clone().addScaledVector(dir, -0.027);
+    // Seat the flattened cornea at the surface; its lid edge stays below it.
+    const pos = surf.p.clone().addScaledVector(dir, -0.014);
     // orthonormal basis with +Z out of the socket, +Y up
     const zA = dir.clone();
     const xA = new THREE.Vector3(0, 1, 0).cross(zA).normalize();
@@ -1192,7 +1189,7 @@ export function buildHead(skinMat = MAT.skinHead(), hornMat = MAT.horn()) {
     lids.push(sideLid.applyMatrix4(m));
     // catchlight: one small hard dot on the outer cornea surface, up and forward of the pupil
     const gl = glintGeo.clone();
-    gl.applyMatrix4(m.clone().multiply(new THREE.Matrix4().makeTranslation(-0.014 * side, 0.008, 0.0335)));
+    gl.applyMatrix4(m.clone().multiply(new THREE.Matrix4().makeTranslation(-0.014 * side, 0.008, 0.0195)));
     glints.push(gl);
   }
 
@@ -1483,11 +1480,11 @@ export class Dragon {
     this._spikeCol = C(PAL.dragon.spike);
     this._spikeTip = C(PAL.dragon.spikeTip);
     // Leading wing arm profile: starts inside the scapular/deltoid shoulder wall,
-    // swells over the deltoid cap, runs heavy through the humerus to the elbow and
+    // tapers out of the shoulder without a deltoid cap, runs through the humerus and
     // carpal wrist boss, then tapers along the outer leading digit to a fine tip.
     this._leadProfile9 = [0.170, 0.161, 0.156, 0.168, 0.140, 0.119, 0.101, 0.086, 0.072];
     this._leadProfile24 = [
-      0.035, 0.088, 0.128, 0.144, 0.154, 0.158, 0.156, 0.155,
+      0.025, 0.058, 0.090, 0.112, 0.132, 0.146, 0.152, 0.155,
       0.160, 0.168, 0.156, 0.144, 0.134, 0.125, 0.118, 0.122,
       0.104, 0.088, 0.074, 0.062, 0.050, 0.038, 0.027, 0.017,
     ];
@@ -1816,7 +1813,7 @@ export class Dragon {
         _leadStripe24.fill(stripeVal);
         const leadOpts = this._leadOpts24 ??= {
           radii: leadR,
-          radiiY: this._leadRY24 ??= leadR.map((r, k) => r * THREE.MathUtils.lerp(0.56, 0.82, smoothstep(1, 6, k))),
+          radiiY: this._leadRY24 ??= leadR.map((r, k) => r * THREE.MathUtils.lerp(0.32, 0.82, smoothstep(1, 7, k))),
           top: boneTop, side: boneSide, belly: boneDark,
           ramp: k => this._leadRootRamp24[k],
           stripe: _leadStripe24,
@@ -1897,6 +1894,20 @@ export class Dragon {
       oa.ripple = 0.13 * (1 - 0.96 * folded);
       oa.lagFrac = null;
       w.memArm.update(jw.armRibs, oa, dt);
+      // The innermost arm-sheet edge used to project beyond the torso as a
+      // pale point below the humerus. Retract that existing edge into the
+      // flank, leaving the distal arm and wrist/fan boundary untouched.
+      const armPos = w.memArm.geometry.attributes.position;
+      for (let col = 0; col < w.memArm.totalCols; col++) {
+        for (let row = 0; row < 3; row++) {
+          const at = col * w.memArm.spans + row;
+          const root = 1 - smoothstep(0, 0.14, row / (w.memArm.spans - 1));
+          armPos.setX(at, armPos.getX(at) * (1 - 0.28 * root));
+        }
+      }
+      armPos.needsUpdate = true;
+      w.memArm.geometry.computeVertexNormals();
+      w.memArm.geometry.computeBoundingSphere();
 
       // the seam tendon, riding in the sheet on the shared wrist -> hip edge
       if (w.tendon) {
