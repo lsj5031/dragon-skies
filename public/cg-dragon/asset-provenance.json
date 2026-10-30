@@ -1,0 +1,53 @@
+{
+  "task": "Task B — Dragon Skies CG-Inspired Realtime Visuals & Asset Provenance",
+  "branch": "cg/b-20261031",
+  "baselineCommit": "c0d51f390e4f32c102089ad68a186dff33476f14",
+  "evaluatedCandidates": [
+    {
+      "id": "khronos-dragon-attenuation",
+      "name": "Khronos glTF-Sample-Assets — DragonAttenuation.glb",
+      "sourceUrl": "https://raw.githubusercontent.com/KhronosGroup/glTF-Sample-Assets/main/Models/DragonAttenuation/glTF-Binary/DragonAttenuation.glb",
+      "metadataUrl": "https://raw.githubusercontent.com/KhronosGroup/glTF-Sample-Assets/main/Models/DragonAttenuation/README.md",
+      "licenseUrl": "https://raw.githubusercontent.com/KhronosGroup/glTF-Sample-Assets/main/LICENSES/LicenseRef-Stanford-Graphics.txt",
+      "author": "Stanford University Computer Graphics Laboratory (1996 scan) / Morgan McGuire (2017 cleanup) / Alexey Medvedev (2021 glTF attenuation conversion)",
+      "license": "LicenseRef-Stanford-Graphics (Non-commercial research only: 'such models or images are not to be used for commercial purposes, nor should they appear in a product for sale')",
+      "byteLength": 6401616,
+      "sha256": "ec97df715d4207c0e39b60c329db43032872794df60e1279b7652314cf0a999e",
+      "rigged": false,
+      "animations": 0,
+      "wings": false,
+      "status": "rejected",
+      "blockers": [
+        "License blocker: Stanford Computer Graphics Laboratory license prohibits commercial use or inclusion in a product for sale (not CC0/CC-BY/MIT compatible).",
+        "Anatomy & rig blocker: Static unrigged oriental dragon statue scan lacking wings, skeletal hierarchy, jawPivot, or flight animations."
+      ]
+    },
+    {
+      "id": "quaternius-ultimate-monsters-dragon",
+      "name": "Quaternius Ultimate Modular Monsters — Dragon / Dragon Evolved",
+      "sourceUrl": "https://quaternius.com/packs/ultimatemonsters.html",
+      "mirrorUrls": [
+        "https://poly.pizza/m/VBvzjFIYws",
+        "https://poly.pizza/m/LlwD0QNUPj"
+      ],
+      "author": "Tomás Laulhé (Quaternius)",
+      "license": "CC0 1.0 Universal (Public Domain)",
+      "rigged": true,
+      "approximateTriangles": 2100,
+      "status": "rejected",
+      "blockers": [
+        "Visual quality blocker: Flat-shaded low-poly chibi/cartoon mesh (~2.1k triangles total vs. the existing warm dragon's 64,624 triangles and 35,064-triangle sculpted head), which would severely downgrade close-up CG visual fidelity.",
+        "Rig & solver blocker: Single-piece rigid wing triangles incompatible with the 27-ring spine spline, 5-digit dual-domain Membrane cloth solver (237-phase wing-fold continuity gate), and 13-mesh headGroup/jawPivot/oral-cavity adapter."
+      ]
+    }
+  ],
+  "selectedPath": {
+    "strategy": "in-engine-cg-material-and-sculptural-refinement",
+    "summary": "Retained the 64,624-triangle warm procedural/glTF-bridged dragon rig and implemented a physical CG material, texture, and sculptural refinement using Three.js MeshPhysicalMaterial (corneal clearcoat, iris bump/stroma canvas textures, palpebral eyelid scale relief, 3D osteoderm scale & ventral scute relief with per-scale roughness modulation, backlit vascular wing-membrane translucency, and fluted keratin/enamel clearcoat).",
+    "ownedFiles": [
+      "src/dragon/cg-materials.js",
+      "src/dragon/dragon.js",
+      "public/cg-dragon/asset-provenance.json"
+    ]
+  }
+}
