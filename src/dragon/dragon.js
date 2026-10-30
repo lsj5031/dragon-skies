@@ -921,6 +921,8 @@ function buildHead(skinMat, hornMat) {
   // row is nearly continuous. The old count left six fat triangles a side,
   // which read as a zip.
   const N_UP = 12, N_LO = 11;
+  // The profile runs nose→hinge, but tooth stations below run hinge→nose.
+  // Reverse its input, not the roots: otherwise the rear corner gets the fangs.
   const fang = (t, front) => front * (0.52 + 0.48 * Math.exp(-Math.pow((t - 0.055) / 0.115, 2))) * (1 - 0.16 * t);
   for (let side = -1; side <= 1; side += 2) {
     for (let i = 0; i < N_UP; i++) {
@@ -931,7 +933,7 @@ function buildHead(skinMat, hornMat) {
       const w = sampleTable(SKULL, z, 3);
       const bite = sampleTable(SKULL, z, 1) - sampleTable(SKULL, z, 2) * 2;
       const jw = sampleTable(JAW, Math.max(0, z - 0.14), 3);
-      const s = fang(t, 0.064) * (0.80 + 0.20 * Math.sin(i * 2.7 + 1.1));
+      const s = fang(1 - t, 0.064) * (0.80 + 0.20 * Math.sin(i * 2.7 + 1.1));
       const dir = new THREE.Vector3(side * -0.09, -1, 0.19);
       uppers.push({
         m: coneXform(new THREE.Vector3(side * Math.min(w * 0.58, jw * 0.68), bite + 0.012, z), dir,
@@ -943,7 +945,7 @@ function buildHead(skinMat, hornMat) {
       const z = 0.11 + t * 0.60 + Math.sin(i * 2.2 + 0.8) * 0.013;
       const w = sampleTable(JAW, z, 3);
       const bite = sampleTable(JAW, z, 1);
-      const s = fang(t, 0.054) * (0.78 + 0.22 * Math.sin(i * 3.1 + 0.4));
+      const s = fang(1 - t, 0.054) * (0.78 + 0.22 * Math.sin(i * 3.1 + 0.4));
       const dir = new THREE.Vector3(side * -0.08, 1, 0.16);
       lowers.push({
         m: coneXform(new THREE.Vector3(side * w * 0.84, bite - 0.012, z), dir,
