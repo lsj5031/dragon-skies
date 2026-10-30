@@ -6,7 +6,6 @@ import { FlightController } from './flight.js';
 import { Tube, Membrane, SpikeStrip, makeCone } from './parts.js';
 import { resample, clamp, smoothstep, frameQuat, mulberry } from './util.js';
 import {
-  cgIrisTexture,
   createCgEyeMaterial,
   createCgLidMaterial,
   createCgSkinMaterial,
@@ -43,7 +42,7 @@ const MAT = {
   keratin: () => createCgKeratinMaterial({ vertexColors: true }),
   lid: () => createCgLidMaterial(),
   claw: () => createCgClawMaterial(),
-  eye: () => createCgEyeMaterial(),
+  eye: () => createCgEyeMaterial(irisTexture()),
   pupil: () => new THREE.MeshBasicMaterial({ color: C(PAL.dragon.pupil) }),
 };
 
@@ -101,8 +100,76 @@ function coneXform(pos, dir, bend, scale = 1) {
 const _clawDir = new THREE.Vector3();
 const _clawTang = new THREE.Vector3();
 const _clawQ = new THREE.Quaternion();
+let _irisTex = null;
 function irisTexture() {
-  return cgIrisTexture();
+  // Baseline 1.0 painter restored verbatim (review 1008: the CG 512px
+  // texture's caustic/crypt/collarette layers made the pupil less bold than
+  // the baseline's clean dark slit).
+  if (_irisTex) return _irisTex;
+  if (typeof document === 'undefined') return null;
+  const S = 256, c = document.createElement('canvas');
+  c.width = c.height = S;
+  const x = c.getContext('2d');
+  const R = S * 0.5;
+  const rnd = mulberry(9173);
+
+  x.translate(R, R);
+  // base: hot amber at the pupil falling to burnt orange at the rim
+  const base = x.createRadialGradient(0, 0, R * 0.04, 0, 0, R);
+  base.addColorStop(0.00, '#ffe58a');
+  base.addColorStop(0.34, '#ffcb3f');
+  base.addColorStop(0.62, '#f0a01c');
+  base.addColorStop(0.80, '#c8730f');
+  base.addColorStop(1.00, '#6d3405');
+  x.fillStyle = base;
+  x.beginPath(); x.arc(0, 0, R, 0, Math.PI * 2); x.fill();
+
+  // radial fibres, crowding toward the rim
+  x.lineCap = 'round';
+  for (let i = 0; i < 260; i++) {
+    const a = rnd() * Math.PI * 2;
+    const inner = R * (0.16 + 0.22 * rnd());
+    const outer = R * (0.80 + 0.19 * rnd());
+    x.strokeStyle = rnd() < 0.5
+      ? `rgba(255,226,130,${0.10 + 0.16 * rnd()})`
+      : `rgba(150,74,8,${0.08 + 0.16 * rnd()})`;
+    x.lineWidth = 0.7 + 1.6 * rnd();
+    x.beginPath();
+    x.moveTo(Math.cos(a) * inner, Math.sin(a) * inner);
+    x.lineTo(Math.cos(a) * outer, Math.sin(a) * outer);
+    x.stroke();
+  }
+
+  // limbus: a hard dark ring, the single cheapest thing that stops an eye
+  // looking like a painted circle
+  x.strokeStyle = 'rgba(58,22,4,0.92)';
+  x.lineWidth = R * 0.075;
+  x.beginPath(); x.arc(0, 0, R * 0.962, 0, Math.PI * 2); x.stroke();
+  x.strokeStyle = 'rgba(24,8,2,0.85)';
+  x.lineWidth = R * 0.03;
+  x.beginPath(); x.arc(0, 0, R * 1.0, 0, Math.PI * 2); x.stroke();
+
+  // slit pupil: narrow, slightly waisted, soft at the ends
+  const pw = R * 0.135, ph = R * 0.72;
+  x.save();
+  for (let i = 0; i < 4; i++) {
+    x.fillStyle = `rgba(10,4,2,${0.22 + i * 0.24})`;
+    x.beginPath();
+    x.ellipse(0, 0, pw * (1 + i * 0.35), ph * (1 + i * 0.06), 0, 0, Math.PI * 2);
+    x.fill();
+  }
+  x.restore();
+
+  // a warm rim glow inside the pupil edge, as light comes through the iris
+  x.strokeStyle = 'rgba(255,196,60,0.35)';
+  x.lineWidth = R * 0.035;
+  x.beginPath(); x.ellipse(0, 0, pw * 1.75, ph * 1.05, 0, 0, Math.PI * 2); x.stroke();
+
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 4;
+  _irisTex = tex;
+  return tex;
 }
 
 /**

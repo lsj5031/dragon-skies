@@ -23,167 +23,6 @@ export const CLEARCOAT_NORMAL_COUPLE = /* glsl */ `
 #endif
 `;
 
-let _cgIrisTex = null;
-
-/**
- * High-definition 512x512 CG reptilian iris texture.
- * Deterministic (seeded via mulberry) so glTF exports are byte-identical.
- * Combines a deep scleral limbus, dual-layer radial collagen stroma fibers,
- * dark iris crypts (lacunae), a bright golden scalloped collarette ring,
- * internal lower-dome corneal caustic glow, and a sharp vertical slit pupil.
- */
-export function cgIrisTexture() {
-  if (_cgIrisTex) return _cgIrisTex;
-  if (typeof document === 'undefined') return null;
-  const S = 512;
-  const c = document.createElement('canvas');
-  c.width = c.height = S;
-  const x = c.getContext('2d');
-  const R = S * 0.5;
-  const rnd = mulberry(9173);
-
-  x.translate(R, R);
-
-  // 1. Base stroma gradient: molten gold at collarette -> fiery amber -> rich burnt umber at limbus
-  const base = x.createRadialGradient(0, 0, R * 0.04, 0, 0, R);
-  base.addColorStop(0.00, '#fff4a8');
-  base.addColorStop(0.22, '#ffd84d');
-  base.addColorStop(0.42, '#f6a81e');
-  base.addColorStop(0.66, '#d9720e');
-  base.addColorStop(0.84, '#8f3d06');
-  base.addColorStop(0.95, '#3b1503');
-  base.addColorStop(1.00, '#140601');
-  x.fillStyle = base;
-  x.beginPath();
-  x.arc(0, 0, R, 0, Math.PI * 2);
-  x.fill();
-
-  // 2. Lower-quadrant optical corneal caustic (light refracting through upper dome onto lower iris)
-  const caustic = x.createRadialGradient(R * 0.08, R * 0.24, R * 0.02, R * 0.06, R * 0.22, R * 0.52);
-  caustic.addColorStop(0.0, 'rgba(255, 240, 150, 0.34)');
-  caustic.addColorStop(0.5, 'rgba(255, 190, 60, 0.16)');
-  caustic.addColorStop(1.0, 'rgba(255, 140, 20, 0.0)');
-  x.fillStyle = caustic;
-  x.beginPath();
-  x.arc(0, 0, R * 0.92, 0, Math.PI * 2);
-  x.fill();
-
-  // 3. Deep iris crypts (dark collagen lacunae) for biological depth
-  for (let i = 0; i < 72; i++) {
-    const a = rnd() * Math.PI * 2;
-    const rMid = R * (0.34 + 0.46 * rnd());
-    const len = R * (0.08 + 0.14 * rnd());
-    const wid = R * (0.012 + 0.022 * rnd());
-    x.save();
-    x.rotate(a);
-    x.fillStyle = `rgba(42, 14, 2, ${0.22 + 0.28 * rnd()})`;
-    x.beginPath();
-    x.ellipse(rMid, 0, len, wid, 0, 0, Math.PI * 2);
-    x.fill();
-    x.restore();
-  }
-
-  // 4. Primary & secondary radial stroma fibers with slight organic wave
-  x.lineCap = 'round';
-  for (let i = 0; i < 420; i++) {
-    const a = rnd() * Math.PI * 2;
-    const inner = R * (0.14 + 0.22 * rnd());
-    const outer = R * (0.78 + 0.19 * rnd());
-    const midR = 0.5 * (inner + outer);
-    const wave = (rnd() - 0.5) * 0.08;
-    const isBright = rnd() < 0.54;
-    x.strokeStyle = isBright
-      ? `rgba(255, 234, 142, ${0.12 + 0.22 * rnd()})`
-      : `rgba(115, 46, 4, ${0.12 + 0.22 * rnd()})`;
-    x.lineWidth = 0.8 + 2.2 * rnd();
-    x.beginPath();
-    x.moveTo(Math.cos(a) * inner, Math.sin(a) * inner);
-    x.quadraticCurveTo(
-      Math.cos(a + wave) * midR,
-      Math.sin(a + wave) * midR,
-      Math.cos(a) * outer,
-      Math.sin(a) * outer
-    );
-    x.stroke();
-  }
-
-  // 5. Golden scalloped collarette ring encircling the pupil zone
-  x.strokeStyle = 'rgba(255, 238, 148, 0.42)';
-  x.lineWidth = R * 0.022;
-  x.beginPath();
-  const colSegs = 64;
-  for (let i = 0; i <= colSegs; i++) {
-    const t = (i / colSegs) * Math.PI * 2;
-    const rr = R * (0.33 + 0.028 * Math.sin(t * 16.0) + 0.015 * Math.cos(t * 9.0));
-    const px = Math.cos(t) * rr * 0.82;
-    const py = Math.sin(t) * rr * 1.06;
-    if (i === 0) x.moveTo(px, py);
-    else x.lineTo(px, py);
-  }
-  x.stroke();
-
-  // 6. Outer scleral limbus: dark shadow ring + vascularized scleral border
-  const limbus = x.createRadialGradient(0, 0, R * 0.78, 0, 0, R);
-  limbus.addColorStop(0.0, 'rgba(30, 10, 2, 0.0)');
-  limbus.addColorStop(0.72, 'rgba(28, 9, 2, 0.55)');
-  limbus.addColorStop(0.92, 'rgba(16, 5, 1, 0.92)');
-  limbus.addColorStop(1.0, 'rgba(8, 2, 0, 0.98)');
-  x.fillStyle = limbus;
-  x.beginPath();
-  x.arc(0, 0, R, 0, Math.PI * 2);
-  x.fill();
-
-  // 7. Luminous golden sphincter ring bordering the vertical slit pupil
-  const pw = R * 0.130;
-  const ph = R * 0.74;
-  const pupGlow = x.createRadialGradient(0, 0, pw * 0.4, 0, 0, ph * 0.95);
-  pupGlow.addColorStop(0.0, 'rgba(255, 232, 120, 0.55)');
-  pupGlow.addColorStop(0.45, 'rgba(255, 186, 42, 0.25)');
-  pupGlow.addColorStop(1.0, 'rgba(255, 160, 20, 0.0)');
-  x.save();
-  x.scale(0.38, 1.0);
-  x.fillStyle = pupGlow;
-  x.beginPath();
-  x.arc(0, 0, ph * 0.92, 0, Math.PI * 2);
-  x.fill();
-  x.restore();
-
-  // 8. Sharp vertical reptilian slit pupil with pointed dorsal/ventral anchor tips
-  for (let i = 3; i >= 0; i--) {
-    const expandW = pw * (1 + i * 0.26);
-    const expandH = ph * (1 + i * 0.04);
-    x.fillStyle = i === 0 ? '#050201' : `rgba(12, 4, 1, ${0.38 - i * 0.08})`;
-    x.beginPath();
-    x.moveTo(0, -expandH);
-    x.quadraticCurveTo(expandW * 1.18, 0, 0, expandH);
-    x.quadraticCurveTo(-expandW * 1.18, 0, 0, -expandH);
-    x.closePath();
-    x.fill();
-  }
-
-  // Crisp inner golden iris edge right against the slit pupil
-  x.strokeStyle = 'rgba(255, 224, 108, 0.62)';
-  x.lineWidth = R * 0.018;
-  x.beginPath();
-  x.moveTo(0, -ph * 0.98);
-  x.quadraticCurveTo(pw * 1.32, 0, 0, ph * 0.98);
-  x.quadraticCurveTo(-pw * 1.32, 0, 0, -ph * 0.98);
-  x.closePath();
-  x.stroke();
-
-  const tex = new THREE.CanvasTexture(c);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  tex.anisotropy = 4;
-  _cgIrisTex = tex;
-  return tex;
-}
-
-/**
- * Dual-layer CG Eye Material:
- * - Smooth outer corneal clearcoat (`clearcoat: 1.0`, `clearcoatRoughness: 0.03`, `ior: 1.50`)
- * - Procedural 3D radial iris stroma & collarette normal relief on the underlying `normal`
- * - Internal caustic & subsurface amber iris glow
- */
 /**
  * Baseline eye shading, reused verbatim from the 1.0 head. Per independent
  * review 0938 the CG stroma/clearcoat stack produced a bright radial burst
@@ -191,7 +30,7 @@ export function cgIrisTexture() {
  * dot mesh (dragon.js) remains as the single restrained corneal highlight,
  * so the pupil stays clear.
  */
-export function createCgEyeMaterial(iTex = cgIrisTexture()) {
+export function createCgEyeMaterial(iTex) {
   return new THREE.MeshStandardMaterial({
     map: iTex, roughness: 0.38, metalness: 0.0,
     emissive: C('#3a1c05'), emissiveMap: iTex, emissiveIntensity: 0.12,
@@ -227,9 +66,9 @@ export function createCgLidMaterial() {
 export function createCgSkinMaterial() {
   const m = new THREE.MeshPhysicalMaterial({
     vertexColors: true,
-    roughness: 0.72,
+    roughness: 0.66,
     metalness: 0.0,
-    sheen: 0.25,
+    sheen: 0.22,
     sheenColor: C('#ff9a56'),
     sheenRoughness: 0.55,
   });
@@ -281,7 +120,7 @@ export function createCgSkinMaterial() {
 export function createCgSkinHeadMaterial() {
   const m = new THREE.MeshPhysicalMaterial({
     vertexColors: true,
-    roughness: 0.70,
+    roughness: 0.66,
     metalness: 0.0,
     sheen: 0.22,
     sheenColor: C('#ff9a56'),
@@ -488,142 +327,39 @@ export function createCgFrillMaterial(sunUniform) {
 }
 
 /**
- * Wing Arm & Digit Bone Material (`MAT.bone`):
- * - Physical clearcoat + longitudinal scute/periosteal ridge micro-relief
+ * Wing Arm & Digit Bone Material (`MAT.bone`): matte keratin consistent with
+ * the horns and hide — one roughness response across the whole form hierarchy,
+ * per review 1008 (dense shiny wing supports stood out against the hide).
  */
 export function createCgBoneMaterial() {
-  const m = new THREE.MeshPhysicalMaterial({
-    vertexColors: true,
-    roughness: 0.38,
-    metalness: 0.04,
-    clearcoat: 0.38,
-    clearcoatRoughness: 0.26,
-    ior: 1.50,
-    sheen: 0.28,
-    sheenColor: C('#ffd2a6'),
-    sheenRoughness: 0.42,
+  return new THREE.MeshStandardMaterial({
+    vertexColors: true, roughness: 0.64, metalness: 0.02,
   });
-  m.customProgramCacheKey = () => 'dragon-cg-bone-v1';
-  m.onBeforeCompile = (sh) => {
-    sh.vertexShader = 'varying vec2 vBoneUv;\n' + sh.vertexShader.replace(
-      '#include <begin_vertex>',
-      '#include <begin_vertex>\n  vBoneUv = uv;'
-    );
-    sh.fragmentShader = 'float hideHeight = 0.0;\nfloat hideRoughnessMod = 1.0;\nvarying vec2 vBoneUv;\n' + sh.fragmentShader
-      .replace(
-        '#include <color_fragment>',
-        /* glsl */ `#include <color_fragment>
-        {
-          // Scute plates wrapping the leading wing arm and digit phalanges
-          float plateAlong = vBoneUv.x * 38.0;
-          float plateAround = vBoneUv.y * 12.0 + mod(floor(plateAlong), 2.0) * 0.5;
-          vec2 pf = fract(vec2(plateAlong, plateAround)) - 0.5;
-          float aa = smoothstep(0.38, 0.88, max(fwidth(plateAlong), fwidth(plateAround)));
-          float groove = smoothstep(0.38, 0.49, max(abs(pf.x), abs(pf.y))) * (1.0 - aa);
-          float ridge = (1.0 - smoothstep(0.05, 0.44, length(pf))) * (1.0 - aa);
-          hideHeight = (ridge * 0.0022 - groove * 0.0018);
-          diffuseColor.rgb *= 1.0 + ridge * 0.045 - groove * 0.12;
-          hideRoughnessMod = mix(0.76, 1.45, groove);
-        }`
-      )
-      .replace(
-        '#include <roughnessmap_fragment>',
-        '#include <roughnessmap_fragment>\n  roughnessFactor = clamp(roughnessFactor * hideRoughnessMod, 0.18, 0.90);'
-      )
-      .replace(
-        '#include <normal_fragment_maps>',
-        '#include <normal_fragment_maps>\n' + HIDE_NORMAL_CG
-      )
-      .replace(
-        '#include <clearcoat_normal_fragment_maps>',
-        '#include <clearcoat_normal_fragment_maps>\n' + CLEARCOAT_NORMAL_COUPLE
-      );
-  };
-  return m;
 }
 
 /**
- * Fluted Keratin Horn Material (`MAT.keratin` & `MAT.horn`):
- * - Procedural transverse growth-ring annulations and longitudinal keratin fluting
+ * Keratin Horn Material (`MAT.keratin` & `MAT.horn`): the 1.0 baseline
+ * matte keratin surface — no growth-ring flutes, no clearcoat.
  */
 export function createCgKeratinMaterial({ vertexColors = true, color = null } = {}) {
-  const opts = {
-    vertexColors,
-    roughness: 0.46,
-    metalness: 0.02,
-    clearcoat: 0.48,
-    clearcoatRoughness: 0.22,
-    ior: 1.54,
-    specularIntensity: 0.92,
-    specularColor: C('#ffebd6'),
-  };
+  const opts = { vertexColors, roughness: 0.64, metalness: 0.02 };
   if (color) opts.color = C(color);
-  const m = new THREE.MeshPhysicalMaterial(opts);
-  m.customProgramCacheKey = () => `dragon-cg-keratin-${vertexColors ? 'vc' : 'col'}-v1`;
-  m.onBeforeCompile = (sh) => {
-    sh.vertexShader = 'varying vec2 vHornUv;\nvarying vec3 vHornPos;\n' + sh.vertexShader.replace(
-      '#include <begin_vertex>',
-      '#include <begin_vertex>\n  vHornUv = uv;\n  vHornPos = position;'
-    );
-    sh.fragmentShader = 'float hideHeight = 0.0;\nfloat hideRoughnessMod = 1.0;\nvarying vec2 vHornUv;\nvarying vec3 vHornPos;\n' + sh.fragmentShader
-      .replace(
-        '#include <color_fragment>',
-        /* glsl */ `#include <color_fragment>
-        {
-          // Growth-ring annulations + longitudinal keratin flutes
-          float ringCoord = vHornUv.x * 28.0 + sin(vHornUv.y * 18.85) * 0.22;
-          float ringWave = sin(ringCoord * 6.2831853);
-          float fluteWave = cos(vHornUv.y * 14.0 * 6.2831853);
-          float tipFade = 1.0 - smoothstep(0.72, 0.98, vHornUv.x);
-          hideHeight = (ringWave * 0.0020 + fluteWave * 0.0012) * tipFade;
-          diffuseColor.rgb *= 1.0 + (ringWave * 0.055 + fluteWave * 0.035) * tipFade;
-          hideRoughnessMod = mix(0.74, 1.28, (0.5 - 0.5 * ringWave) * tipFade);
-        }`
-      )
-      .replace(
-        '#include <roughnessmap_fragment>',
-        '#include <roughnessmap_fragment>\n  roughnessFactor = clamp(roughnessFactor * hideRoughnessMod, 0.18, 0.92);'
-      )
-      .replace(
-        '#include <normal_fragment_maps>',
-        '#include <normal_fragment_maps>\n' + HIDE_NORMAL_CG
-      )
-      .replace(
-        '#include <clearcoat_normal_fragment_maps>',
-        '#include <clearcoat_normal_fragment_maps>\n' + CLEARCOAT_NORMAL_COUPLE
-      );
-  };
-  return m;
+  return new THREE.MeshStandardMaterial(opts);
 }
 
 /**
- * Dorsal Crest Blade Material (`MAT.crest`)
+ * Dorsal Crest Blade Material (`MAT.crest`): near-matte as in 1.0 — a small
+ * curved blade with gloss shares one specular lobe and lights up whole.
  */
 export function createCgCrestMaterial() {
-  return new THREE.MeshPhysicalMaterial({
-    vertexColors: true,
-    roughness: 0.78,
-    metalness: 0.0,
-    clearcoat: 0.16,
-    clearcoatRoughness: 0.42,
-    sheen: 0.30,
-    sheenColor: C('#d88854'),
-    sheenRoughness: 0.52,
-  });
+  return new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.88, metalness: 0.0 });
 }
 
 /**
- * Polished Keratin Talon / Claw Material (`MAT.claw`)
+ * Keratin Talon / Claw Material (`MAT.claw`): the 1.0 baseline surface.
  */
 export function createCgClawMaterial() {
-  return new THREE.MeshPhysicalMaterial({
-    color: C(PAL.dragon.claw),
-    roughness: 0.24,
-    metalness: 0.02,
-    clearcoat: 0.78,
-    clearcoatRoughness: 0.12,
-    ior: 1.55,
-  });
+  return new THREE.MeshStandardMaterial({ color: C(PAL.dragon.claw), roughness: 0.38, metalness: 0.0 });
 }
 
 /**
