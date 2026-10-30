@@ -7,6 +7,7 @@ import { createOcean } from './world/ocean.js';
 import { createRocks, createSurf } from './world/rocks.js';
 import { createMap } from './world/map.js';
 import { createLandmarks } from './world/landmarks.js';
+import { createCollision } from './world/collision.js';
 import { createEggs } from './world/eggs.js';
 import { createHud } from './ui/hud.js';
 import { createActions } from './dragon/actions.js';
@@ -71,6 +72,9 @@ const marks = createLandmarks({ heightAt: map.heightAt, quality: QUALITY });
 const rocks = createRocks({ seed: 4, avoid: (x, z) => map.heightAt(x, z) > 0 });
 const surf = createSurf({ rocks: rocks.mesh });
 scene.add(sky.mesh, clouds.mesh, ocean.mesh, rocks.mesh, surf.mesh, map.group, marks.group);
+// the solid world the height field does not know: landmark batches and rock
+// spires. Foliage (trees), surf, ocean, clouds, eggs and beams stay passable.
+const collision = createCollision({ sources: [marks.group, rocks.mesh] });
 
 // ---------------------------------------------------------------- camera rig
 const orbit = new OrbitControls(camera, renderer.domElement);
@@ -419,6 +423,9 @@ if (params.get('dragon') !== '0') {
     heading: Math.PI,
     headGlb,
   });
+  // solid-world collision for the player's flight model (the flock in
+  // dragon.js does not pass this through; see the collision lane contract)
+  dragon.instance.flight.collision = collision;
 
   eggs = createEggs({ heightAt: map.heightAt });
   scene.add(eggs.group);
@@ -477,7 +484,7 @@ if (import.meta.env.DEV) {
   window.__dragon = dragon;
 window.__ready = true;
 window.__three = { scene, camera, renderer, dragon, camRig, THREE };
-window.__world = { map, marks, eggs, hud, actions, places: PLACES, regions: REGIONS, ocean, rocks, tour, input, audio };
+window.__world = { map, marks, eggs, hud, actions, places: PLACES, regions: REGIONS, ocean, rocks, tour, input, audio, collision };
 Object.defineProperty(window, '__audio', {
   get: () => ({ ...audio.status, dispose: () => audio.dispose() }),
 });
