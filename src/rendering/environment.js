@@ -367,12 +367,15 @@ export function setupEnvironment(scene, renderer) {
   initEnvironment(renderer);
   if (state.scenes.has(scene)) return;
   state.scenes.add(scene);
-  if (state.envTexture) scene.environment = state.envTexture;
-  if ('environmentIntensity' in scene) scene.environmentIntensity = 0.44;
-  if (scene.fog && scene.fog.isFog) {
-    scene.fog.near = 1280;
-    scene.fog.far = 6600;
+  const envTex = state.envTexture;
+  if (envTex) scene.environment = envTex;
+  // IBL is a subtle complement (speculars + low ambient), never a second light
+  // source: 0.18 keeps MeshStandardMaterial vegetation/terrain near their
+  // owner-authored baseline contrast instead of washing them pale.
+  if ('environmentIntensity' in scene) {
+    scene.environmentIntensity = 0.18;
   }
+  // Distance atmosphere (fog) stays at the owner-authored baseline values.
 }
 
 /**
