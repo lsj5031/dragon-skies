@@ -400,7 +400,6 @@ if (params.get('dragon') !== '0') {
     start: new THREE.Vector3(60, 145, 820),
     heading: Math.PI,
   });
-  window.__dragon = dragon;
 
   eggs = createEggs({ heightAt: map.heightAt });
   scene.add(eggs.group);
@@ -435,6 +434,9 @@ render();
 document.getElementById('loading')?.classList.add('gone');
 
 // ---------------------------------------------------------------- test hooks
+// Production builds exclude scene mutation and benchmark globals. Local tools use Vite dev.
+if (import.meta.env.DEV) {
+  window.__dragon = dragon;
 window.__ready = true;
 window.__three = { scene, camera, renderer, dragon, camRig, THREE };
 window.__world = { map, marks, eggs, hud, actions, places: PLACES, regions: REGIONS, ocean, rocks, tour };
@@ -642,5 +644,6 @@ window.__stats = () => ({
     return ext ? gl.getParameter(ext.UNMASKED_RENDERER_WEBGL) : 'unknown';
   })(),
 });
+}
 
 requestAnimationFrame((t) => { last = t; frame(t); });
