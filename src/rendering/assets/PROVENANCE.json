@@ -1,0 +1,52 @@
+{
+  "license": "CC0 1.0 Universal (Public Domain Dedication) — https://polyhaven.com/license",
+  "assets": [
+    {
+      "id": "evening_road_01_puresky",
+      "file": "evening_road_01_puresky_1k.hdr",
+      "type": "HDRI (Radiance RGBE, 1024x512)",
+      "pageUrl": "https://polyhaven.com/a/evening_road_01_puresky",
+      "sourceUrl": "https://dl.polyhaven.org/file/ph-assets/HDRIs/hdr/1k/evening_road_01_puresky_1k.hdr",
+      "authors": {
+        "Sergej Majboroda": "Original HDRI photography",
+        "Jarod Guest": "Pure-sky edits"
+      },
+      "license": "CC0 1.0",
+      "md5": "fc099ad084dd53e4716be9a99b20cd80",
+      "sha256": "f5523ccff787d3811eb88b1eba0b6aad12444a4af743710777c9c68ae2e3b81e",
+      "bytes": 1309268
+    },
+    {
+      "id": "rock_face_03",
+      "files": {
+        "diffuse": {
+          "file": "rock_face_03_diff_1k.jpg",
+          "sourceUrl": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/1k/rock_face_03/rock_face_03_diff_1k.jpg",
+          "md5": "e4c34abb1aad5befe12754fad507147a",
+          "sha256": "ea48e0e47ad42c8bd312476178b1248ec66f0eb19156a26a1c222f2a40caaf2d",
+          "bytes": 927082
+        },
+        "normalGL": {
+          "file": "rock_face_03_nor_gl_1k.jpg",
+          "sourceUrl": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/1k/rock_face_03/rock_face_03_nor_gl_1k.jpg",
+          "md5": "cbd30858439ece391480c5e67e09de89",
+          "sha256": "c6423169583f31715cf0636954bad524e806848a5f2861fcea6794275f726ff0",
+          "bytes": 1146788
+        },
+        "arm": {
+          "file": "rock_face_03_arm_1k.jpg",
+          "sourceUrl": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/1k/rock_face_03/rock_face_03_arm_1k.jpg",
+          "md5": "351c58daba868568fb5a191194aa5302",
+          "sha256": "a1f8e60eaf4f119071840e36e165d3a9185be62bd3ac7068ab6d886aa639d29f",
+          "bytes": 793241
+        }
+      },
+      "pageUrl": "https://polyhaven.com/a/rock_face_03",
+      "authors": {
+        "Dario Barresi": "Photogrammetry / Photography",
+        "Rico Cilliers": "PBR Material Processing"
+      },
+      "license": "CC0 1.0"
+    }
+  ]
+}

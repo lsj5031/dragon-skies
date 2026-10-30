@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { PAL } from '../palette.js';
+import { getRockPbrTextures } from '../rendering/environment.js';
 
 /**
  * Coastal rocks: sea stacks and a headland, built as noisy tapered prisms with
@@ -149,13 +150,86 @@ export function createRocks({ seed = 3, center = new THREE.Vector3(), avoid = nu
   const group = new THREE.Group();
   group.name = 'rocks';
 
+  const pbr = getRockPbrTextures();
   const mat = new THREE.MeshStandardMaterial({
     vertexColors: true,
-    roughness: 0.94,
-    metalness: 0.0,
-    flatShading: true,
+    roughness: 0.86,
+    metalness: 0.02,
+    flatShading: false,
     side: THREE.DoubleSide,
   });
+  mat.onBeforeCompile = (shader) => {
+    shader.uniforms.uRockDiff = { value: pbr.diffuse };
+    shader.uniforms.uRockNor = { value: pbr.normalGL };
+    shader.uniforms.uRockArm = { value: pbr.arm };
+    shader.vertexShader = shader.vertexShader
+      .replace(
+        '#include <common>',
+        `#include <common>
+        varying vec3 vRockWorldPos;
+        varying vec3 vRockWorldNrm;`,
+      )
+      .replace(
+        '#include <worldpos_vertex>',
+        `#include <worldpos_vertex>
+        vRockWorldPos = (modelMatrix * vec4(transformed, 1.0)).xyz;
+        vRockWorldNrm = normalize(mat3(modelMatrix) * objectNormal);`,
+      );
+    shader.fragmentShader = shader.fragmentShader
+      .replace(
+        '#include <common>',
+        `#include <common>
+        uniform sampler2D uRockDiff;
+        uniform sampler2D uRockNor;
+        uniform sampler2D uRockArm;
+        varying vec3 vRockWorldPos;
+        varying vec3 vRockWorldNrm;
+
+        vec3 sampleTriplanar(sampler2D tex, vec3 wp, vec3 wn, float sc) {
+          vec3 b = abs(wn);
+          b = max(b - 0.18, 0.0001);
+          b /= (b.x + b.y + b.z);
+          vec3 tx = texture2D(tex, wp.yz * sc).rgb;
+          vec3 ty = texture2D(tex, wp.xz * sc).rgb;
+          vec3 tz = texture2D(tex, wp.xy * sc).rgb;
+          return tx * b.x + ty * b.y + tz * b.z;
+        }`,
+      )
+      .replace(
+        '#include <color_fragment>',
+        `#include <color_fragment>
+        vec3 wn = normalize(vRockWorldNrm);
+        vec3 diffTex = sampleTriplanar(uRockDiff, vRockWorldPos, wn, 0.042);
+        vec3 diffDetail = sampleTriplanar(uRockDiff, vRockWorldPos + vec3(19.3, 7.1, 11.4), wn, 0.14);
+        float rockLuma = dot(diffTex * 0.7 + diffDetail * 0.3, vec3(0.299, 0.587, 0.114));
+        diffuseColor.rgb *= mix(0.76, 1.24, clamp((rockLuma - 0.25) * 1.65, 0.0, 1.0));
+        // Intertidal wet basalt collar near sea level (y < 11m)
+        float wetBand = 1.0 - smoothstep(0.5, 11.5, vRockWorldPos.y);
+        diffuseColor.rgb *= mix(1.0, 0.52, wetBand);`,
+      )
+      .replace(
+        '#include <roughnessmap_fragment>',
+        `#include <roughnessmap_fragment>
+        vec3 armSample = sampleTriplanar(uRockArm, vRockWorldPos, normalize(vRockWorldNrm), 0.048);
+        float wetSurf = 1.0 - smoothstep(0.4, 10.5, vRockWorldPos.y);
+        roughnessFactor = clamp(mix(0.48 + armSample.g * 0.44, 0.16, wetSurf * 0.85), 0.12, 0.96);`,
+      )
+      .replace(
+        '#include <normal_fragment_maps>',
+        `#include <normal_fragment_maps>
+        vec3 norSample = sampleTriplanar(uRockNor, vRockWorldPos, normalize(vRockWorldNrm), 0.055) * 2.0 - 1.0;
+        vec3 norFine = sampleTriplanar(uRockNor, vRockWorldPos, normalize(vRockWorldNrm), 0.16) * 2.0 - 1.0;
+        vec3 worldPerturb = normalize(vec3(norSample.xy * 0.65 + norFine.xy * 0.35, 1.0));
+        normal = normalize(normal + (viewMatrix * vec4(worldPerturb.x, worldPerturb.y, -worldPerturb.x * 0.5, 0.0)).xyz * 0.34);`,
+      )
+      .replace(
+        '#include <aomap_fragment>',
+        `#include <aomap_fragment>
+        float rockAo = clamp(armSample.r * 0.55 + 0.45, 0.42, 1.0);
+        reflectedLight.indirectDiffuse *= rockAo;
+        reflectedLight.directDiffuse *= mix(1.0, rockAo, 0.35);`,
+      );
+  };
 
   // a headland to one side and a scatter of sea stacks, all sitting in the haze
   const headland = new THREE.Group();

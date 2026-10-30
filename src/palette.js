@@ -183,6 +183,17 @@ export const PAL = {
     tongue: '#a45f58',
     nostril: '#4a3020',
   },
+  coast: {
+    pelagicDeep: '#1d5462',
+    shelfTeal: '#34838a',
+    lagoonTurquoise: '#5ec5b8',
+    shoalMint: '#99e2d2',
+    subsurfaceJade: '#49cab6',
+    surfFoam: '#f8fcff',
+    wetSand: '#b89b6e',
+    wetBasalt: '#2e2b27',
+    sunScatter: '#ffe6bd',
+  },
 };
 
 /** hex string -> [r,g,b] in 0..1 linear-ish (sRGB values, three converts). */
@@ -205,6 +216,9 @@ export function toLinearVec3(hex) {
   const c = rgb(hex).map((v) => (v <= 0.04045 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4)));
   return c;
 }
+
+export const SUN_DIR = Object.freeze({ x: -0.56, y: 0.24, z: -0.79 });
+
 
 export function mixHex(a, b, t) {
   const A = rgb(a);

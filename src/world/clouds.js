@@ -182,23 +182,34 @@ export function createCloudLayer({ count = 90, sunDir, radius = 2600, seed = 7 }
 
         vec3 q = nrm * 2.35 + vec3(vSeed, vSeed * 0.37, vSeed * 1.7);
         float d = fbm(q);
-        // billowing lobes: two noise scales, bottom heavier so the base flattens
+        // billowing lobes: multi-scale cumulus cauliflower detail + flat condensation base
         float lobes = fbm(q * 2.9 + d * 1.3);
-        float density = d * 0.62 + lobes * 0.48;
-        density += 0.22 * smoothstep(0.55, 1.0, -p.y);      // flat, dense base
-        density -= 0.30 * smoothstep(0.15, 0.95, p.y);      // fluffy, thin top
+        float micro = fbm(q * 6.4 - vec3(lobes * 0.9));
+        float density = d * 0.56 + lobes * 0.38 + micro * 0.18;
+        density += 0.24 * smoothstep(0.50, 0.98, -p.y);      // condensation base
+        density -= 0.28 * smoothstep(0.18, 0.96, p.y);       // billow crown
 
-        float alpha = smoothstep(0.34, 0.72, density);
-        alpha *= 1.0 - smoothstep(0.72, 1.0, r2);           // soft silhouette
+        // Perturb normal with billow gradient for 3D volumetric lobe relief
+        vec3 billowN = normalize(nrm + vec3((lobes - 0.5) * 0.42, (d - 0.5) * 0.36, (micro - 0.5) * 0.25));
 
-        // shading: sun side almost white, shadow side lavender-pink
-        float l = dot(nrm, normalize(vSunLocal));
-        float lit = smoothstep(-0.25, 0.85, l);
-        vec3 col = mix(uShade, uMid, smoothstep(0.0, 0.55, lit));
-        col = mix(col, uLit, smoothstep(0.5, 1.0, lit));
-        // an extra kiss of light on the very top of the puffs
-        col = mix(col, uLit * 1.06, smoothstep(0.35, 0.95, nrm.y) * 0.55);
-        col = mix(col, vTint * 1.35, 0.35);
+        float alpha = smoothstep(0.33, 0.70, density);
+        alpha *= 1.0 - smoothstep(0.70, 1.0, r2);
+        if (alpha < 0.004) discard;
+
+        // Beer-Powder volumetric light transport + silver-lining forward scatter
+        vec3 sDir = normalize(vSunLocal);
+        float l = dot(billowN, sDir);
+        float lit = smoothstep(-0.28, 0.86, l);
+        float powder = 1.0 - exp(-max(0.05, alpha) * 2.8);
+        float silverRim = pow(clamp(1.0 - alpha, 0.0, 1.0), 1.6) * smoothstep(-0.15, 0.75, -sDir.z) * 0.45;
+        float baseAO = smoothstep(-0.85, 0.25, p.y) * 0.26 + 0.74;
+
+        vec3 col = mix(uShade * baseAO, uMid, smoothstep(0.0, 0.54, lit * (0.78 + 0.22 * powder)));
+        col = mix(col, uLit, smoothstep(0.46, 0.98, lit));
+        // Sunward crown highlight + silver-lining rim
+        col = mix(col, uLit * 1.08, smoothstep(0.32, 0.95, billowN.y) * 0.52);
+        col += uLit * silverRim;
+        col = mix(col, vTint * 1.32, 0.32);
 
         gl_FragColor = vec4(col, alpha * vFade * uOpacity);
         #include <colorspace_fragment>
