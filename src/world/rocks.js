@@ -189,9 +189,15 @@ export function createRocks({ seed = 3, center = new THREE.Vector3(), avoid = nu
           vec3 b = abs(wn);
           b = max(b - 0.18, 0.0001);
           b /= (b.x + b.y + b.z);
-          vec3 tx = texture2D(tex, wp.yz * sc).rgb;
+          // Fixed ~55 deg rotation of each plane's 2D coordinates breaks the
+          // asset's horizontally bedded strata so texture detail reads as
+          // surface form, not repeated broad horizontal bands.
+          const float rc = 0.573576, rs = 0.819152;
+          vec2 uvx = vec2(wp.y * rc - wp.z * rs, wp.z * rc + wp.y * rs) * sc;
+          vec2 uvz = vec2(wp.x * rc + wp.y * rs, wp.y * rc - wp.x * rs) * sc;
+          vec3 tx = texture2D(tex, uvx).rgb;
           vec3 ty = texture2D(tex, wp.xz * sc).rgb;
-          vec3 tz = texture2D(tex, wp.xy * sc).rgb;
+          vec3 tz = texture2D(tex, uvz).rgb;
           return tx * b.x + ty * b.y + tz * b.z;
         }`,
       )
@@ -199,13 +205,13 @@ export function createRocks({ seed = 3, center = new THREE.Vector3(), avoid = nu
         '#include <color_fragment>',
         `#include <color_fragment>
         vec3 wn = normalize(vRockWorldNrm);
-        vec3 diffTex = sampleTriplanar(uRockDiff, vRockWorldPos, wn, 0.042);
-        vec3 diffDetail = sampleTriplanar(uRockDiff, vRockWorldPos + vec3(19.3, 7.1, 11.4), wn, 0.14);
+        vec3 diffTex = sampleTriplanar(uRockDiff, vRockWorldPos, wn, 0.06);
+        vec3 diffDetail = sampleTriplanar(uRockDiff, vRockWorldPos + vec3(19.3, 7.1, 11.4), wn, 0.16);
         float rockLuma = dot(diffTex * 0.7 + diffDetail * 0.3, vec3(0.299, 0.587, 0.114));
-        diffuseColor.rgb *= mix(0.76, 1.24, clamp((rockLuma - 0.25) * 1.65, 0.0, 1.0));
+        diffuseColor.rgb *= mix(0.90, 1.10, clamp((rockLuma - 0.25) * 1.65, 0.0, 1.0));
         // Intertidal wet basalt collar near sea level (y < 11m)
         float wetBand = 1.0 - smoothstep(0.5, 11.5, vRockWorldPos.y);
-        diffuseColor.rgb *= mix(1.0, 0.52, wetBand);`,
+        diffuseColor.rgb *= mix(1.0, 0.58, wetBand);`,
       )
       .replace(
         '#include <roughnessmap_fragment>',
@@ -217,10 +223,10 @@ export function createRocks({ seed = 3, center = new THREE.Vector3(), avoid = nu
       .replace(
         '#include <normal_fragment_maps>',
         `#include <normal_fragment_maps>
-        vec3 norSample = sampleTriplanar(uRockNor, vRockWorldPos, normalize(vRockWorldNrm), 0.055) * 2.0 - 1.0;
-        vec3 norFine = sampleTriplanar(uRockNor, vRockWorldPos, normalize(vRockWorldNrm), 0.16) * 2.0 - 1.0;
-        vec3 worldPerturb = normalize(vec3(norSample.xy * 0.65 + norFine.xy * 0.35, 1.0));
-        normal = normalize(normal + (viewMatrix * vec4(worldPerturb.x, worldPerturb.y, -worldPerturb.x * 0.5, 0.0)).xyz * 0.34);`,
+        vec3 norSample = sampleTriplanar(uRockNor, vRockWorldPos, normalize(vRockWorldNrm), 0.07) * 2.0 - 1.0;
+        vec3 norFine = sampleTriplanar(uRockNor, vRockWorldPos, normalize(vRockWorldNrm), 0.18) * 2.0 - 1.0;
+        vec3 worldPerturb = normalize(vec3(norSample.xy * 0.45 + norFine.xy * 0.35, 1.0));
+        normal = normalize(normal + (viewMatrix * vec4(worldPerturb.x, worldPerturb.y, -worldPerturb.x * 0.5, 0.0)).xyz * 0.20);`,
       )
       .replace(
         '#include <aomap_fragment>',

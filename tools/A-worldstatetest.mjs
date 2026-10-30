@@ -20,6 +20,13 @@ async function open(browser, suffix = '') {
   await p.goto(`http://127.0.0.1:5181/?q=high${suffix}`);
   await p.waitForFunction('window.__ready');
   await p.evaluate(() => window.__pause(true));
+  // Await async CC0 asset settle (RGBELoader + PMREM swap) before the first
+  // snapshot: the gate asserts settled-lifecycle bounds, not the boot transient.
+  await p.evaluate(async () => {
+    if (window.__renderingReadyPromise) {
+      await Promise.race([window.__renderingReadyPromise, new Promise(r => setTimeout(r, 8000))]);
+    }
+  });
   return p;
 }
 const clouds = [];
