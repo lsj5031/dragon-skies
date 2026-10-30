@@ -42,6 +42,9 @@ export function createCollision({
   iterations = 12,
 } = {}) {
   const cells = new Map();
+  // Small envelope/camera queries should not scan an entire 24 m district.
+  // Keep the coarse index for containment and large recovery searches.
+  const fineCells = new Map(), fineCell = cell / 4;
   let triCount = 0;
   let componentCount = 0;
 
@@ -53,8 +56,11 @@ export function createCollision({
     const nz = (bx - ax) * (cy - ay) - (by - ay) * (cx - ax);
     const nl = Math.hypot(nx, ny, nz);
     if (nl < 1e-10) return;
-    const rec = new Float64Array(13);
+    const rec = new Float64Array(20);
     rec[12] = component;
+    rec[13] = Math.min(ay, by, cy); rec[14] = Math.max(ay, by, cy);
+    rec[16] = Math.min(ax, bx, cx); rec[17] = Math.max(ax, bx, cx);
+    rec[18] = Math.min(az, bz, cz); rec[19] = Math.max(az, bz, cz);
     rec[0] = ax; rec[1] = ay; rec[2] = az;
     rec[3] = bx; rec[4] = by; rec[5] = bz;
     rec[6] = cx; rec[7] = cy; rec[8] = cz;
@@ -67,6 +73,13 @@ export function createCollision({
       if (!a) { a = []; cells.set(k, a); }
       a.push(rec);
     }
+    for (let gx = Math.floor(rec[16] / fineCell); gx <= Math.floor(rec[17] / fineCell); gx++)
+      for (let gz = Math.floor(rec[18] / fineCell); gz <= Math.floor(rec[19] / fineCell); gz++) {
+        const k = key(gx, gz);
+        let a = fineCells.get(k);
+        if (!a) { a = []; fineCells.set(k, a); }
+        a.push(rec);
+      }
     triCount++;
   };
 
@@ -109,18 +122,7 @@ export function createCollision({
   };
   for (const s of sources) bake(s);
 
-  const candidateArrays = (x, z, r) => {
-    const x0 = Math.floor((x - r) / cell), x1 = Math.floor((x + r) / cell);
-    const z0 = Math.floor((z - r) / cell), z1 = Math.floor((z + r) / cell);
-    const out = [];
-    for (let gx = x0; gx <= x1; gx++) for (let gz = z0; gz <= z1; gz++) {
-      const a = cells.get(key(gx, gz));
-      if (a) out.push(a);
-    }
-    return out;
-  };
-
-  /** closest point on triangle t (Float64Array of 12) to p — Ericson, scalar */
+  /** Closest point on a baked triangle to p — Ericson, scalar. */
   const closestOnTri = (t, px, py, pz, out) => {
     const abx = t[3] - t[0], aby = t[4] - t[1], abz = t[5] - t[2];
     const acx = t[6] - t[0], acy = t[7] - t[1], acz = t[8] - t[2];
@@ -158,19 +160,35 @@ export function createCollision({
    * Nearest point on any solid surface to p, within maxDist.
    * Writes the point to `_point` and the (unoriented) face normal to `_normal`.
    */
+  let query = 0;
   const nearest = (p, maxDist) => {
-    const arrs = candidateArrays(p.x, p.z, maxDist);
+    const stamp = ++query;
+    const size = maxDist <= 4 ? fineCell : cell;
+    const grid = maxDist <= 4 ? fineCells : cells;
+    const x0 = Math.floor((p.x - maxDist) / size), x1 = Math.floor((p.x + maxDist) / size);
+    const z0 = Math.floor((p.z - maxDist) / size), z1 = Math.floor((p.z + maxDist) / size);
     let bd = maxDist * maxDist, found = false;
-    for (const a of arrs) for (const t of a) {
-      const y0 = Math.min(t[1], t[4], t[7]), y1 = Math.max(t[1], t[4], t[7]);
-      if (p.y < y0 - maxDist || p.y > y1 + maxDist) continue;
-      closestOnTri(t, p.x, p.y, p.z, _q);
-      const dx = _q[0] - p.x, dy = _q[1] - p.y, dz = _q[2] - p.z;
-      const d2 = dx * dx + dy * dy + dz * dz;
-      if (d2 < bd) {
-        bd = d2; found = true;
-        _point.set(_q[0], _q[1], _q[2]);
-        _normal.set(t[9], t[10], t[11]);
+    for (let gx = x0; gx <= x1; gx++) for (let gz = z0; gz <= z1; gz++) {
+      const a = grid.get(key(gx, gz));
+      if (!a) continue;
+      for (const t of a) {
+        // A triangle can occupy several cells. Visit it once per query.
+        if (t[15] === stamp) continue;
+        t[15] = stamp;
+        // Cell membership is coarse. Reject using the triangle's exact bounds
+        // before running the much more expensive closest-point calculation.
+        const bx = Math.max(t[16] - p.x, 0, p.x - t[17]);
+        const by = Math.max(t[13] - p.y, 0, p.y - t[14]);
+        const bz = Math.max(t[18] - p.z, 0, p.z - t[19]);
+        if (bx * bx + by * by + bz * bz >= bd) continue;
+        closestOnTri(t, p.x, p.y, p.z, _q);
+        const dx = _q[0] - p.x, dy = _q[1] - p.y, dz = _q[2] - p.z;
+        const d2 = dx * dx + dy * dy + dz * dz;
+        if (d2 < bd) {
+          bd = d2; found = true;
+          _point.set(_q[0], _q[1], _q[2]);
+          _normal.set(t[9], t[10], t[11]);
+        }
       }
     }
     return found ? Math.sqrt(bd) : -1;
@@ -201,32 +219,74 @@ export function createCollision({
   };
 
   const _dir = new THREE.Vector3();
+  const sphereDelta = (position, r, d, inside) => {
+    _dir.copy(inside ? _point : position).sub(inside ? position : _point);
+    if (_dir.lengthSq() < 1e-12) _dir.copy(_normal);
+    else _dir.normalize();
+    return _dir.multiplyScalar((inside ? d + r : r - d) + 0.002);
+  };
   const projectSphere = (position, r = radius) => {
     const inside = insideAbove(position);
     const d = nearest(position, inside ? 256 : r);
     if (d < 0) return null;
-    _dir.copy(inside ? _point : position).sub(inside ? position : _point);
-    if (_dir.lengthSq() < 1e-12) _dir.copy(_normal);
-    else _dir.normalize();
-    const delta = _dir.clone().multiplyScalar((inside ? d + r : r - d) + 0.002);
+    const delta = sphereDelta(position, r, d, inside).clone();
     position.add(delta);
     return delta;
   };
 
-  // Cover actual animated triangles, rather than a wingspan-sized body sphere.
-  // Quantized centroid spheres contain each entire triangle (including sheets).
-  // Only build the cover near solids; no rig/visual code or pose changes.
+  // Dynamic covers follow fixed triangle ranges, not moving quantization bins.
+  // Refit centres/radii continuously and split oversized patches permanently:
+  // folding cannot assign distant unfolded vertices to one giant sphere.
   const coverCache = new WeakMap();
+  const refitPatch = (node, p, idx, leaves) => {
+    if (node.children) {
+      for (const child of node.children) refitPatch(child, p, idx, leaves);
+      return;
+    }
+    const center = node.center.set(0, 0, 0);
+    for (let i = node.start; i < node.end; i++) {
+      const v = idx ? idx.getX(i) : i;
+      center.x += p.getX(v); center.y += p.getY(v); center.z += p.getZ(v);
+    }
+    center.multiplyScalar(1 / (node.end - node.start));
+    let r2 = 0;
+    for (let i = node.start; i < node.end; i++) {
+      const v = idx ? idx.getX(i) : i;
+      const x = p.getX(v) - center.x, y = p.getY(v) - center.y, z = p.getZ(v) - center.z;
+      r2 = Math.max(r2, x * x + y * y + z * z);
+    }
+    node.r = Math.sqrt(r2) + 0.03;
+    if (node.r > 0.8 && node.end - node.start > 3) {
+      const mid = node.start + Math.floor((node.end - node.start) / 6) * 3;
+      node.children = [makePatch(node.start, mid), makePatch(mid, node.end)];
+      for (const child of node.children) refitPatch(child, p, idx, leaves);
+    } else leaves.push(node);
+  };
+  const makePatch = (start, end) => ({ start, end, center: new THREE.Vector3(), r: 0 });
+  const worldCover = [];
   const protectObject = (group, f) => {
     const started = performance.now();
     if (nearest(f.position, 24) < 0) return { ms: performance.now() - started, spheres: 0, pushes: 0 };
     group.updateMatrixWorld(true);
-    const cover = [], a = new THREE.Vector3(), b = a.clone(), c = a.clone(), center = a.clone();
+    let coverCount = 0, maxRadius = 0;
+    const a = new THREE.Vector3(), b = a.clone(), c = a.clone(), center = a.clone();
     group.traverseVisible(o => {
       if (!o.isMesh || !o.visible || !o.geometry?.attributes.position) return;
       const p = o.geometry.attributes.position, idx = o.geometry.index;
       let cached = coverCache.get(o.geometry);
-      if (!cached || cached.version !== p.version) {
+      if (p.usage === THREE.DynamicDrawUsage || cached?.patches) {
+        if (!cached?.patches) {
+          const n = idx ? idx.count : p.count;
+          cached = { version: -1, patches: [], spheres: [] };
+          for (let i = 0; i < n; i += 768) cached.patches.push(makePatch(i, Math.min(n, i + 768)));
+          coverCache.set(o.geometry, cached);
+        }
+        if (cached.version !== p.version) {
+          cached.spheres.length = 0;
+          for (const patch of cached.patches) refitPatch(patch, p, idx, cached.spheres);
+          cached.version = p.version;
+        }
+      } else if (!cached || cached.version !== p.version) {
         const bins = new Map();
         for (let i = 0, n = idx ? idx.count : p.count; i < n; i += 3) {
           a.fromBufferAttribute(p, idx ? idx.getX(i) : i);
@@ -244,20 +304,30 @@ export function createCollision({
         coverCache.set(o.geometry, cached);
       }
       const scale = o.matrixWorld.getMaxScaleOnAxis();
-      for (const s of cached.spheres) cover.push({ center: s.center.clone().applyMatrix4(o.matrixWorld), r: s.r * scale });
+      for (const s of cached.spheres) {
+        const world = worldCover[coverCount] ??= { center: new THREE.Vector3(), r: 0 };
+        world.center.copy(s.center).applyMatrix4(o.matrixWorld);
+        world.r = s.r * scale;
+        maxRadius = Math.max(maxRadius, world.r);
+        coverCount++;
+      }
     });
-    const offset = new THREE.Vector3(), point = new THREE.Vector3();
+    const built = performance.now();
+    const offset = new THREE.Vector3(), point = new THREE.Vector3(), deepest = new THREE.Vector3();
     let pushes = 0;
     for (let pass = 0; pass < iterations; pass++) {
-      let deepest = null;
-      for (const s of cover) {
+      deepest.set(0, 0, 0);
+      for (let i = 0; i < coverCount; i++) {
+        const s = worldCover[i];
         point.copy(s.center).add(offset);
         const d = nearest(point, s.r);
         if (d < 0) continue;
-        const delta = projectSphere(point, s.r);
-        if (delta && (!deepest || delta.lengthSq() > deepest.lengthSq())) deepest = delta;
+        // nearest already supplied the surface point and normal. Containment
+        // does not overwrite them; do not repeat the same triangle search.
+        const delta = sphereDelta(point, s.r, d, insideAbove(point));
+        if (delta.lengthSq() > deepest.lengthSq()) deepest.copy(delta);
       }
-      if (!deepest || deepest.lengthSq() < 1e-8) break;
+      if (deepest.lengthSq() < 1e-8) break;
       offset.add(deepest); pushes++;
     }
     f.position.add(offset);
@@ -268,7 +338,7 @@ export function createCollision({
       f.targetAlt = Math.max(f.targetAlt, f.position.y);
       f.verticalSpeed = Math.max(0, f.verticalSpeed);
     }
-    return { ms: performance.now() - started, spheres: cover.length, pushes, displacement: offset.length(), maxRadius: Math.max(0, ...cover.map(s => s.r)) };
+    return { ms: performance.now() - started, buildMs: built - started, solveMs: performance.now() - built, spheres: coverCount, pushes, displacement: offset.length(), maxRadius };
   };
 
   const clipCamera = (origin, position, r = 0.8) => {
@@ -287,6 +357,15 @@ export function createCollision({
    * push the position out of solids and turn the velocity channels into a
    * stable slide / climb-away. Returns the contact record or null.
    */
+  const steerContact = (f, heading, pitch, dt) => {
+    // A velocity projection is not an instantaneous pose rotation. Rotating
+    // a 14 m wingspan in one tick caused metre-scale post-pose recoveries.
+    // Keep full positional pushout, but give contact steering finite angular
+    // speed. Immediate arrival (dt=0) can establish its pose before rendering.
+    const yaw = Math.atan2(Math.sin(heading - f.heading), Math.cos(heading - f.heading));
+    f.heading += dt > 0 ? THREE.MathUtils.clamp(yaw, -1.2 * dt, 1.2 * dt) : yaw;
+    f.pitch += dt > 0 ? THREE.MathUtils.clamp(pitch - f.pitch, -0.9 * dt, 0.9 * dt) : pitch - f.pitch;
+  };
   const resolve = (f, dt) => {
     let contact = null;
     for (let i = 0; i < iterations; i++) {
@@ -311,7 +390,7 @@ export function createCollision({
     const n = contact.normal;
     if (n.y > 0.55) {
       // ledge / roof / crown: same contract as the terrain floor — ride up
-      f.pitch = Math.max(f.pitch, 0.16);
+      steerContact(f, f.heading, Math.max(f.pitch, 0.16), dt);
       f.verticalSpeed = Math.max(0, f.verticalSpeed);
       return contact;
     }
@@ -323,16 +402,14 @@ export function createCollision({
     if (vn < 0) { sx -= vn * n.x; sy -= vn * n.y; sz -= vn * n.z; }
     const horiz = Math.hypot(sx, sz);
     if (horiz > 1) {
-      f.heading = Math.atan2(sx, sz);
       const sp2 = Math.hypot(sx, sy, sz);
       f.speed = THREE.MathUtils.clamp(sp2, 8.5, 34);
-      f.pitch = Math.asin(THREE.MathUtils.clamp(sy / Math.max(1e-4, sp2), -1, 1));
+      steerContact(f, Math.atan2(sx, sz), Math.asin(THREE.MathUtils.clamp(sy / Math.max(1e-4, sp2), -1, 1)), dt);
     } else {
       // head-on: walk the heading onto the wall's horizontal tangent, stop diving
       let tx = -n.z, tz = n.x;
       if (tx * vx + tz * vz < 0) { tx = -tx; tz = -tz; }
-      f.heading = Math.atan2(tx, tz);
-      f.pitch = Math.max(f.pitch, 0.10);
+      steerContact(f, Math.atan2(tx, tz), Math.max(f.pitch, 0.10), dt);
       f.turnRate = 0;
     }
     f.targetAlt = Math.max(f.targetAlt, f.position.y);
