@@ -24,26 +24,24 @@ export const CLEARCOAT_NORMAL_COUPLE = /* glsl */ `
 `;
 
 /**
- * Baseline eye shading, reused verbatim from the 1.0 head. Per independent
+ * Warm eye shading derived from the 1.0 head. Per independent
  * review 0938 the CG stroma/clearcoat stack produced a bright radial burst
  * and reflections that obscured the dark slit pupil. The small hard glint
- * dot mesh (dragon.js) remains as the single restrained corneal highlight,
- * so the pupil stays clear.
+ * dot mesh (dragon.js) stays outside the slit; rougher cornea shading keeps
+ * broad lighting from washing out the pupil.
  */
 export function createCgEyeMaterial(iTex) {
   return new THREE.MeshStandardMaterial({
-    map: iTex, roughness: 0.38, metalness: 0.0,
+    map: iTex, roughness: 0.58, metalness: 0.0,
     emissive: C('#3a1c05'), emissiveMap: iTex, emissiveIntensity: 0.12,
   });
 }
 
 /**
- * Baseline eyelid material, reused from the 1.0 head: dark enough to read as
- * the rim of a socket, warm enough to stay skin (independent review 0938
- * called out the sculpted/clearcoated lid beads as over-detailed).
+ * Matte vertex-painted tissue: dark at the aperture, warm at the outer fold.
  */
 export function createCgLidMaterial() {
-  return new THREE.MeshStandardMaterial({ color: C('#4a281a'), roughness: 0.60, metalness: 0.0 });
+  return new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.72, metalness: 0.0, side: THREE.DoubleSide });
 }
 
 /**
