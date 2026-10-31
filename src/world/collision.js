@@ -7,6 +7,22 @@ const terrainCache = new WeakMap(), topologyCache = new WeakMap(), solidCache = 
 // Baked buckets are immutable after registration; merging creates a new array.
 // Share their exact bounds just as we share the static triangle records.
 const bucketBounds = new WeakMap();
+const boundsOf = a => {
+  let bounds = bucketBounds.get(a);
+  if (!bounds) {
+    bounds = [Infinity, Infinity, Infinity, -Infinity, -Infinity, -Infinity];
+    for (const t of a) {
+      bounds[0] = Math.min(bounds[0], t[0], t[3], t[6]);
+      bounds[1] = Math.min(bounds[1], t[13]);
+      bounds[2] = Math.min(bounds[2], t[2], t[5], t[8]);
+      bounds[3] = Math.max(bounds[3], t[0], t[3], t[6]);
+      bounds[4] = Math.max(bounds[4], t[14]);
+      bounds[5] = Math.max(bounds[5], t[2], t[5], t[8]);
+    }
+    bucketBounds.set(a, bounds);
+  }
+  return bounds;
+};
 let query = 0;
 const geometryStamp = geometry => {
   const p = geometry.attributes.position, i = geometry.index;
@@ -405,19 +421,7 @@ export function createCollision({
       for (let gx = x0; gx <= x1; gx++) for (let gz = z0; gz <= z1; gz++) {
         const a = grid.get(key(gx, gz));
         if (!a) continue;
-        let bounds = bucketBounds.get(a);
-        if (!bounds) {
-          bounds = [Infinity, Infinity, Infinity, -Infinity, -Infinity, -Infinity];
-          for (const t of a) {
-            bounds[0] = Math.min(bounds[0], t[0], t[3], t[6]);
-            bounds[1] = Math.min(bounds[1], t[13]);
-            bounds[2] = Math.min(bounds[2], t[2], t[5], t[8]);
-            bounds[3] = Math.max(bounds[3], t[0], t[3], t[6]);
-            bounds[4] = Math.max(bounds[4], t[14]);
-            bounds[5] = Math.max(bounds[5], t[2], t[5], t[8]);
-          }
-          bucketBounds.set(a, bounds);
-        }
+        const bounds = boundsOf(a);
         const dx = Math.max(bounds[0] - p.x, 0, p.x - bounds[3]);
         const dy = Math.max(bounds[1] - p.y, 0, p.y - bounds[4]);
         const dz = Math.max(bounds[2] - p.z, 0, p.z - bounds[5]);
@@ -478,17 +482,32 @@ export function createCollision({
     const candidates = [], overlapping = new Set();
     for (const [grid, size] of localGrids)
       for (let x = Math.floor((p.x - reach) / size); x <= Math.floor((p.x + reach) / size); x++)
-        for (let z = Math.floor((p.z - reach) / size); z <= Math.floor((p.z + reach) / size); z++)
-          for (const t of grid.get(key(x, z)) ?? []) {
+        for (let z = Math.floor((p.z - reach) / size); z <= Math.floor((p.z + reach) / size); z++) {
+          const bucket = grid.get(key(x, z));
+          if (!bucket) continue;
+          // Reuse the nearest-query bounds for the same immutable buckets.
+          // AABB distance is only a lower bound: every surviving support still
+          // uses the exact closest point, shell overlap and edge-support rules.
+          const bounds = boundsOf(bucket);
+          const dx = Math.max(bounds[0] - p.x, 0, p.x - bounds[3]);
+          const dy = Math.max(bounds[1] - p.y, 0, p.y - bounds[4]);
+          const dz = Math.max(bounds[2] - p.z, 0, p.z - bounds[5]);
+          if (dx * dx + dy * dy + dz * dz > reach * reach + 1e-9) continue;
+          for (const t of bucket) {
             if (t[15] === stamp) continue;
             t[15] = stamp;
             if (p.y + reach < t[13] || p.y - reach > t[14]) continue;
+            const bx = Math.max(Math.min(t[0], t[3], t[6]) - p.x, 0, p.x - Math.max(t[0], t[3], t[6]));
+            const by = Math.max(t[13] - p.y, 0, p.y - t[14]);
+            const bz = Math.max(Math.min(t[2], t[5], t[8]) - p.z, 0, p.z - Math.max(t[2], t[5], t[8]));
+            if (bx * bx + by * by + bz * bz > reach * reach + 1e-9) continue;
             closestOnTri(t, p.x, p.y, p.z, _q);
             const d = Math.hypot(p.x - _q[0], p.y - _q[1], p.z - _q[2]);
             if (d > reach) continue;
             if (d < r - 1e-8) overlapping.add(t[12]);
             candidates.push({ t, d, q: [..._q] });
           }
+        }
     for (const { t, d, q } of candidates) {
       if (d < r - 1e-8 || d < 1e-10) continue;
       const n = new THREE.Vector3(p.x - q[0], p.y - q[1], p.z - q[2]).divideScalar(d);
@@ -509,11 +528,15 @@ export function createCollision({
   const feasibleMovement = (motion, planes) => {
     if (motion.length() > recoveryLimit) motion.setLength(recoveryLimit);
     for (let pass = 0; pass < 12; pass++) {
+      let changed = false;
       for (const c of planes) {
         const deficit = c.depth - c.normal.dot(motion);
-        if (deficit > 0) motion.addScaledVector(c.normal, deficit);
+        if (deficit > 0) { motion.addScaledVector(c.normal, deficit); changed = true; }
       }
-      if (motion.length() > recoveryLimit) motion.setLength(recoveryLimit);
+      if (motion.length() > recoveryLimit) { motion.setLength(recoveryLimit); changed = true; }
+      // An unchanged pass is an exact fixed point. Repeating it cannot alter
+      // the result; keep the original budget and final all-plane safety gate.
+      if (!changed) break;
     }
     // Zero is always feasible for these nonpositive bounds. Do not accept an
     // unfinished projection as permission to cross a known separated face.
