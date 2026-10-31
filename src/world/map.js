@@ -1095,7 +1095,13 @@ export function createMap({ quality = 'high' } = {}) {
   }
   // Local-only asset trial. Never changes the release forest. The mature
   // sample registers only its trunk once the existing dev world is available.
-  if (import.meta.env.DEV && new URLSearchParams(location.search).get('composition') === 'grass-jacaranda') {
+  if (import.meta.env.DEV && new URLSearchParams(location.search).get('habitat') === 'open-coast') {
+    group.userData.habitatReady = import('./open-coast-habitat.js').then(({ createOpenCoastHabitat }) => {
+      const habitat = createOpenCoastHabitat({ heightAt, terrain });
+      group.add(habitat);
+      return habitat.userData.ready;
+    });
+  } else if (import.meta.env.DEV && new URLSearchParams(location.search).get('composition') === 'grass-jacaranda') {
     group.userData.compositionReady = import('./coastal-vignette.js').then(({ createCoastalVignette }) => {
       const vignette = createCoastalVignette({ heightAt, terrain });
       group.add(vignette);
