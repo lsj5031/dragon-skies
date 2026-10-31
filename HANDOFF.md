@@ -2,6 +2,36 @@
 
 _Last updated: 2026-10-30_
 
+## Travel support history, 2026-10-31
+
+- Fixed the independent review's natural-perch → Scarlet atlas-travel
+  regression. `travelTo()` calls `flight.arrive()` then `repose(0)`; previously
+  the Dragon-owned support blend survived the controller reset and stretched
+  airborne legs toward the new ground.
+- `FlightController.arrivalRevision` now identifies discontinuous arrivals.
+  Dragon consumes it before support posing and clears only that history.
+  Ordinary `takeOff()` does not change the revision, preserving its existing
+  exponential support release. No main, world, collision, material, asset,
+  anatomy, control-value or limb-length changes.
+- New focused actual-game check (own development server on **5198**):
+  `node tools/travel-support-regression.mjs /absolute/evidence/output`.
+  It uses real E land/takeoff and Scarlet destination button input; compares
+  every leg joint and rendered leg-tube position against a fresh airborne
+  Dragon; saves ordered before/on-arrival/one-second-after PNGs and source hashes.
+- Unfixed maximum arrival joint error **1.291435 m**, rendered coordinate
+  error **1.057455 m**; fixed both **0**, immediately and after one second.
+  All five ordinary landing/takeoff check records exactly match the baseline.
+  The old solver's dt0 re-evaluation moves a joint component by about 0.094 m;
+  the continuity guard preserves that behavior, not an invented zero-motion gate.
+- New actual-game check **11/11**, existing contact-controller regression
+  **4/4** (60/120 Hz, flat/slope), production build and diff whitespace pass.
+  Build retains the existing large-chunk warning. An intentional reset-on-any-
+  airborne-pose mutation fails both takeoff continuity guards; restored fix passes.
+- Original screenshots, genuine failed/partial runs, exact hashes and detailed
+  handoff: `/Users/liu/Code/.task-runs/wingsoffire-cg-20261031/C/travel10`.
+  Tests do not establish aesthetic acceptance, sustained performance, zero
+  contact gap or resolution of the previously reported expanded-fold issue.
+
 ## Cycle 11: low-poly fidelity pass (`wingsoffire-cycle11-fidelity-20261030`)
 
 - Completed a full, quality-first procedural geometry refinement across both the

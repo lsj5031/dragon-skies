@@ -1731,6 +1731,11 @@ export class Dragon {
 
   _supportPose(j, dt) {
     const f = this.flight, height = f.collision?.contactHeight;
+    // Arrival breaks pose continuity; ordinary takeoff keeps its smooth release.
+    if (this._supportArrivalRevision !== f.arrivalRevision) {
+      this._supportBlend = 0;
+      this._supportArrivalRevision = f.arrivalRevision;
+    }
     if (!height) return;
     this._supportBlend = (this._supportBlend ?? 0) +
       ((f.perched ? 1 : 0) - (this._supportBlend ?? 0)) * (1 - Math.exp(-8 * dt));
