@@ -469,6 +469,57 @@ export function createCollision({
   };
 
   const _dir = new THREE.Vector3();
+  // A bounded endpoint is not a safe path: an escape can cross a finite roof.
+  // Supporting planes of initially separated triangles conservatively keep
+  // the whole local translation on the same side, including non-nearest faces.
+  // Existing overlaps remain recovery, not a fictitious clear starting state.
+  const movementPlanes = (p, r, planes, mesh = 'body-radius') => {
+    const reach = r + recoveryLimit, stamp = ++query;
+    const candidates = [], overlapping = new Set();
+    for (const [grid, size] of localGrids)
+      for (let x = Math.floor((p.x - reach) / size); x <= Math.floor((p.x + reach) / size); x++)
+        for (let z = Math.floor((p.z - reach) / size); z <= Math.floor((p.z + reach) / size); z++)
+          for (const t of grid.get(key(x, z)) ?? []) {
+            if (t[15] === stamp) continue;
+            t[15] = stamp;
+            if (p.y + reach < t[13] || p.y - reach > t[14]) continue;
+            closestOnTri(t, p.x, p.y, p.z, _q);
+            const d = Math.hypot(p.x - _q[0], p.y - _q[1], p.z - _q[2]);
+            if (d > reach) continue;
+            if (d < r - 1e-8) overlapping.add(t[12]);
+            candidates.push({ t, d, q: [..._q] });
+          }
+    for (const { t, d, q } of candidates) {
+      if (d < r - 1e-8 || d < 1e-10) continue;
+      const n = new THREE.Vector3(p.x - q[0], p.y - q[1], p.z - q[2]).divideScalar(d);
+      let distance = d;
+      if (overlapping.has(t[12])) {
+        // Internal triangle edges must not trap an already-overlapping shell.
+        // Still retain separated face planes, e.g. a connected overhang.
+        n.set(t[9], t[10], t[11]);
+        const signed = n.x * (p.x - t[0]) + n.y * (p.y - t[1]) + n.z * (p.z - t[2]);
+        distance = Math.abs(signed);
+        if (distance < r - 1e-8 || d - distance > 1e-7) continue;
+        if (signed < 0) n.negate();
+      }
+      planes.push({ normal: n, depth: Math.min(0, r - distance), mesh, solid: t[12],
+        center: p.toArray(), radius: r, surface: q });
+    }
+  };
+  const feasibleMovement = (motion, planes) => {
+    if (motion.length() > recoveryLimit) motion.setLength(recoveryLimit);
+    for (let pass = 0; pass < 12; pass++) {
+      for (const c of planes) {
+        const deficit = c.depth - c.normal.dot(motion);
+        if (deficit > 0) motion.addScaledVector(c.normal, deficit);
+      }
+      if (motion.length() > recoveryLimit) motion.setLength(recoveryLimit);
+    }
+    // Zero is always feasible for these nonpositive bounds. Do not accept an
+    // unfinished projection as permission to cross a known separated face.
+    if (planes.some(c => c.depth - c.normal.dot(motion) > 1e-8)) motion.set(0, 0, 0);
+    return motion;
+  };
   const sphereDelta = (position, r, d, inside) => {
     _dir.copy(inside ? _point : position).sub(inside ? position : _point);
     if (_dir.lengthSq() < 1e-12) _dir.copy(_normal);
@@ -708,10 +759,8 @@ export function createCollision({
       }
       const unresolved = Math.max(0, ...constraints.map(c => c.depth - c.normal.dot(proposal)));
       if (unresolved > .01 || recoveries.get(f)?.escape) {
-        // A finite solid may require travel tangent to contradictory local
-        // planes. Keep an upward escape direction across ticks rather than
-        // restarting the same alternating-projection cycle. No clearance is
-        // claimed until the final exact body and complete covers agree.
+        // A finite solid may require tangent travel. Up is only a preferred
+        // local proposal, never persistent permission to cross another solid.
         const escape = recoveries.get(f)?.direction ?? new THREE.Vector3(0, 1, 0);
         // Escape owns the separating component, not all player translation.
         // resolve saved this tick's integrated, body-sliding motion before
@@ -726,10 +775,24 @@ export function createCollision({
         boundRecovery(f, point);
         offset.copy(point).sub(f.position); pushes = 1;
       }
+      const origin = embedded.get(f), planes = [];
+      movementPlanes(origin, radius, planes);
+      const rootShift = origin.clone().sub(f.position);
+      for (let i = 0; i < coverCount; i++) {
+        const s = worldCover[i];
+        movementPlanes(point.copy(s.center).add(rootShift), s.r, planes, s.mesh);
+      }
+      const desired = f.position.clone().add(offset).sub(origin);
+      const accepted = feasibleMovement(desired.clone(), planes);
+      offset.copy(origin).add(accepted).sub(f.position);
       const plain = c => ({ ...c, normal: c.normal.toArray() });
+      const blockers = planes.filter(c => c.depth - c.normal.dot(desired) > 1e-8);
       recoveryWitness = { constraints: constraints.length, linearResidual: unresolved,
         localBallConflict: conflict?.map(plain) ?? null, budgetCenter: budgetCenter.toArray(),
-        budgetRadius: recoveryLimit, direction: point.clone().sub(embedded.get(f)).toArray() };
+        budgetRadius: recoveryLimit, direction: accepted.toArray(),
+        movementPlanes: planes.length, movementClipped: desired.distanceTo(accepted),
+        blockedPlanes: blockers.length, blockers: blockers.slice(0, 8).map(plain),
+        stalled: accepted.lengthSq() < 1e-12 };
     }
     for (let pass = 0; nearSolid && !embedded.has(f) && pass < iterations; pass++) {
       solidCorrection();
@@ -847,6 +910,12 @@ export function createCollision({
       recoveryMotion.set(f, motion);
     }
     if (boundRecovery(f, f.position) && contact) contact.recovering = true;
+    if (origin) {
+      const planes = [];
+      movementPlanes(origin, radius, planes);
+      const safe = feasibleMovement(f.position.clone().sub(origin), planes);
+      f.position.copy(origin).add(safe);
+    }
     if (!contact) return null;
 
     const n = contact.normal;

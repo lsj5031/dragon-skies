@@ -7,6 +7,9 @@ import { resolve } from 'node:path';
 
 // Evidence only, using landcollision23/wingcontact24's actual fixed-step contract.
 const root = resolve(new URL('..', import.meta.url).pathname);
+const collisionRevision = process.env.NATURAL_COLLISION_REVISION;
+const collisionSource = collisionRevision ? execFileSync('git', ['-C', root, 'show',
+  `${collisionRevision}:src/world/collision.js`], { encoding: 'utf8' }) : null;
 const out = resolve(process.argv[2]), origin = process.env.NATURAL_CONTACT_ORIGIN ?? 'http://127.0.0.1:5252';
 const mode = process.argv[3] ?? 'observed';
 const clearSuite = process.argv[4] === 'clear';
@@ -23,6 +26,10 @@ const report = { mode, origin, viewport: [1600, 900], renderer: 'headless SwiftS
   sources: Object.fromEntries(['src/main.js', 'src/world/natural-vignette.js', 'src/world/collision.js',
     'src/dragon/dragon.js', 'src/dragon/flight.js', 'tools/player-body-observer.mjs']
     .map(p => [p, hash(readFileSync(resolve(root, p)))])), cases: [], captures: [], errors: [] };
+if (collisionSource) {
+  report.collisionRevision = collisionRevision;
+  report.sources['src/world/collision.js'] = hash(collisionSource);
+}
 let last = Date.now(); const start = last;
 const save = stage => {
   last = Date.now();
@@ -52,6 +59,11 @@ try {
     const url = r.url();
     if (url.includes('/@vite/client')) return void r.respond({ status: 200, contentType: 'application/javascript',
       body: 'export const createHotContext=()=>({on(){},accept(){},dispose(){}});' });
+    if (collisionSource && new URL(url).pathname === '/src/world/collision.js') {
+      const body = collisionSource.replace("'three'", "'/node_modules/.vite/deps/three.js'");
+      report.collisionTransportSHA256 = hash(body);
+      return void r.respond({ status: 200, contentType: 'application/javascript', body });
+    }
     if (!(url === origin || url.startsWith(origin + '/') || /^(blob:|data:)/.test(url))) return void r.abort();
     void r.continue();
   });
