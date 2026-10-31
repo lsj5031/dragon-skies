@@ -1,0 +1,51 @@
+{
+  "tool": "Three.js 0.180.0 SimplifyModifier",
+  "removedVertexFraction": 0.5,
+  "sourceSHA256": "b4d2fc73d53f1d8717eb5ef9a2c66957d2a53152787e543aace88fcd6fca94ef",
+  "derivativeSHA256": "9ff6a0d8162e53ab2666e30c74a71eed9f7ca19264dfb32a3a742ba98a2d9a1a",
+  "bytes": 8038876,
+  "records": [
+    {
+      "mesh": "pine_sapling_small_b",
+      "primitive": 0,
+      "before": 486,
+      "after": 181,
+      "milliseconds": 5.286875000000002
+    },
+    {
+      "mesh": "pine_sapling_small_b",
+      "primitive": 1,
+      "before": 121749,
+      "after": 46343,
+      "milliseconds": 15058.871000000001
+    },
+    {
+      "mesh": "pine_sapling_small_a",
+      "primitive": 0,
+      "before": 540,
+      "after": 196,
+      "milliseconds": 2.0717919999988226
+    },
+    {
+      "mesh": "pine_sapling_small_a",
+      "primitive": 1,
+      "before": 141966,
+      "after": 53713,
+      "milliseconds": 23806.000833
+    },
+    {
+      "mesh": "pine_sapling_small_c",
+      "primitive": 0,
+      "before": 528,
+      "after": 199,
+      "milliseconds": 1.6870419999977457
+    },
+    {
+      "mesh": "pine_sapling_small_c",
+      "primitive": 1,
+      "before": 132875,
+      "after": 50920,
+      "milliseconds": 27781.184
+    }
+  ]
+}

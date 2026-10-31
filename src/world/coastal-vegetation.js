@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 
-const files = [
+const sourceFiles = [
   new URL('./assets/pine_sapling_small/pine_sapling_small_1k.gltf', import.meta.url).href,
   new URL('./assets/pine_sapling_small/pine_sapling_small.bin', import.meta.url).href,
   new URL('./assets/pine_sapling_small/textures/pine_sapling_small_bark_nor_gl_1k.jpg', import.meta.url).href,
@@ -10,6 +10,11 @@ const files = [
   new URL('./assets/pine_sapling_small/textures/pine_sapling_small_twig_nor_gl_1k.jpg', import.meta.url).href,
   new URL('./assets/pine_sapling_small/textures/pine_sapling_small_twig_diff_1k.jpg', import.meta.url).href,
   new URL('./assets/pine_sapling_small/textures/pine_sapling_small_twig_arm_1k.jpg', import.meta.url).href,
+];
+const lodFiles = [
+  new URL('./assets/pine_sapling_small/pine_sapling_small_lod.gltf', import.meta.url).href,
+  new URL('./assets/pine_sapling_small/pine_sapling_small_lod.bin', import.meta.url).href,
+  ...sourceFiles.slice(2),
 ];
 
 function release(root) {
@@ -26,10 +31,11 @@ function release(root) {
 
 // Deliberately opt-in: existing trees have no trunk collision either. New trunk
 // fit and sustained frame cost need independent acceptance before release.
-export function createCoastalVegetation({ heightAt, timeoutMs = 5000 }) {
+export function createCoastalVegetation({ heightAt, timeoutMs = 5000, useOriginal = false }) {
+  const files = useOriginal ? sourceFiles : lodFiles;
   const group = new THREE.Group();
   group.name = 'coastal-vegetation-trial';
-  const state = { status: 'loading', placements: [], collision: 'unchanged, trees excluded by existing collision policy' };
+  const state = { status: 'loading', geometry: useOriginal ? 'source' : 'simplified', placements: [], collision: 'unchanged, trees excluded by existing collision policy' };
   const controller = new AbortController();
   let cancelled = false, source;
   const dispose = () => {
