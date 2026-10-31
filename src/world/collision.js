@@ -4,6 +4,9 @@ import * as THREE from 'three';
 // Cache static geometry/index work, never flight histories. Shared triangle
 // records need module-wide query stamps so interleaved indexes cannot collide.
 const terrainCache = new WeakMap(), topologyCache = new WeakMap(), solidCache = new WeakMap();
+// Baked buckets are immutable after registration; merging creates a new array.
+// Share their exact bounds just as we share the static triangle records.
+const bucketBounds = new WeakMap();
 let query = 0;
 const geometryStamp = geometry => {
   const p = geometry.attributes.position, i = geometry.index;
@@ -390,6 +393,23 @@ export function createCollision({
       for (let gx = x0; gx <= x1; gx++) for (let gz = z0; gz <= z1; gz++) {
         const a = grid.get(key(gx, gz));
         if (!a) continue;
+        let bounds = bucketBounds.get(a);
+        if (!bounds) {
+          bounds = [Infinity, Infinity, Infinity, -Infinity, -Infinity, -Infinity];
+          for (const t of a) {
+            bounds[0] = Math.min(bounds[0], t[0], t[3], t[6]);
+            bounds[1] = Math.min(bounds[1], t[13]);
+            bounds[2] = Math.min(bounds[2], t[2], t[5], t[8]);
+            bounds[3] = Math.max(bounds[3], t[0], t[3], t[6]);
+            bounds[4] = Math.max(bounds[4], t[14]);
+            bounds[5] = Math.max(bounds[5], t[2], t[5], t[8]);
+          }
+          bucketBounds.set(a, bounds);
+        }
+        const dx = Math.max(bounds[0] - p.x, 0, p.x - bounds[3]);
+        const dy = Math.max(bounds[1] - p.y, 0, p.y - bounds[4]);
+        const dz = Math.max(bounds[2] - p.z, 0, p.z - bounds[5]);
+        if (dx * dx + dy * dy + dz * dz >= bd) continue;
         for (const t of a) {
           // A triangle can occupy several cells. Visit it once per query.
           if (t[15] === stamp) continue;
