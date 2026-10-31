@@ -5,7 +5,7 @@ import { disposeBoulders } from '../world/coastal-boulders.js';
 
 // Complete author scene, static authored pose. No animation may outrun its
 // exact triangle registration. This developer trial never changes release art.
-export function createCourtyardTrial({ heightAt }) {
+export function createCourtyardTrial({ heightAt, maxExtent = 70, focus = 'roof', onEnter }) {
   const group = new THREE.Group();
   group.name = 'courtyard35-sponza';
   group.visible = false;
@@ -70,13 +70,13 @@ export function createCourtyardTrial({ heightAt }) {
       // Keep the entire authored courtyard, including its floor and exterior.
       const bounds = new THREE.Box3().setFromObject(source);
       const size = bounds.getSize(new THREE.Vector3());
-      const scale = 70 / Math.max(size.x, size.z);
+      const scale = maxExtent / Math.max(size.x, size.z);
       source.scale.multiplyScalar(scale);
       const center = bounds.getCenter(new THREE.Vector3());
       const x = -425, z = 400;
       let floor = -Infinity;
-      for (let dx = -35; dx <= 35; dx += 2.5)
-        for (let dz = -35; dz <= 35; dz += 2.5)
+      for (let dx = -maxExtent / 2; dx <= maxExtent / 2; dx += 2.5)
+        for (let dz = -maxExtent / 2; dz <= maxExtent / 2; dz += 2.5)
           floor = Math.max(floor, heightAt(x + dx, z + dz));
       floor += 0.03;
       source.position.set(x - center.x * scale, floor - bounds.min.y * scale, z - center.z * scale);
@@ -122,7 +122,8 @@ export function createCourtyardTrial({ heightAt }) {
       group.add(foundation);
       state.foundationTriangles = vertices.length / 9;
       group.updateWorldMatrix(true, true);
-      Object.assign(state, { scale, origin: [x, floor, z],
+      Object.assign(state, { scale, maxExtent, sourceDimensions: size.toArray(),
+        dimensions: placed.getSize(new THREE.Vector3()).toArray(), origin: [x, floor, z],
         bounds: [placed.min.toArray(), placed.max.toArray()] });
       const terrain = map.terrain.clone(false);
       terrain.userData = {};
@@ -142,11 +143,12 @@ export function createCourtyardTrial({ heightAt }) {
       credit.style.cssText = 'position:fixed;left:18px;top:72px;z-index:5;color:#fff;background:#15212be8;padding:8px;font:12px sans-serif';
       credit.innerHTML = 'Scene trial: Sponza by Frank Meinl / Crytek (2010), archive corrections by Morgan McGuire · <a href="https://creativecommons.org/licenses/by/3.0/" style="color:#ffe0ad">CC BY 3.0</a><br>McGuire archive distribution; converted/scaled/placed. Not release art.';
       const fly = document.createElement('button');
-      fly.textContent = 'Fly over courtyard';
-      fly.onclick = () => {
-        window.__teleport(x, floor + 38, z, Math.PI / 2);
+      fly.textContent = focus === 'atrium' ? 'Enter playable atrium' : 'Fly over courtyard';
+      fly.onclick = onEnter ?? (() => {
+        window.__teleport(x - (focus === 'atrium' ? 22 : 0),
+          floor + (focus === 'atrium' ? 14 : 38), z, Math.PI / 2);
         window.__resume();
-      };
+      });
       credit.append(document.createElement('br'), fly);
       document.body.append(credit);
       state.status = 'loaded';
