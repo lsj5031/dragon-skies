@@ -201,7 +201,9 @@ export function createTerrainEnvelope(mesh, cell = 12) {
  * trusts winding. "Outside" pushes along (centre − nearest surface point);
  * "inside" uses actual +Y ray-hit heights and nonzero winding per connected
  * shell. Reversing a whole shell's winding leaves containment unchanged;
- * inconsistent winding or open shells are not guaranteed solid volumes.
+ * Only edge-balanced closed components participate in containment. Open
+ * architectural shells still collide on both sides of their exact surfaces;
+ * a roof above a courtyard must not classify the walkable air as solid.
  */
 
 export function createCollision({
@@ -299,6 +301,7 @@ export function createCollision({
         };
         const vertices = new Map();
         const vertexKeys = new Map();
+        const welded = new Uint32Array(n);
         for (let i = 0; i < n; i++) {
           const vi = idx ? idx.getX(i) : i;
           let k = vertexKeys.get(vi);
@@ -307,8 +310,13 @@ export function createCollision({
             vertexKeys.set(vi, k);
           }
           const ti = Math.floor(i / 3);
-          if (vertices.has(k)) parents[find(ti)] = find(vertices.get(k));
-          else vertices.set(k, ti);
+          let vertex = vertices.get(k);
+          if (vertex) parents[find(ti)] = find(vertex.triangle);
+          else {
+            vertex = { triangle: ti, id: vertices.size };
+            vertices.set(k, vertex);
+          }
+          welded[i] = vertex.id;
         }
         const components = new Map();
         const ids = new Uint32Array(n / 3);
@@ -317,7 +325,21 @@ export function createCollision({
           if (!components.has(root)) components.set(root, components.size);
           ids[i] = components.get(root);
         }
-        topology = { stamp, ids, count: components.size };
+        // Connectivity alone does not establish a volume: an authored room
+        // can join floors, walls and overhangs while remaining open. Require
+        // every welded directed edge to cancel before using winding. This
+        // also retains touching closed primitives and whole-shell reversal.
+        const edges = new Map(), closed = new Uint8Array(components.size).fill(1);
+        for (let i = 0; i < n; i += 3) for (let j = 0; j < 3; j++) {
+          const a = welded[i + j], b = welded[i + (j + 1) % 3];
+          if (a === b) continue;
+          const k = `${Math.min(a, b)},${Math.max(a, b)}`;
+          let edge = edges.get(k);
+          if (!edge) edges.set(k, edge = { component: ids[i / 3], balance: 0 });
+          edge.balance += a < b ? 1 : -1;
+        }
+        for (const edge of edges.values()) if (edge.balance !== 0) closed[edge.component] = 0;
+        topology = { stamp, ids, closed, count: components.size };
         topologyCache.set(o.geometry, topology);
       }
       const componentBase = componentCount;
@@ -329,7 +351,9 @@ export function createCollision({
         _v.fromBufferAttribute(pos, i1).applyMatrix4(o.matrixWorld);
         const bx = _v.x, by = _v.y, bz = _v.z;
         _v.fromBufferAttribute(pos, i2).applyMatrix4(o.matrixWorld);
-        addTriangle(ax, ay, az, bx, by, bz, _v.x, _v.y, _v.z, componentBase + topology.ids[i / 3],
+        const component = topology.ids[i / 3];
+        addTriangle(ax, ay, az, bx, by, bz, _v.x, _v.y, _v.z,
+          topology.closed[component] ? componentBase + component : -1,
           local, dense ? scanCell : fineCell, coarse);
       }
       mergeGrid(cells, coarse);
@@ -438,6 +462,7 @@ export function createCollision({
     // A vertical containment ray needs only triangles under its XZ point.
     const hits = new Map();
     for (const [grid, size] of localGrids) for (const t of grid.get(key(Math.floor(p.x / size), Math.floor(p.z / size))) ?? []) {
+      if (t[12] < 0) continue; // an open surface has no contained volume
       if (Math.abs(t[10]) < 1e-10) continue; // ray parallel to vertical face
       const y = t[1] - (t[9] * (p.x - t[0]) + t[11] * (p.z - t[2])) / t[10];
       if (y <= p.y + 1e-7) continue;
