@@ -666,6 +666,18 @@ export function createMap({ quality = 'high' } = {}) {
   terrain.userData.shore = { texture: shoreHeight, bounds: new THREE.Vector4(x0, z0, w, d) };
   terrain.addEventListener('removed', () => shoreHeight.dispose());
   group.add(terrain);
+  if (import.meta.env.DEV && new URLSearchParams(location.search).get('groundMaterial') === 'forest-floor') {
+    let removed = false;
+    const cancelPending = () => { removed = true; };
+    terrain.addEventListener('removed', cancelPending);
+    group.userData.groundReady = import('./ground-material-trial.js').then(({ createGroundMaterialTrial }) => {
+      terrain.removeEventListener('removed', cancelPending);
+      if (removed) return { status: 'disposed' };
+      const trial = createGroundMaterialTrial(terrain);
+      terrain.userData.groundTrial = trial;
+      return trial.ready;
+    });
+  }
 
   // ---- river / delta: winding S-bend channel with pool-riffle width & current ripples
   const ribPos = [];
