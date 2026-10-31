@@ -64,12 +64,12 @@ function release(root) {
 
 // Dev-only sample. Only the exact mature trunk is solid, never branch cards,
 // foliage or a crown/footprint proxy. Saplings retain their original policy.
-export function createCoastalVegetation({ heightAt, timeoutMs = 5000, useOriginal = false, mature = false }) {
-  const broadleaf = import.meta.env.DEV && mature &&
-    new URLSearchParams(location.search).get('canopy') === 'jacaranda';
+export function createCoastalVegetation({ heightAt, timeoutMs = 5000, useOriginal = false, mature = false, vignette = false }) {
+  const broadleaf = import.meta.env.DEV && mature && (vignette ||
+    new URLSearchParams(location.search).get('canopy') === 'jacaranda');
   const authorLod = broadleaf && new URLSearchParams(location.search).get('jacarandaLOD') === 'author1';
-  const authorMaterial = broadleaf && new URLSearchParams(location.search).get('jacarandaLOD') === 'author-material';
-  const alphaCoverage = authorMaterial && new URLSearchParams(location.search).get('jacarandaAA') === 'coverage';
+  const authorMaterial = broadleaf && (vignette || new URLSearchParams(location.search).get('jacarandaLOD') === 'author-material');
+  const alphaCoverage = !vignette && authorMaterial && new URLSearchParams(location.search).get('jacarandaAA') === 'coverage';
   const files = mature ? matureFiles : useOriginal ? sourceFiles : lodFiles;
   const group = new THREE.Group();
   group.name = 'coastal-vegetation-trial';
@@ -78,6 +78,7 @@ export function createCoastalVegetation({ heightAt, timeoutMs = 5000, useOrigina
   if (broadleaf) state.geometry = 'one-native-jacaranda-three-control-firs';
   if (authorLod) state.geometry = 'one-author-lod1-jacaranda-three-control-firs';
   if (authorMaterial) state.geometry = 'one-author-material-jacaranda-three-control-firs';
+  if (vignette) state.geometry = 'one-author-material-jacaranda-preserved-release-forest';
   const controller = new AbortController();
   let cancelled = false;
   const sourcesLoaded = [];
@@ -91,7 +92,7 @@ export function createCoastalVegetation({ heightAt, timeoutMs = 5000, useOrigina
     group.traverse(o => {
       if (o.isMesh && ['fir_tree_01_trunk_c', 'jacaranda_tree_trunk'].includes(o.material?.name)) trunks.push(o);
     });
-    if (trunks.length !== 4) throw new Error('Expected four authored mature trunks');
+    if (trunks.length !== (vignette ? 1 : 4)) throw new Error('Unexpected authored mature trunk count');
     // The existing index is immutable. Rebuild via its public factory rather
     // than patching private buckets or introducing a second resolver. Keep the
     // shared object identity held by flight/camera; only lifecycle resets its
@@ -128,7 +129,7 @@ export function createCoastalVegetation({ heightAt, timeoutMs = 5000, useOrigina
       }
       restoreForest = null;
     };
-    map.group.traverse(mesh => {
+    if (!vignette) map.group.traverse(mesh => {
       if (!mesh.isInstancedMesh || !['forest', 'csmForestBatch'].includes(mesh.name)) return;
       const matrix = new THREE.Matrix4(), color = new THREE.Color();
       const removed = [];
@@ -210,7 +211,7 @@ export function createCoastalVegetation({ heightAt, timeoutMs = 5000, useOrigina
           urls.forEach(url => URL.revokeObjectURL(url));
         }
       };
-      const loaded = await Promise.race([Promise.all((mature ? [files, lodFiles, ...(broadleaf ? [authorMaterial ? authorMaterialFiles : authorLod ? authorLodFiles : broadleafFiles] : [])] : [files]).map(load)), new Promise((_, reject) => {
+      const loaded = await Promise.race([Promise.all((vignette ? [authorMaterialFiles] : mature ? [files, lodFiles, ...(broadleaf ? [authorMaterial ? authorMaterialFiles : authorLod ? authorLodFiles : broadleafFiles] : [])] : [files]).map(load)), new Promise((_, reject) => {
         timer = setTimeout(() => {
           cancelled = true;
           controller.abort();
@@ -249,11 +250,13 @@ export function createCoastalVegetation({ heightAt, timeoutMs = 5000, useOrigina
           state.placements.push({ kind, variant: tree.name, position: wrapper.position.toArray(), nativeHeight: height, scale, yaw, height: height * scale, baseInset: 0.02 });
         }
       };
-      if (broadleaf) {
+      if (vignette) {
+        place(source, placements.slice(0, 1), 'jacaranda');
+      } else if (broadleaf) {
         place(loaded[2], placements.slice(0, 1), 'jacaranda');
         place(source, placements.slice(1), 'fir');
       } else place(source, placements, mature ? 'fir' : 'sapling');
-      if (mature) place(loaded[1], [
+      if (mature && !vignette) place(loaded[1], [
         [22, 593, 1, 0.6], [15, 591, 1, 2.2],
         [31, 585, 1, 4.0], [12, 581, 1, 5.4],
       ], 'sapling');
