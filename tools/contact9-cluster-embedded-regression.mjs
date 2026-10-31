@@ -33,7 +33,7 @@ try {
     }
     return r.continue();
   });
-  await page.goto('http://127.0.0.1:5214/?q=high&vegetation=mature', { waitUntil: 'domcontentloaded' });
+  await page.goto(`http://127.0.0.1:${process.env.PORT || '5214'}/?q=high&vegetation=mature${process.env.CANOPY === 'jacaranda' ? '&canopy=jacaranda' : ''}`, { waitUntil: 'domcontentloaded' });
   await page.waitForFunction('window.__ready', { polling: 100, timeout: 90000 });
   const fixture = await page.evaluate(async () => {
     __pause(true); await __world.collision.assetsReady;
@@ -41,7 +41,7 @@ try {
     const { createCollision } = await import('/src/world/collision.js'), { THREE } = __three;
     const trial = __world.map.group.getObjectByName('coastal-vegetation-trial'), trunks = [];
     trial.updateWorldMatrix(true, true);
-    trial.traverse(o => { if (o.material?.name === 'fir_tree_01_trunk_c') trunks.push(o); });
+    trial.traverse(o => { if (['fir_tree_01_trunk_c', 'jacaranda_tree_trunk'].includes(o.material?.name)) trunks.push(o); });
     window.__embeddedProbe = createCollision({ sources: trunks });
     window.__embeddedProbes = trunks.map(t => createCollision({ sources: [t] }));
     window.__embeddedCosts = [];
@@ -78,8 +78,32 @@ try {
     const item = { name, samples: [] };
     item.requested = await page.evaluate(({ name, fixture }) => {
       const f = __dragon.instance.flight, trial = __world.map.group.getObjectByName('coastal-vegetation-trial');
-      const p = name === 'embedded-trunk' ? trial.children[0].position.clone().add(new __three.THREE.Vector3(0, 2, 0)) :
+      let p = name === 'embedded-trunk' ? trial.children[0].position.clone().add(new __three.THREE.Vector3(0, 2, 0)) :
         new __three.THREE.Vector3(...fixture.center);
+      // Native Jacaranda's authored trunk is not centred on its wrapper.
+      // Discover a genuinely interior point, preserving the inside assertion.
+      if (name === 'embedded-trunk' && !__embeddedProbes[0].insideAbove(p)) {
+        const T = __three.THREE;
+        let trunk;
+        trial.children[0].traverse(o => { if (o.material?.name === 'jacaranda_tree_trunk') trunk = o; });
+        if (trunk) {
+          trunk.updateWorldMatrix(true, false);
+          const a = trunk.geometry.attributes.position, ix = trunk.geometry.index;
+          let best = Infinity, found;
+          for (let i = 0; i < ix.count; i += 3) {
+            const v = [0, 1, 2].map(j => new T.Vector3().fromBufferAttribute(a, ix.getX(i + j)).applyMatrix4(trunk.matrixWorld));
+            const center = v[0].clone().add(v[1]).add(v[2]).multiplyScalar(1 / 3);
+            if (center.distanceToSquared(p) > best + 1) continue;
+            const normal = v[1].clone().sub(v[0]).cross(v[2].clone().sub(v[0])).normalize();
+            for (const sign of [-1, 1]) {
+              const candidate = center.clone().addScaledVector(normal, sign * .03);
+              const d = candidate.distanceToSquared(p);
+              if (d < best && __embeddedProbes[0].insideAbove(candidate)) { best = d; found = candidate; }
+            }
+          }
+          if (found) p = found;
+        }
+      }
       f.arrive(p, name === 'embedded-trunk' ? Math.PI : fixture.heading);
       f.speed = 34; __dragon.instance.repose(0);
       __embeddedCosts.length = 0;
