@@ -11,6 +11,7 @@ const root = resolve(new URL('..', import.meta.url).pathname);
 const out = resolve(process.argv[2]);
 const labels = process.argv[3] === 'pair' ? ['baseline', 'candidate'] : [process.argv[3] ?? 'baseline'];
 const timingOnly = process.argv.includes('--timing');
+const origin = process.env.QUERY_ORIGIN ?? 'http://127.0.0.1:5265';
 const suites = process.argv.includes('--natural-only') ? ['natural'] : ['natural', 'overhead'];
 const base = '95231f0aee5e61f6b2e01738ea885822e4884736';
 const driverHash = createHash('sha256').update(readFileSync(new URL(import.meta.url))).digest('hex');
@@ -37,11 +38,11 @@ if (process.argv.includes('--warm-fixture')) {
     if (r.url().includes('/@vite/client')) return void r.respond({ status: 200,
       contentType: 'application/javascript',
       body: 'export const createHotContext=()=>({on(){},accept(){},dispose(){}});' });
-    if (!(r.url().startsWith('http://127.0.0.1:5265/') || /^(blob:|data:)/.test(r.url())))
+    if (!(r.url().startsWith(origin + '/') || /^(blob:|data:)/.test(r.url())))
       return void r.abort();
     void r.continue();
   });
-  await page.goto('http://127.0.0.1:5265/?q=high&sceneAsset=natural-vignette',
+  await page.goto(origin + '/?q=high&sceneAsset=natural-vignette',
     { waitUntil: 'domcontentloaded' });
   await page.waitForFunction('window.__ready', { polling: 100, timeout: 90000 });
   fixture = await page.evaluate(async () => {
@@ -159,13 +160,13 @@ const summary = { base, label, timingOnly, browserPID: browser.process().pid, so
     source = source.replace(/const old = process.argv.includes\('--baseline'\) \?[\s\S]*?: null;/,
       'const old = injectedCollision;');
     source = source.replace(/const base = '[0-9a-f]{40}';/, `const base = '${base}';`);
-    source = source.replaceAll('http://127.0.0.1:5261', 'http://127.0.0.1:5265');
+    source = source.replaceAll('http://127.0.0.1:5261', origin);
     // Collector owns its progress filename, so route harness-local heartbeats.
     source = source.replaceAll("'progress.jsonl'", "'harness-progress.jsonl'");
     source = source.replaceAll('__ncDraw();', '__q33DrawStates.push(__q33Snapshot()); __ncDraw();')
       .replaceAll('__oDraw();', '__q33DrawStates.push(__q33Snapshot()); __oDraw();');
     const localProcess = { argv: ['node', file, dir, 'baseline'], env: {
-      ...process.env, NATURAL_CONTACT_ORIGIN: 'http://127.0.0.1:5265',
+      ...process.env, NATURAL_CONTACT_ORIGIN: origin,
     }, exitCode: 0, exit() {} };
     const names = ['puppeteer', 'assert', 'mkdirSync', 'readFileSync', 'writeFileSync',
       'appendFileSync', 'createHash', 'execFileSync', 'resolve', 'process', 'injectedCollision'];

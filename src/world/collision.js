@@ -7,6 +7,25 @@ const terrainCache = new WeakMap(), topologyCache = new WeakMap(), solidCache = 
 // Baked buckets are immutable after registration; merging creates a new array.
 // Share their exact bounds just as we share the static triangle records.
 const bucketBounds = new WeakMap();
+const bucketHeightRuns = new WeakMap();
+// Fixed ordered runs avoid visiting every record in a tall bucket. They are
+// not sorted: exact nearest ties and support-plane order remain unchanged.
+const heightRunsOf = a => {
+  let runs = bucketHeightRuns.get(a);
+  if (!runs) {
+    runs = [];
+    for (let start = 0; start < a.length; start += 32) {
+      const end = Math.min(start + 32, a.length);
+      let lo = Infinity, hi = -Infinity;
+      for (let i = start; i < end; i++) {
+        lo = Math.min(lo, a[i][13]); hi = Math.max(hi, a[i][14]);
+      }
+      runs.push([start, end, lo, hi]);
+    }
+    bucketHeightRuns.set(a, runs);
+  }
+  return runs;
+};
 const boundsOf = a => {
   let bounds = bucketBounds.get(a);
   if (!bounds) {
@@ -426,22 +445,27 @@ export function createCollision({
         const dy = Math.max(bounds[1] - p.y, 0, p.y - bounds[4]);
         const dz = Math.max(bounds[2] - p.z, 0, p.z - bounds[5]);
         if (dx * dx + dy * dy + dz * dz >= bd) continue;
-        for (const t of a) {
-          // A triangle can occupy several cells. Visit it once per query.
-          if (t[15] === stamp) continue;
-          t[15] = stamp;
-          // Reject exact bounds before the expensive closest-point calculation.
-          const bx = Math.max(Math.min(t[0],t[3],t[6]) - p.x, 0, p.x - Math.max(t[0],t[3],t[6]));
-          const by = Math.max(t[13] - p.y, 0, p.y - t[14]);
-          const bz = Math.max(Math.min(t[2],t[5],t[8]) - p.z, 0, p.z - Math.max(t[2],t[5],t[8]));
-          if (bx * bx + by * by + bz * bz >= bd) continue;
-          closestOnTri(t, p.x, p.y, p.z, _q);
-          const dx = _q[0] - p.x, dy = _q[1] - p.y, dz = _q[2] - p.z;
-          const d2 = dx * dx + dy * dy + dz * dz;
-          if (d2 < bd) {
-            bd = d2; found = true;
-            _point.set(_q[0], _q[1], _q[2]);
-            _normal.set(t[9], t[10], t[11]);
+        for (const run of heightRunsOf(a)) {
+          const dy = Math.max(run[2] - p.y, 0, p.y - run[3]);
+          if (dy * dy >= bd) continue;
+          for (let i = run[0]; i < run[1]; i++) {
+            const t = a[i];
+            // A triangle can occupy several cells. Visit it once per query.
+            if (t[15] === stamp) continue;
+            t[15] = stamp;
+            // Reject exact bounds before the expensive closest-point calculation.
+            const bx = Math.max(Math.min(t[0],t[3],t[6]) - p.x, 0, p.x - Math.max(t[0],t[3],t[6]));
+            const by = Math.max(t[13] - p.y, 0, p.y - t[14]);
+            const bz = Math.max(Math.min(t[2],t[5],t[8]) - p.z, 0, p.z - Math.max(t[2],t[5],t[8]));
+            if (bx * bx + by * by + bz * bz >= bd) continue;
+            closestOnTri(t, p.x, p.y, p.z, _q);
+            const dx = _q[0] - p.x, dy = _q[1] - p.y, dz = _q[2] - p.z;
+            const d2 = dx * dx + dy * dy + dz * dz;
+            if (d2 < bd) {
+              bd = d2; found = true;
+              _point.set(_q[0], _q[1], _q[2]);
+              _normal.set(t[9], t[10], t[11]);
+            }
           }
         }
       }
@@ -493,19 +517,23 @@ export function createCollision({
           const dy = Math.max(bounds[1] - p.y, 0, p.y - bounds[4]);
           const dz = Math.max(bounds[2] - p.z, 0, p.z - bounds[5]);
           if (dx * dx + dy * dy + dz * dz > reach * reach + 1e-9) continue;
-          for (const t of bucket) {
-            if (t[15] === stamp) continue;
-            t[15] = stamp;
-            if (p.y + reach < t[13] || p.y - reach > t[14]) continue;
-            const bx = Math.max(Math.min(t[0], t[3], t[6]) - p.x, 0, p.x - Math.max(t[0], t[3], t[6]));
-            const by = Math.max(t[13] - p.y, 0, p.y - t[14]);
-            const bz = Math.max(Math.min(t[2], t[5], t[8]) - p.z, 0, p.z - Math.max(t[2], t[5], t[8]));
-            if (bx * bx + by * by + bz * bz > reach * reach + 1e-9) continue;
-            closestOnTri(t, p.x, p.y, p.z, _q);
-            const d = Math.hypot(p.x - _q[0], p.y - _q[1], p.z - _q[2]);
-            if (d > reach) continue;
-            if (d < r - 1e-8) overlapping.add(t[12]);
-            candidates.push({ t, d, q: [..._q] });
+          for (const run of heightRunsOf(bucket)) {
+            if (p.y + reach < run[2] || p.y - reach > run[3]) continue;
+            for (let i = run[0]; i < run[1]; i++) {
+              const t = bucket[i];
+              if (t[15] === stamp) continue;
+              t[15] = stamp;
+              if (p.y + reach < t[13] || p.y - reach > t[14]) continue;
+              const bx = Math.max(Math.min(t[0], t[3], t[6]) - p.x, 0, p.x - Math.max(t[0], t[3], t[6]));
+              const by = Math.max(t[13] - p.y, 0, p.y - t[14]);
+              const bz = Math.max(Math.min(t[2], t[5], t[8]) - p.z, 0, p.z - Math.max(t[2], t[5], t[8]));
+              if (bx * bx + by * by + bz * bz > reach * reach + 1e-9) continue;
+              closestOnTri(t, p.x, p.y, p.z, _q);
+              const d = Math.hypot(p.x - _q[0], p.y - _q[1], p.z - _q[2]);
+              if (d > reach) continue;
+              if (d < r - 1e-8) overlapping.add(t[12]);
+              candidates.push({ t, d, q: [..._q] });
+            }
           }
         }
     for (const { t, d, q } of candidates) {
