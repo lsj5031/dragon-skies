@@ -1095,7 +1095,13 @@ export function createMap({ quality = 'high' } = {}) {
   }
   // Local-only asset trial. Never changes the release forest. The mature
   // sample registers only its trunk once the existing dev world is available.
-  if (import.meta.env.DEV && new URLSearchParams(location.search).get('habitat') === 'open-coast') {
+  if (import.meta.env.DEV && new URLSearchParams(location.search).get('sceneAsset') === 'landform') {
+    group.userData.landformReady = import('./landform-trial.js').then(({ createLandformTrial }) => {
+      const landform = createLandformTrial({ heightAt });
+      group.add(landform);
+      return landform.userData.ready;
+    });
+  } else if (import.meta.env.DEV && new URLSearchParams(location.search).get('habitat') === 'open-coast') {
     group.userData.habitatReady = import('./open-coast-habitat.js').then(({ createOpenCoastHabitat }) => {
       const habitat = createOpenCoastHabitat({ heightAt, terrain });
       group.add(habitat);
