@@ -1,12 +1,151 @@
 import * as THREE from 'three';
 
+// Static rendered terrain is a triangulated heightfield, not a closed solid.
+// Bake it separately so its open boundary never participates in containment.
+export function createTerrainEnvelope(mesh, cell = 12) {
+  mesh.updateMatrixWorld(true);
+  const grid = new Map(), key = (x, z) => `${x},${z}`;
+  const p = mesh.geometry.attributes.position, idx = mesh.geometry.index;
+  const v = new THREE.Vector3();
+  for (let i = 0, n = idx ? idx.count : p.count; i < n; i += 3) {
+    const t = [];
+    for (let j = 0; j < 3; j++) {
+      v.fromBufferAttribute(p, idx ? idx.getX(i + j) : i + j).applyMatrix4(mesh.matrixWorld);
+      t.push(v.x, v.y, v.z);
+    }
+    const nx = (t[4]-t[1])*(t[8]-t[2])-(t[5]-t[2])*(t[7]-t[1]);
+    const ny = (t[5]-t[2])*(t[6]-t[0])-(t[3]-t[0])*(t[8]-t[2]);
+    const nz = (t[3]-t[0])*(t[7]-t[1])-(t[4]-t[1])*(t[6]-t[0]);
+    if (Math.abs(ny) < 1e-12) continue;
+    t.push(-nx/ny, -nz/ny, Math.max(t[1],t[4],t[7]));
+    for (let x = Math.floor(Math.min(t[0],t[3],t[6])/cell); x <= Math.floor(Math.max(t[0],t[3],t[6])/cell); x++)
+      for (let z = Math.floor(Math.min(t[2],t[5],t[8])/cell); z <= Math.floor(Math.max(t[2],t[5],t[8])/cell); z++) {
+        const k = key(x,z);
+        if (!grid.has(k)) grid.set(k, []);
+        grid.get(k).push(t);
+      }
+  }
+  const near = (p, r) => {
+    for (let x = Math.floor((p.x-r)/cell); x <= Math.floor((p.x+r)/cell); x++)
+      for (let z = Math.floor((p.z-r)/cell); z <= Math.floor((p.z+r)/cell); z++)
+        for (const t of grid.get(key(x,z)) ?? []) if (t[11] + r >= p.y) return true;
+    return false;
+  };
+  const floor = (p, r) => {
+    let top = -Infinity;
+    for (let x = Math.floor((p.x-r)/cell); x <= Math.floor((p.x+r)/cell); x++)
+      for (let z = Math.floor((p.z-r)/cell); z <= Math.floor((p.z+r)/cell); z++)
+        for (const t of grid.get(key(x,z)) ?? []) {
+          if (t[11] + r < p.y && top < p.y) continue;
+          const sx = t[9], sz = t[10], norm = Math.hypot(sx,1,sz);
+          // Unconstrained maximum of terrainY + lower-hemisphere height.
+          const qx = p.x + r*sx/norm, qz = p.z + r*sz/norm;
+          let positive = false, negative = false;
+          for (let j = 0; j < 3; j++) {
+            const a=j*3, b=((j+1)%3)*3;
+            const e=(t[b]-t[a])*(qz-t[a+2])-(t[b+2]-t[a+2])*(qx-t[a]);
+            positive ||= e > 1e-9; negative ||= e < -1e-9;
+          }
+          if (!(positive && negative)) {
+            top = Math.max(top,t[1]+sx*(p.x-t[0])+sz*(p.z-t[2])+r*norm);
+            continue;
+          }
+          // Otherwise the constrained maximum lies on a triangle edge.
+          for (let j=0;j<3;j++) {
+            const a=j*3,b=((j+1)%3)*3;
+            const dx=t[b]-t[a],dz=t[b+2]-t[a+2],len=Math.hypot(dx,dz);
+            if (len < 1e-12) continue;
+            const ux=dx/len,uz=dz/len;
+            const along=(p.x-t[a])*ux+(p.z-t[a+2])*uz;
+            const cross=(p.x-t[a])*uz-(p.z-t[a+2])*ux;
+            const rr=r*r-cross*cross;
+            if (rr < 0) continue;
+            const slope=(t[b+1]-t[a+1])/len;
+            const reach=Math.sqrt(rr);
+            const lo=Math.max(0,along-reach),hi=Math.min(len,along+reach);
+            if (lo > hi) continue;
+            const s=THREE.MathUtils.clamp(along+slope*Math.sqrt(rr/(1+slope*slope)),lo,hi);
+            top=Math.max(top,t[a+1]+s*slope+Math.sqrt(Math.max(0,rr-(s-along)**2)));
+          }
+        }
+    return top;
+  };
+  // Continuous sphere/triangle contact with linearly changing centre/radius.
+  // Face contacts are linear; edge/vertex distance minus radius is quadratic.
+  const sweep = (a, ar, b, br) => {
+    const dx=b.x-a.x,dy=b.y-a.y,dz=b.z-a.z,dr=br-ar,r=Math.max(ar,br);
+    const quadraticHit = (x,y,z,vx,vy,vz,lo=0,hi=1) => {
+      const A=vx*vx+vy*vy+vz*vz-dr*dr;
+      const B=2*(x*vx+y*vy+z*vz-ar*dr);
+      const C=x*x+y*y+z*z-ar*ar;
+      const at=t=>(A*t+B)*t+C;
+      let min=Math.min(at(lo),at(hi));
+      if (A>1e-14) min=Math.min(min,at(THREE.MathUtils.clamp(-B/(2*A),lo,hi)));
+      return min < -1e-9;
+    };
+    for (let x=Math.floor((Math.min(a.x,b.x)-r)/cell);x<=Math.floor((Math.max(a.x,b.x)+r)/cell);x++)
+      for (let z=Math.floor((Math.min(a.z,b.z)-r)/cell);z<=Math.floor((Math.max(a.z,b.z)+r)/cell);z++)
+        for (const t of grid.get(key(x,z)) ?? []) {
+          if (t[11]+r < Math.min(a.y,b.y)) continue;
+          const norm=Math.hypot(t[9],1,t[10]),nx=-t[9]/norm,ny=1/norm,nz=-t[10]/norm;
+          const distance=(a.x-t[0])*nx+(a.y-t[1])*ny+(a.z-t[2])*nz;
+          const velocity=dx*nx+dy*ny+dz*nz;
+          for (const time of [0,1]) {
+            const d=distance+velocity*time;
+            if (Math.abs(d)>=ar+dr*time-1e-8) continue;
+            const qx=a.x+dx*time-d*nx,qz=a.z+dz*time-d*nz;
+            let positive=false,negative=false;
+            for (let j=0;j<3;j++) {
+              const u=j*3,v=((j+1)%3)*3;
+              const e=(t[v]-t[u])*(qz-t[u+2])-(t[v+2]-t[u+2])*(qx-t[u]);
+              positive ||= e>1e-9;negative ||= e< -1e-9;
+            }
+            if (!(positive&&negative)) return false;
+          }
+          for (const side of [-1,1]) {
+            const den=velocity-side*dr;
+            if (Math.abs(den)<1e-14) continue;
+            const time=(side*ar-distance)/den;
+            if (time<0 || time>1) continue;
+            const radius=ar+dr*time;
+            const qx=a.x+dx*time-side*radius*nx,qz=a.z+dz*time-side*radius*nz;
+            let positive=false,negative=false;
+            for (let j=0;j<3;j++) {
+              const u=j*3,v=((j+1)%3)*3;
+              const e=(t[v]-t[u])*(qz-t[u+2])-(t[v+2]-t[u+2])*(qx-t[u]);
+              positive ||= e>1e-9;negative ||= e< -1e-9;
+            }
+            if (!(positive&&negative)) return false;
+          }
+          for (let j=0;j<3;j++) {
+            const u=j*3,v=((j+1)%3)*3;
+            const px=a.x-t[u],py=a.y-t[u+1],pz=a.z-t[u+2];
+            if (quadraticHit(px,py,pz,dx,dy,dz)) return false;
+            const ex=t[v]-t[u],ey=t[v+1]-t[u+1],ez=t[v+2]-t[u+2];
+            const length2=ex*ex+ey*ey+ez*ez;
+            const start=(px*ex+py*ey+pz*ez)/length2,rate=(dx*ex+dy*ey+dz*ez)/length2;
+            let lo=0,hi=1;
+            if (Math.abs(rate)<1e-14) {
+              if (start<0 || start>1) continue;
+            } else {
+              lo=Math.max(0,Math.min(-start/rate,(1-start)/rate));
+              hi=Math.min(1,Math.max(-start/rate,(1-start)/rate));
+            }
+            if (lo<=hi && quadraticHit(px-ex*start,py-ey*start,pz-ez*start,
+              dx-ex*rate,dy-ey*rate,dz-ez*rate,lo,hi)) return false;
+          }
+        }
+    return true;
+  };
+  return { floor, near, sweep };
+}
+
 /**
  * Solid-world collision for the flight model.
  *
- * The terrain is an analytic height field and `FlightController` already rides
- * the animal over it (`_floor`, the `gh + 5.5` clamp). Buildings and rock
- * spires are real meshes that the height field knows nothing about, so before
- * this module the animal flew straight through palaces, towers and sea stacks.
+ * Terrain uses the actual rendered triangles, separately from closed solids.
+ * The player's complete animated triangle covers ride over that surface;
+ * unmanaged distant dragons retain FlightController's analytic body floor.
  *
  * This module bakes the *actual solid meshes* (landmark batches, rock spires)
  * into a uniform XZ grid of world-space triangles. The flight controller
@@ -24,8 +163,11 @@ import * as THREE from 'three';
  * crenellation caps). A sphere query at the post-integration position is
  * therefore bounds body translation between queries. `advance()` drops time
  * debt beyond 10 steps rather than integrating one oversized step. Animated
- * extents are checked after each pose; this is not a continuous deforming-mesh
- * solver and does not establish clearance between arbitrary pose changes.
+ * terrain covers are swept between consecutive poses, including changing
+ * radii and newly split patches. This bounds linear interpolation of rendered
+ * vertices, not the nonlinear rig at arbitrary unsimulated animation times.
+ * Initial embedded arrivals recover in bounded increments and report that
+ * state explicitly. The existing solid cover remains a post-pose resolver.
  *
  * Pushout is winding-agnostic: the rock columns are wound so their face
  * normals point *inward* (they render `DoubleSide`), so the resolve never
@@ -37,10 +179,14 @@ import * as THREE from 'three';
 
 export function createCollision({
   sources = [],
+  terrain = null,
   radius = 3.4,
   cell = 24,
   iterations = 12,
 } = {}) {
+  const ground = terrain ? createTerrainEnvelope(terrain) : null;
+  const previous = new WeakMap();
+  const histories = new WeakMap();
   const cells = new Map();
   // Small envelope/camera queries should not scan an entire 24 m district.
   // Keep the coarse index for containment and large recovery searches.
@@ -259,6 +405,7 @@ export function createCollision({
     if (node.r > 0.8 && node.end - node.start > 3) {
       const mid = node.start + Math.floor((node.end - node.start) / 6) * 3;
       node.children = [makePatch(node.start, mid), makePatch(mid, node.end)];
+      for (const child of node.children) child.parent = node;
       for (const child of node.children) refitPatch(child, p, idx, leaves);
     } else leaves.push(node);
   };
@@ -266,9 +413,12 @@ export function createCollision({
   const worldCover = [];
   const protectObject = (group, f) => {
     const started = performance.now();
-    if (nearest(f.position, 24) < 0) return { ms: performance.now() - started, spheres: 0, pushes: 0 };
+    const nearSolid = nearest(f.position, 24) >= 0;
+    if (!nearSolid && !ground?.near(f.position, 20)) return { ms: performance.now() - started, spheres: 0, pushes: 0 };
     group.updateMatrixWorld(true);
     let coverCount = 0, maxRadius = 0;
+    let history = histories.get(f);
+    if (!history) histories.set(f, history = { meshes: new WeakMap(), position: f.position.clone() });
     const a = new THREE.Vector3(), b = a.clone(), c = a.clone(), center = a.clone();
     group.traverseVisible(o => {
       if (!o.isMesh || !o.visible || !o.geometry?.attributes.position) return;
@@ -304,8 +454,14 @@ export function createCollision({
         coverCache.set(o.geometry, cached);
       }
       const scale = o.matrixWorld.getMaxScaleOnAxis();
+      let saved = history.meshes.get(o);
+      if (!saved) history.meshes.set(o, saved = new WeakMap());
       for (const s of cached.spheres) {
         const world = worldCover[coverCount] ??= { center: new THREE.Vector3(), r: 0 };
+        world.saved = saved;
+        world.source = s;
+        world.previous = saved.get(s);
+        for (let parent=s.parent; !world.previous && parent; parent=parent.parent) world.previous=saved.get(parent);
         world.center.copy(s.center).applyMatrix4(o.matrixWorld);
         world.r = s.r * scale;
         maxRadius = Math.max(maxRadius, world.r);
@@ -314,8 +470,64 @@ export function createCollision({
     });
     const built = performance.now();
     const offset = new THREE.Vector3(), point = new THREE.Vector3(), deepest = new THREE.Vector3();
+    // Every sphere contains complete posed triangles, not just rig joints or
+    // sampled vertices. Query the rendered heightfield under the entire disk.
+    const terrainDepth = (shift) => {
+      let depth = 0;
+      for (let i = 0; i < coverCount; i++) {
+        const s = worldCover[i];
+        point.copy(s.center).add(shift);
+        depth = Math.max(depth, ground.floor(point, s.r) - point.y + 0.015);
+      }
+      return depth;
+    };
+    const sweptClear = (shift, lift) => {
+      for (let i=0;i<coverCount;i++) {
+        const s=worldCover[i], old=s.previous;
+        if (!old) continue; // first encounter / explicit arrival is recovery
+        point.copy(s.center).add(shift);point.y+=lift;
+        if (!ground.sweep(old.center,old.r,point,s.r)) return false;
+      }
+      return true;
+    };
+    let terrainLift = 0, blocked = false, recovering = false;
+    if (ground) {
+      const limit = 0.25; // 30m/s at the production 120Hz, also bounds recovery.
+      let depth = terrainDepth(offset);
+      const old = previous.get(f);
+      if ((depth > limit || !sweptClear(offset,depth)) && old) {
+        const retreat = old.clone().sub(f.position);
+        const atOld = terrainDepth(retreat);
+        if (atOld <= limit && sweptClear(retreat,atOld)) {
+          // Keep as much proposed travel as fits. Changing the root position
+          // does not change the posed mesh, so these queries use exact covers.
+          let lo = 0, hi = 1;
+          for (let i = 0; i < 6; i++) {
+            const mid = (lo + hi) * 0.5;
+            offset.copy(retreat).multiplyScalar(1 - mid);
+            const d=terrainDepth(offset);
+            if (d <= limit && sweptClear(offset,d)) lo = mid; else hi = mid;
+          }
+          offset.copy(retreat).multiplyScalar(1 - lo);
+        } else {
+          offset.copy(retreat);
+          recovering = true;
+        }
+        depth = terrainDepth(offset);
+        blocked = true;
+      }
+      terrainLift = Math.min(limit, depth);
+      recovering ||= depth > limit;
+      offset.y += terrainLift;
+      recovering ||= !sweptClear(offset,0);
+      if (terrainLift > 0) {
+        f.verticalSpeed = Math.max(0, f.verticalSpeed);
+        if (!f.perched && !f.landing) f.pitch = Math.min(0.5, f.pitch + 0.9 / 120);
+      }
+      if (blocked) f.speed *= 0.9;
+    }
     let pushes = 0;
-    for (let pass = 0; pass < iterations; pass++) {
+    for (let pass = 0; nearSolid && pass < iterations; pass++) {
       deepest.set(0, 0, 0);
       for (let i = 0; i < coverCount; i++) {
         const s = worldCover[i];
@@ -329,19 +541,39 @@ export function createCollision({
       }
       if (deepest.lengthSq() < 1e-8) break;
       offset.add(deepest); pushes++;
+      // A solid response can move the rig sideways into a hillside.
+      if (ground) offset.y += Math.max(0, terrainDepth(offset));
     }
     f.position.add(offset);
     if (f.state) f.state.altitude = f.position.y;
     group.position.add(offset);
     group.updateMatrixWorld(true);
+    for (let i=0;i<coverCount;i++) {
+      const s=worldCover[i];
+      s.saved.set(s.source,{center:s.center.clone().add(offset),r:s.r});
+    }
+    history.position.copy(f.position);
     if (pushes) {
       f.targetAlt = Math.max(f.targetAlt, f.position.y);
       f.verticalSpeed = Math.max(0, f.verticalSpeed);
     }
-    return { ms: performance.now() - started, buildMs: built - started, solveMs: performance.now() - built, spheres: coverCount, pushes, displacement: offset.length(), maxRadius };
+    return { ms: performance.now() - started, buildMs: built - started, solveMs: performance.now() - built, spheres: coverCount, pushes, displacement: offset.length(), maxRadius, terrainLift, blocked, recovering };
   };
 
   const clipCamera = (origin, position, r = 0.8) => {
+    // Keep the lens on the subject's side of the actual rendered hillside,
+    // not merely above heightAt at the lens. Do not move the animal or hide
+    // terrain to repair an occluded chase shot.
+    if (ground && ground.floor(origin, r) <= origin.y && !ground.sweep(origin, r, position, r)) {
+      const end = position.clone(), test = origin.clone();
+      let lo = 0, hi = 1;
+      for (let i = 0; i < 10; i++) {
+        const mid = (lo + hi) * 0.5;
+        test.lerpVectors(origin, end, mid);
+        if (ground.sweep(origin, r, test, r)) lo = mid; else hi = mid;
+      }
+      position.lerpVectors(origin, end, Math.max(0, lo - 0.002));
+    }
     const distance = origin.distanceTo(position);
     if (nearest(origin, distance + r) < 0) return;
     const end = position.clone(), test = origin.clone();
@@ -417,6 +649,11 @@ export function createCollision({
   };
 
   return {
+    handlesTerrain: f => !!ground && previous.has(f),
+    beginStep: f => {
+      if (histories.get(f)?.position.distanceToSquared(f.position) > 1e-8) histories.delete(f);
+      previous.set(f, f.position.clone());
+    },
     resolve,
     projectSphere,
     protectObject,

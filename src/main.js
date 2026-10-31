@@ -74,7 +74,7 @@ const surf = createSurf({ rocks: rocks.mesh });
 scene.add(sky.mesh, clouds.mesh, ocean.mesh, rocks.mesh, surf.mesh, map.group, marks.group);
 // the solid world the height field does not know: landmark batches and rock
 // spires. Foliage (trees), surf, ocean, clouds, eggs and beams stay passable.
-const collision = createCollision({ sources: [marks.group, rocks.mesh] });
+const collision = createCollision({ sources: [marks.group, rocks.mesh], terrain: map.terrain });
 
 // ---------------------------------------------------------------- camera rig
 const orbit = new OrbitControls(camera, renderer.domElement);
@@ -259,6 +259,7 @@ function step(dt) {
   map.update(dt);
   marks.update(dt);
   if (dragon) {
+    collision.beginStep(dragon.instance.flight);
     dragon.update(dt);
     collision.lastEnvelope = collision.protectObject(dragon.instance.group, dragon.instance.flight);
     actions?.update(dt, simTime);
@@ -398,6 +399,7 @@ function travelTo(place) {
   input?.reset({ holdCourse: true });
   actions?.reset();
   f.arrive(new THREE.Vector3(x, high + 62, z), heading);
+  collision.beginStep(f);
   collision.resolve(f, 0);
   f._snapshot();
   dragon.instance.repose(0);
@@ -504,6 +506,7 @@ window.__teleport = (x, y, z, heading) => {
   f.speed = Math.max(f.speed, 16);
   f.perched = false;
   f.landing = null;
+  collision.beginStep(f);
   dragon.update(1 / 120);
   collision.lastEnvelope = collision.protectObject(dragon.instance.group, f);
   actions?.update(1 / 120, simTime);
