@@ -2,6 +2,27 @@
 
 _Last updated: 2026-10-30_
 
+## Dragon33: high-detail acquired static sculpture, research only
+
+- Actual official DragonAttenuation GLB acquired unchanged: 91,216 dragon
+  triangles, 2048² thickness texture, zero skins/clips. Stanford terms permit
+  free research redistribution but prohibit commercial use without permission.
+  Not a freely reusable production game asset; exact license accompanies it.
+- Acquired one alternate official CC-BY-4.0 textured creature, MosquitoInAmber.
+  Both are default-off DEV-only **STATIC SCULPTURE** trials. Original/gameplay,
+  Tokyo/Cethiel, warm light and camera remain intact. No flight replacement.
+- Whole/head/surface matches and ordered orbit originals/state/hashes are at
+  `/Users/liu/Code/.task-runs/wingsoffire-cg-20261031/A/dragon33`.
+  Actual inspection rejects gameplay fit: wingless coiled sculpture, clipped
+  head framing, smooth diagnostic surface; amber obscures the insect.
+- Build, original/embedded asset integrity, production exclusion and existing
+  four controller contact cases pass. Main browser assertions and delayed
+  real-image cancellation/timeout assertions pass, but later harness processes
+  hang after browser teardown and hit command timeouts. This remains unresolved,
+  not a clean suite-exit claim. See `tools/dragon33.md`.
+- No CG self-award. Prior strictoutside7max1/membrane/dense244 negatives remain
+  OPEN. Collector/wrapper ownership unchanged; parent sole integrator/publisher.
+
 ## Dragon32: actual licensed dragon acquired, comparison only
 
 - Acquired the official Cethiel/Drummyfish **CC0** textured dragon ZIP and
