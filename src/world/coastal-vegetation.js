@@ -64,7 +64,7 @@ function release(root) {
 
 // Dev-only sample. Only the exact mature trunk is solid, never branch cards,
 // foliage or a crown/footprint proxy. Saplings retain their original policy.
-export function createCoastalVegetation({ heightAt, timeoutMs = 5000, useOriginal = false, mature = false, vignette = false }) {
+export function createCoastalVegetation({ heightAt, timeoutMs = 5000, useOriginal = false, mature = false, vignette = false, vignettePlacement = [26, 588, 1, 0.3] }) {
   const broadleaf = import.meta.env.DEV && mature && (vignette ||
     new URLSearchParams(location.search).get('canopy') === 'jacaranda');
   const authorLod = broadleaf && new URLSearchParams(location.search).get('jacarandaLOD') === 'author1';
@@ -84,7 +84,7 @@ export function createCoastalVegetation({ heightAt, timeoutMs = 5000, useOrigina
   const sourcesLoaded = [];
   let restoreForest;
   let unregister;
-  const register = async ({ collision, marks, rocks, map }) => {
+  const register = async ({ collision, marks, rocks, map, extraSolids = [] }) => {
     await collision.assetsReady;
     if (!mature || state.status !== 'loaded' || unregister) return;
     const trunks = [];
@@ -106,7 +106,7 @@ export function createCoastalVegetation({ heightAt, timeoutMs = 5000, useOrigina
       Object.defineProperties(collision, Object.getOwnPropertyDescriptors(index));
     };
     const before = collision.triCount, start = performance.now();
-    rebuild(trunks);
+    rebuild([...trunks, ...extraSolids]);
     state.collision = { policy: 'exact rendered trunk; branches and foliage passable',
       triangles: collision.triCount - before, recordBytes: (collision.triCount - before) * 16 * 8,
       indexBuildMs: performance.now() - start, totalTriangles: collision.triCount,
@@ -251,7 +251,7 @@ export function createCoastalVegetation({ heightAt, timeoutMs = 5000, useOrigina
         }
       };
       if (vignette) {
-        place(source, placements.slice(0, 1), 'jacaranda');
+        place(source, [vignettePlacement], 'jacaranda');
       } else if (broadleaf) {
         place(loaded[2], placements.slice(0, 1), 'jacaranda');
         place(source, placements.slice(1), 'fir');

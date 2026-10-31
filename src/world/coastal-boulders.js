@@ -25,7 +25,8 @@ export function disposeBoulders(root) {
 
 // One settled group, registered by createCollision before it becomes visible.
 // No temporary collision remains after a successful load or a failed attempt.
-export function createCoastalBoulders({ heightAt, trees, terrain, timeoutMs = 5000 } = {}) {
+export function createCoastalBoulders({ heightAt, trees, terrain, timeoutMs = 5000,
+  placements = [[60, 588, 24, 0.3], [116, 568, 16, 1.8], [10, 560, 14, -0.8]] } = {}) {
   const group = new THREE.Group();
   group.name = 'Namaqualand coast';
   group.visible = false;
@@ -86,7 +87,7 @@ export function createCoastalBoulders({ heightAt, trees, terrain, timeoutMs = 50
       clearTimeout(timer);
     }
     const bounds = new THREE.Box3().setFromObject(source);
-    for (const [x, z, scale, yaw] of [[60, 588, 24, 0.3], [116, 568, 16, 1.8], [10, 560, 14, -0.8]]) {
+    for (const [x, z, scale, yaw] of placements) {
       const rock = source.clone();
       rock.scale.setScalar(scale);
       rock.rotation.y = yaw;

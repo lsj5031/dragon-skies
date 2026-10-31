@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 
 // Dev-only adapter for the maintained terrain shader. No geometry/UV/groups change.
-export function createGroundMaterialBlend(terrain, asset = 'forest_floor') {
+export function createGroundMaterialBlend(terrain, asset = 'forest_floor', bases = [[26, 588], [15, 584], [27, 576], [9, 575]]) {
   if (!['forest_floor', 'grass_path_2', 'grass001'].includes(asset)) throw new Error('Unknown ground trial asset');
   const original = terrain.material;
   const textures = new Set();
@@ -9,7 +9,7 @@ export function createGroundMaterialBlend(terrain, asset = 'forest_floor') {
   let cancelReady, disposed = false, settled = false, material, timer, canvas;
   const cancellation = new Promise(resolve => { cancelReady = resolve; });
   const state = { status: 'loading', asset, tileMeters: asset === 'grass001' ? 1.4 : asset === 'grass_path_2' ? 1 : 2.1,
-    bases: [[26, 588], [15, 584], [27, 576], [9, 575]], innerMeters: 4, outerMeters: 12 };
+    bases, innerMeters: 4, outerMeters: 12 };
   const release = () => {
     for (const texture of textures) texture.dispose();
     textures.clear();
