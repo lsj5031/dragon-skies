@@ -4,7 +4,7 @@ import { mkdirSync, writeFileSync, appendFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 const out = resolve(process.argv[2]);
 mkdirSync(out, { recursive: true });
-const report = { renderer: 'headless SwiftShader; no GPU/FPS claim', results: [], errors: [] };
+const report = { renderer: 'headless SwiftShader; no GPU/FPS claim', results: [], errors: [], groundRequests: [] };
 let last = Date.now();
 const browser = await puppeteer.launch({
   executablePath: '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', headless: true,
@@ -22,19 +22,27 @@ try {
   await page.setViewport({ width: 1600, height: 900, deviceScaleFactor: 1 });
   await page.evaluateOnNewDocument(() => { requestAnimationFrame = () => 0; });
   page.on('pageerror', e => report.errors.push(e.message));
-  await page.goto(`${process.env.ORIGIN ?? 'http://127.0.0.1:5251'}/?q=high`);
+  await page.goto(`${process.env.ORIGIN ?? 'http://127.0.0.1:5253'}/?q=high`);
   await page.waitForFunction('window.__ready', { timeout: 90000 });
   await page.evaluate(async () => {
     __pause(true); await __world.collision.assetsReady; await window.__renderingReadyPromise;
+    if (__world.map.group.getObjectByName('natural-vignette'))
+      throw Error('Natural vignette must remain default OFF');
     window.naturalModule = await import('/src/world/natural-vignette.js');
     const { terrain, group } = __world.map;
     window.naturalOriginal = {
       material: terrain.material, geometry: terrain.geometry, uv: terrain.geometry.getAttribute('uv'),
       position: terrain.geometry.attributes.position, index: terrain.geometry.index,
+      positions: terrain.geometry.attributes.position.array.slice(),
+      indices: terrain.geometry.index.array.slice(),
+      uvs: terrain.geometry.getAttribute('uv')?.array.slice(),
       groups: JSON.stringify(terrain.geometry.groups),
+      terrainDisposals: 0,
       descriptors: Object.getOwnPropertyDescriptors(__world.collision),
       meshes: [],
     };
+    for (const resource of [terrain.geometry, ...[terrain.material].flat()])
+      resource.addEventListener('dispose', () => naturalOriginal.terrainDisposals++);
     group.traverse(o => {
       naturalOriginal.meshes.push({ o, visible: o.visible, count: o.count,
         matrices: o.instanceMatrix?.array.slice(), colors: o.instanceColor?.array.slice() });
@@ -44,13 +52,14 @@ try {
   await page.setRequestInterception(true);
   page.on('request', request => {
     const url = request.url();
+    if (url.includes('/ground-trial/grass001/')) report.groundRequests.push(url);
     if (mode === 'rock-failure' && url.includes('namaqualand_boulder_02_2k.gltf'))
       return void request.respond({ status: 503, body: 'test failure' });
     if (mode === 'ground-failure' && url.includes('/ground-trial/grass001/'))
       return void request.respond({ status: 503, body: 'test failure' });
     if (mode === 'decode-failure' && url.includes('namaqualand_boulder_02_2k.gltf'))
       return void request.respond({ status: 200, contentType: 'application/json', body: '{"asset":{"version":"invalid"}}' });
-    if (mode === 'timeout' && url.includes('/ground-trial/grass001/'))
+    if (mode === 'timeout' && url.includes('/namaqualand_boulder_02/namaqualand_boulder_02.bin'))
       return void setTimeout(() => request.continue().catch(() => {}), 16500);
     void request.continue();
   });
@@ -126,37 +135,18 @@ try {
         });
         state.actualContext = { contextTriangles, contextInstances, contextMaxNearest,
           baseTriangles: base.triCount, total: collision.triCount };
-        resources.add(map.terrain.geometry);
-        const ground = map.terrain.material[1];
-        const geometry = map.terrain.geometry, p = geometry.attributes.position;
-        const sameArray = (a, b) => a.length === b.length && a.every((v, i) => v === b[i]);
-        let end = 0, patchTriangles = 0, outsideTriangles = 0, groupsValid = true;
-        for (const g of geometry.groups) {
-          groupsValid &&= g.start === end && g.count > 0 && g.count % 3 === 0;
-          end = g.start + g.count;
-          for (let i = g.start; i < end; i += 3) {
-            let x = 0, z = 0;
-            for (let j = 0; j < 3; j++) {
-              const vi = geometry.index ? geometry.index.getX(i + j) : i + j;
-              x += p.getX(vi) / 3; z += p.getZ(vi) / 3;
-            }
-            const expected = Math.hypot(x - 25, z - 597) <= 26 ? 1 : 0;
-            groupsValid &&= g.materialIndex === expected;
-            if (expected) patchTriangles++; else outsideTriangles++;
-          }
-        }
-        state.groundVerified = groupsValid && end === (geometry.index?.count ?? p.count) &&
-          patchTriangles > 0 && outsideTriangles > patchTriangles &&
-          sameArray(p.array, original.position.array) &&
-          sameArray(geometry.index.array, original.index.array) &&
-          map.terrain.material[0] === original.material &&
-          ground.roughness === 1 && ground.metalness === 0 &&
-          ground.color.getHex() === 0xffffff && ground.normalScale.equals(new THREE.Vector2(1, 1)) &&
-          ground.aoMap === ground.roughnessMap && ground.roughnessMap === ground.metalnessMap &&
-          ground.map.colorSpace === THREE.SRGBColorSpace &&
-          ground.roughnessMap.colorSpace === THREE.NoColorSpace;
-        resources.add(ground);
-        for (const t of Object.values(ground)) if (t?.isTexture) resources.add(t);
+        // Subtraction must preserve the real terrain by identity while active,
+        // not merely restore an equivalent copy after disposal.
+        state.groundVerified = map.terrain.material === original.material &&
+          map.terrain.geometry === original.geometry &&
+          map.terrain.geometry.attributes.position === original.position &&
+          map.terrain.geometry.index === original.index &&
+          map.terrain.geometry.getAttribute('uv') === original.uv &&
+          JSON.stringify(map.terrain.geometry.groups) === original.groups &&
+          original.positions.every((v, i) => v === map.terrain.geometry.attributes.position.array[i]) &&
+          original.indices.every((v, i) => v === map.terrain.geometry.index.array[i]) &&
+          (!original.uvs || original.uvs.every((v, i) => v === map.terrain.geometry.getAttribute('uv').array[i])) &&
+          !('groundPatch' in state) && !('groundTileMeters' in state);
         state.activeContextPreserved = original.meshes.every(({ o, visible, count, matrices, colors }) =>
           o.visible === visible && o.count === count &&
           (!matrices || matrices.every((v, i) => v === o.instanceMatrix.array[i])) &&
@@ -191,6 +181,10 @@ try {
         position: map.terrain.geometry.attributes.position === original.position,
         index: map.terrain.geometry.index === original.index,
         groups: JSON.stringify(map.terrain.geometry.groups) === original.groups,
+        buffers: same(original.positions, map.terrain.geometry.attributes.position.array) &&
+          same(original.indices, map.terrain.geometry.index.array) &&
+          same(original.uvs, map.terrain.geometry.getAttribute('uv')?.array),
+        terrainNotDisposed: original.terrainDisposals === 0,
         collision: Object.entries(original.descriptors).every(([k, d]) =>
           Object.getOwnPropertyDescriptor(collision, k)?.value === d.value &&
           Object.getOwnPropertyDescriptor(collision, k)?.get === d.get),
@@ -204,7 +198,7 @@ try {
     report.results.push(result); save();
     assert(Object.values(result.restore).every(Boolean), `${mode}: exact original identity and buffers restored`);
     assert.equal(result.statusAfterDispose, 'disposed');
-    if (['loaded', 'repeat', 'context-loss'].includes(mode)) {
+    if (['loaded', 'repeat', 'ground-failure', 'context-loss'].includes(mode)) {
       assert.equal(result.state.status, 'loaded');
       assert.equal(result.state.registeredSolidTriangles, result.solidTriangles);
       const context = result.state.actualContext;
@@ -227,7 +221,8 @@ try {
     else assert.equal(result.state.status, 'fallback');
   }
   assert.deepEqual(report.errors, []);
+  assert.deepEqual(report.groundRequests, [], 'removed ground has no network dependency, even with Grass001 blocked');
   report.status = 'PASS'; save();
-  console.log('PASS 8 actual-game load/repeat/failure/decode/cancel/timeout/context modes; exact solids/contact/restoration/disposal');
+  console.log('PASS 8 actual-game load/repeat/rock-failure/absent-ground/decode/cancel/timeout/context modes; exact terrain/solids/contact/restoration/disposal');
 } catch (e) { report.status = 'FAIL'; report.error = e.stack; save(); throw e; }
 finally { clearInterval(watchdog); await browser.close(); }

@@ -10,10 +10,10 @@ export function createNaturalVignette({ heightAt, terrain }) {
   group.name = 'natural-vignette';
   group.visible = false;
   const state = { status: 'loading', solidPolicy: 'complete trunks, branches and rocks; alpha foliage passable',
-    groundTileMeters: 1.4, placements: [] };
+    groundPolicy: 'unchanged original continuous terrain', placements: [] };
   let tree, plants;
-  const controller = new AbortController(), owned = new THREE.Group(), textures = new Set();
-  let disposed = false, restore, material, groundGeometry, canvas, timer;
+  const controller = new AbortController(), owned = new THREE.Group();
+  let disposed = false, restore, canvas, timer;
   const dispose = () => {
     if (disposed) { state.status = 'disposed'; return; }
     disposed = true;
@@ -24,10 +24,6 @@ export function createNaturalVignette({ heightAt, terrain }) {
     plants?.userData.dispose();
     disposeBoulders(owned);
     owned.clear();
-    for (const texture of textures) texture.dispose();
-    textures.clear();
-    material?.dispose();
-    groundGeometry?.dispose();
     group.clear();
     group.visible = false;
     state.status = 'disposed';
@@ -35,21 +31,6 @@ export function createNaturalVignette({ heightAt, terrain }) {
     canvas?.removeEventListener('webglcontextlost', dispose);
   };
   group.addEventListener('removed', dispose);
-  const texture = async channel => {
-    const response = await fetch(`/ground-trial/grass001/grass001_${channel}_1k.${channel === 'arm' ? 'png' : 'jpg'}`,
-      { signal: controller.signal });
-    if (!response.ok) throw Error(`Grass001 HTTP ${response.status}`);
-    const url = URL.createObjectURL(await response.blob());
-    try {
-      const t = await new THREE.TextureLoader().loadAsync(url);
-      if (disposed || controller.signal.aborted) { t.dispose(); throw Error('Ground load cancelled'); }
-      textures.add(t);
-      t.wrapS = t.wrapT = THREE.RepeatWrapping;
-      t.anisotropy = 8;
-      t.colorSpace = channel === 'diff' ? THREE.SRGBColorSpace : THREE.NoColorSpace;
-      return t;
-    } finally { URL.revokeObjectURL(url); }
-  };
   const loadRock = async () => {
     const files = [
       new URL('./assets/namaqualand_boulder_02/namaqualand_boulder_02_2k.gltf', import.meta.url).href,
@@ -87,13 +68,12 @@ export function createNaturalVignette({ heightAt, terrain }) {
       plants = createCoastalVegetation({ heightAt, useOriginal: true });
       group.add(tree, plants);
       timer = setTimeout(() => controller.abort(), 15000);
-      const loads = [tree.userData.ready, plants.userData.ready, loadRock(),
-        texture('diff'), texture('nor_gl'), texture('arm')];
+      const loads = [tree.userData.ready, plants.userData.ready, loadRock()];
       const results = await Promise.allSettled(loads);
       if (disposed) return state;
       const failure = results.find(r => r.status === 'rejected');
       if (failure) throw failure.reason;
-      const [treeState, plantState, source, map, normalMap, arm] = results.map(r => r.value);
+      const [treeState, plantState, source] = results.map(r => r.value);
       if (treeState.status !== 'loaded' || plantState.status !== 'loaded')
         throw Error(`Authored vegetation unavailable: ${JSON.stringify({ treeState, plantState })}`);
       const ray = new THREE.Raycaster(), down = new THREE.Vector3(0, -1, 0);
@@ -127,7 +107,6 @@ export function createNaturalVignette({ heightAt, terrain }) {
         if (o.isMesh && !/leaves|twig/.test(o.material?.name ?? '')) solids.push(o);
       });
       const originalIndex = Object.getOwnPropertyDescriptors(world.collision);
-      const originalMaterial = terrain.material, originalGeometry = terrain.geometry;
       // Collision accepts ordinary meshes, not instance matrices. Reuse the
       // original geometry through non-rendered nodes; never edit release buffers.
       const contextSolids = [];
@@ -149,43 +128,10 @@ export function createNaturalVignette({ heightAt, terrain }) {
         ...(world.map.coast ? [world.map.coast.group] : []), ...contextSolids];
       const base = createCollision({ terrain: proxyTerrain, sources: retained });
       const index = createCollision({ terrain: proxyTerrain, sources: [...retained, ...solids] });
-      material = new THREE.MeshStandardMaterial({ map, normalMap, aoMap: arm,
-        roughnessMap: arm, metalnessMap: arm, roughness: 1, metalness: 0 });
-      material.name = 'Grass001 original PBR on original terrain';
-      // Reuse the exact terrain triangles. Only a small study patch gets the
-      // source physical material; the distant map keeps its original material.
-      groundGeometry = originalGeometry.clone();
-      const p = groundGeometry.attributes.position, uv = new Float32Array(p.count * 2);
-      for (let i = 0; i < p.count; i++) {
-        uv[i * 2] = p.getX(i) / state.groundTileMeters;
-        uv[i * 2 + 1] = -p.getZ(i) / state.groundTileMeters;
-      }
-      groundGeometry.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
-      groundGeometry.clearGroups();
-      const indices = groundGeometry.index;
-      const n = indices?.count ?? p.count;
-      let start = 0, previous;
-      for (let i = 0; i < n; i += 3) {
-        let x = 0, z = 0;
-        for (let j = 0; j < 3; j++) {
-          const vi = indices ? indices.getX(i + j) : i + j;
-          x += p.getX(vi) / 3; z += p.getZ(vi) / 3;
-        }
-        const slot = Math.hypot(x - 25, z - 597) <= 26 ? 1 : 0;
-        if (previous !== undefined && slot !== previous) {
-          groundGeometry.addGroup(start, i - start, previous); start = i;
-        }
-        previous = slot;
-      }
-      groundGeometry.addGroup(start, n - start, previous);
       restore = () => {
         Object.defineProperties(world.collision, originalIndex);
-        terrain.material = originalMaterial;
-        terrain.geometry = originalGeometry;
       };
       Object.defineProperties(world.collision, Object.getOwnPropertyDescriptors(index));
-      terrain.geometry = groundGeometry;
-      terrain.material = [originalMaterial, material];
       tree.visible = plants.visible = true;
       state.solidMeshes = solids.length;
       state.totalCollisionTriangles = index.triCount;
@@ -193,7 +139,6 @@ export function createNaturalVignette({ heightAt, terrain }) {
       state.contextInstances = contextSolids.length;
       state.contextCollisionTriangles = base.triCount;
       state.hidden = [];
-      state.groundPatch = { center: [25, 597], radius: 26, topology: 'unchanged original triangles' };
       state.treeInstances = tree.children.length + plants.children.length;
       canvas = window.__three.renderer.domElement;
       canvas.addEventListener('webglcontextlost', dispose);

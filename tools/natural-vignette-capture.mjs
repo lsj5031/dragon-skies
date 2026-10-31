@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 const out = resolve(process.argv[2]);
 mkdirSync(out, { recursive: true });
 const mode = process.argv[3] ?? 'baseline';
-const origin = process.env.ORIGIN ?? 'http://127.0.0.1:5251';
+const origin = process.env.ORIGIN ?? 'http://127.0.0.1:5253';
 const browser = await puppeteer.launch({
   executablePath: '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
   headless: true, args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--mute-audio'],
@@ -20,15 +20,9 @@ try {
   page.on('pageerror', e => errors.push(e.message));
   await page.goto(`${origin}/?q=high`);
   await page.waitForFunction('window.__ready', { timeout: 90000 });
-  const warmup = await page.evaluate(async () => {
-    await __world.collision.assetsReady;
-    return structuredClone(__world.map.coast.state);
-  });
-  // Give both variants the same real-game shader/cache warmup, then reset the
-  // document and simulation. Preserve cold-start failures, never relax deadlines.
-  writeFileSync(resolve(out, `${mode}-warmup.json`), JSON.stringify(warmup, null, 2));
-  await page.reload();
-  await page.waitForFunction('window.__ready', { timeout: 90000 });
+  // RAF is frozen before initialization. Use this actual fresh document instead
+  // of overlapping its disposal with a second scene's five-second asset load.
+  // Loaded coast, exact context/state matching and all deadlines remain gates.
   const originalContext = await page.evaluate(async () => {
     await __world.collision.assetsReady;
     if (__world.map.coast.state.status !== 'loaded')
@@ -114,6 +108,12 @@ try {
       assert.equal(capture.name, baseline.captures[i].name);
       const { trial: oldTrial, ...oldState } = baseline.captures[i].state;
       assert.deepEqual(state, oldState, `${capture.name}: exact original camera/time/dragon/control state`);
+      const { groundPolicy, ...candidateTrial } = trial;
+      const { groundTileMeters, groundPatch, ...beforeTrial } = oldTrial;
+      assert.equal(groundPolicy, 'unchanged original continuous terrain');
+      assert(!('groundPatch' in trial) && !('groundTileMeters' in trial));
+      assert.deepEqual(candidateTrial, beforeTrial,
+        `${capture.name}: unchanged trees, rock placements and registered solids`);
     }
     const hashes = [];
     for (const capture of captures) for (const variant of ['before', 'candidate']) {
