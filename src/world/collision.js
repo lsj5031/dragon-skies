@@ -603,9 +603,15 @@ export function createCollision({
       }
       if (blocked) f.speed *= 0.9;
     }
-    let pushes = 0;
-    for (let pass = 0; nearSolid && pass < iterations; pass++) {
+    // The posed envelope can push the root back through a body contact (or
+    // into another solid). Solve both constraints together, not in separate
+    // stages which invalidate each other's result.
+    const solidCorrection = () => {
       deepest.set(0, 0, 0);
+      point.copy(f.position).add(offset);
+      const inside = insideAbove(point);
+      const bodyDistance = nearest(point, inside ? 256 : radius);
+      if (bodyDistance >= 0) deepest.copy(sphereDelta(point, radius, bodyDistance, inside));
       for (let i = 0; i < coverCount; i++) {
         const s = worldCover[i];
         point.copy(s.center).add(offset);
@@ -616,10 +622,32 @@ export function createCollision({
         const delta = sphereDelta(point, s.r, d, insideAbove(point));
         if (delta.lengthSq() > deepest.lengthSq()) deepest.copy(delta);
       }
+    };
+    let pushes = 0, bodyPushes = 0;
+    for (let pass = 0; nearSolid && pass < iterations; pass++) {
+      solidCorrection();
       if (deepest.lengthSq() < 1e-8) break;
       offset.add(deepest); pushes++;
       // A solid response can move the rig sideways into a hillside.
       if (ground) offset.y += Math.max(0, terrainDepth(offset));
+      // Preserve body feasibility after every envelope move, including the
+      // last budgeted move. These cheap root-only projections must not consume
+      // whole rig scans or leave the final root in a previously solved trunk.
+      for (let bodyPass = 0; bodyPass < iterations; bodyPass++) {
+        point.copy(f.position).add(offset);
+        const delta = projectSphere(point);
+        if (!delta) break;
+        offset.add(delta); bodyPushes++;
+        if (ground) offset.y += Math.max(0, terrainDepth(offset));
+      }
+    }
+    // Hitting the budget is not proof of clearance. Report residual recovery
+    // honestly; never label a truncated alternating projection as settled.
+    let solidResidual = 0;
+    if (nearSolid && pushes === iterations) {
+      solidCorrection();
+      solidResidual = deepest.length();
+      recovering ||= solidResidual >= 1e-4;
     }
     f.position.add(offset);
     if (f.state) f.state.altitude = f.position.y;
@@ -634,7 +662,7 @@ export function createCollision({
       f.targetAlt = Math.max(f.targetAlt, f.position.y);
       f.verticalSpeed = Math.max(0, f.verticalSpeed);
     }
-    return { ms: performance.now() - started, buildMs: built - started, solveMs: performance.now() - built, spheres: coverCount, pushes, displacement: offset.length(), maxRadius, terrainLift, blocked, recovering };
+    return { ms: performance.now() - started, buildMs: built - started, solveMs: performance.now() - built, spheres: coverCount, pushes, bodyPushes, displacement: offset.length(), maxRadius, terrainLift, blocked, recovering, solidResidual };
   };
 
   const clipCamera = (origin, position, r = 0.8) => {
