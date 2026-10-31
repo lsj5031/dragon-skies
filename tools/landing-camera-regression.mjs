@@ -5,6 +5,7 @@ import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
 import { resolve } from 'node:path';
+import { probeCameraCorridors } from './camera-corridor-probe.mjs';
 
 const out = resolve(process.argv[2]);
 mkdirSync(out, { recursive: true });
@@ -35,6 +36,24 @@ try {
   await page.waitForFunction('window.__ready', { polling: 100, timeout: 120000 });
   await page.evaluate(() => { __pause(true); __key('h'); __setTime(11); __teleport(120, 70, 400, Math.PI); __key('e'); });
   const capture = async (name, dt) => {
+    const flightSweep = [];
+    if (name === 'flight' && (process.argv.includes('--swept-flight') || process.argv.includes('--flight-frames'))) {
+      const start = await page.evaluate(() => ({
+        time: __setTime(0), offset: __three.camera.position.clone().sub(__dragon.instance.flight.position).toArray(),
+        position: __three.camera.position.toArray(),
+      }));
+      let previous = Array.from({ length: 5 }, () => start.position);
+      for (const fraction of [.25, .5, .75, 1]) {
+        const time = await page.evaluate(t => __setTime(t), start.time + dt * fraction);
+        const probe = process.argv.includes('--swept-flight')
+          ? await page.evaluate(probeCameraCorridors, { fraction, startOffset: start.offset, previous }) : {};
+        const png = `flight-${Math.round(fraction * 100).toString().padStart(3, '0')}.png`;
+        await page.screenshot({ path: `${out}/${png}` });
+        flightSweep.push({ time, fraction, png, pngHash: hash(readFileSync(`${out}/${png}`)), ...probe });
+        if (probe.nodes) previous = probe.nodes.slice(1).map(n => n.position);
+      }
+      dt = 0; // The same final target was already reached, never advance twice.
+    }
     const row = await page.evaluate(({ name, dt }) => {
       __setTime(__setTime(0) + dt);
       const { THREE: T, camera, scene, renderer, camRig } = __three;
@@ -86,6 +105,8 @@ try {
         cameraGroundClearance: camera.position.y - __ground(camera.position.x, camera.position.z) };
     }, { name, dt });
     row.poseHash = hash(JSON.stringify(row.vertices)); delete row.vertices;
+    if (flightSweep.length) row.flightSweep = flightSweep;
+    if (process.argv.includes('--corridors')) row.corridors = await page.evaluate(probeCameraCorridors, name);
     await page.screenshot({ path: `${out}/${name}.png` });
     row.pngHash = hash(readFileSync(`${out}/${name}.png`));
     report.rows.push(row); writeFileSync(`${out}/trace.json`, JSON.stringify(report, null, 2));
