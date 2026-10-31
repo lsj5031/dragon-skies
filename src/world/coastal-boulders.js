@@ -29,7 +29,7 @@ export function createCoastalBoulders({ heightAt, trees, terrain, timeoutMs = 50
   const group = new THREE.Group();
   group.name = 'Namaqualand coast';
   group.visible = false;
-  const contact = terrain ? createCoastalMaterial(terrain) : null;
+  const contact = terrain ? createCoastalMaterial() : null;
   const state = { status: 'loading', error: null, placements: [], clearedTrees: 0 };
   const ready = (async () => {
     const controller = new AbortController(), urls = [];
@@ -102,7 +102,6 @@ export function createCoastalBoulders({ heightAt, trees, terrain, timeoutMs = 50
       group.add(rock);
       state.placements.push({ x, z, scale, yaw, baseY: rock.position.y });
     }
-    contact?.settle(group, heightAt);
     if (trees) {
       const footprints = group.children.map(rock => new THREE.Box3().setFromObject(rock).expandByScalar(6));
       const matrix = new THREE.Matrix4(), tint = new THREE.Color(), position = new THREE.Vector3();
@@ -124,5 +123,5 @@ export function createCoastalBoulders({ heightAt, trees, terrain, timeoutMs = 50
     }
     return group;
   })();
-  return { group, ready, state, dispose: () => { disposeBoulders(group); contact?.dispose(); } };
+  return { group, ready, state, dispose: () => disposeBoulders(group) };
 }
