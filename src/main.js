@@ -306,8 +306,7 @@ function step(dt) {
 }
 
 function render() {
-  map.updateShadow?.(dragon);
-  coastShadows?.update(camera);
+  if (!coastShadows?.update(camera)) map.updateShadow?.(dragon);
   sky.update(0, camera);
   renderer.render(scene, camera);
 }
@@ -511,6 +510,9 @@ if (params.get('dragon') !== '0') {
 
 if (import.meta.env.DEV && params.get('shadows') === 'trial') {
   const { createCoastShadows } = await import('./rendering/coast-shadows.js');
+  // The scan loader compacts forest instances once. Partition only after that
+  // owner has settled, including its bounded procedural fallback.
+  await map.coast?.ready;
   coastShadows = createCoastShadows({ renderer, sun, sunDir: SUN_DIR, map, dragon });
   import.meta.hot?.dispose(() => coastShadows.dispose());
 }
