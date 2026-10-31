@@ -1,0 +1,93 @@
+{
+  "id": "namaqualand_boulder_02",
+  "page": "https://polyhaven.com/a/namaqualand_boulder_02",
+  "authors": [
+    "Greg Zaal",
+    "Rico Cilliers"
+  ],
+  "licensePage": "https://polyhaven.com/license",
+  "license": "CC0-1.0",
+  "cost": 0,
+  "role": "modular landmark boulders",
+  "authorPages": [
+    "https://polyhaven.com/all?a=Greg%20Zaal",
+    "https://polyhaven.com/all?a=Rico%20Cilliers"
+  ],
+  "licenseLegal": "https://creativecommons.org/publicdomain/zero/1.0/",
+  "redistributionTerms": "CC0: commercial use, modification, redistribution and inclusion in a sold product allowed; no attribution required. No license acceptance gate/account/payment used. Site copy and official preview renders excluded from CC0 deployment assets.",
+  "free": true,
+  "currency": "USD",
+  "formats": [
+    "glTF 2.0",
+    "FBX",
+    "Blender",
+    "USD"
+  ],
+  "textureSets": {
+    "resolution": 2048,
+    "images": 3,
+    "channels": "base color sRGB + normal GL linear + packed AO/roughness/metal linear; inspect glTF wiring",
+    "rgba8MipEstimateBytes": 67108864
+  },
+  "geometry": {
+    "triangles": 97964,
+    "vertices": 53437,
+    "bufferBytes": 2297768,
+    "materials": 1
+  },
+  "rig": {
+    "skins": 0,
+    "animationClips": 0,
+    "usage": "static environment"
+  },
+  "acquisition": "complete local 2K bundle, actually GLTFLoader-rendered",
+  "downloads": [
+    {
+      "path": "namaqualand_boulder_02_2k.gltf",
+      "url": "https://dl.polyhaven.org/file/ph-assets/Models/gltf/2k/namaqualand_boulder_02/namaqualand_boulder_02_2k.gltf",
+      "bytes": 2818,
+      "sha256": "e181b722c8c8bd56f98ab8883b283b3cb3c437c372af3b831aec2f94c22fe0f2",
+      "upstreamMd5": "9193646b820fdbc76cb9c3c77f0c5c38",
+      "md5Verified": true,
+      "evidenceOnly": false
+    },
+    {
+      "path": "namaqualand_boulder_02.bin",
+      "url": "https://dl.polyhaven.org/file/ph-assets/Models/gltf/8k/namaqualand_boulder_02/namaqualand_boulder_02.bin",
+      "bytes": 2297768,
+      "sha256": "0f6daa7ec9b1a92207c0b09b737ff1eec904aebc1c1eada778afa6e5eacd55c0",
+      "upstreamMd5": "aa8f2212633a07a7e9a805e90977f4fd",
+      "md5Verified": true,
+      "evidenceOnly": false
+    },
+    {
+      "path": "textures/namaqualand_boulder_02_diff_2k.jpg",
+      "url": "https://dl.polyhaven.org/file/ph-assets/Models/jpg/2k/namaqualand_boulder_02/namaqualand_boulder_02_diff_2k.jpg",
+      "bytes": 3867934,
+      "sha256": "0f81c51224deb025079f10dad21530e77e42baad541eb766922fe8fc6e46a88e",
+      "upstreamMd5": "0f37f02ceb397383a0d0bddfaef4441d",
+      "md5Verified": true,
+      "evidenceOnly": false
+    },
+    {
+      "path": "textures/namaqualand_boulder_02_arm_2k.jpg",
+      "url": "https://dl.polyhaven.org/file/ph-assets/Models/jpg/2k/namaqualand_boulder_02/namaqualand_boulder_02_arm_2k.jpg",
+      "bytes": 2914937,
+      "sha256": "2314bc882e140adba4ee2eae2873f11458b359208b59240a04ae85f2e5766014",
+      "upstreamMd5": "732a68f2aeb07223278987dfcafe83ac",
+      "md5Verified": true,
+      "evidenceOnly": false
+    },
+    {
+      "path": "textures/namaqualand_boulder_02_nor_gl_2k.jpg",
+      "url": "https://dl.polyhaven.org/file/ph-assets/Models/jpg/2k/namaqualand_boulder_02/namaqualand_boulder_02_nor_gl_2k.jpg",
+      "bytes": 3919158,
+      "sha256": "3067767374241dec6612ad60cc806cb9e30594f784d74f19a7cda4cdc2d28cc0",
+      "upstreamMd5": "9591cab5cf9658a9eb23da834856a661",
+      "md5Verified": true,
+      "evidenceOnly": false
+    }
+  ],
+  "compatibilityGap": "Warm sandstone scan adapts well to existing light palette; baked scan shadows and ~98K triangles require an LOD ladder for repeated landmarks. Separate collision proxy/rebake needed; not a substitute for protected game terrain.",
+  "officialBundleBytes": 13002615
+}
