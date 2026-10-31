@@ -21,8 +21,17 @@ const QUALITY = params.get('q') ?? 'high';
 const SUN_DIR = new THREE.Vector3(-0.78, 0.30, 0.42).normalize();
 
 const canvas = document.getElementById('scene');
+// Rejected coverage remains opt-in. Isolate its canvas-compositing boundary,
+// not the authored mask or shading. Context attributes require a fresh page.
+const opaqueCoverageContext = import.meta.env.DEV &&
+  params.get('jacarandaLOD') === 'author-material' && params.get('jacarandaAA') === 'coverage' &&
+  params.get('jacarandaComposite') === 'opaque-context';
+const trialContext = opaqueCoverageContext ? canvas.getContext('webgl2', {
+  alpha: false, antialias: true, powerPreference: 'high-performance', stencil: false,
+}) : null;
 const renderer = new THREE.WebGLRenderer({
   canvas,
+  ...(trialContext ? { context: trialContext } : {}),
   antialias: true,
   powerPreference: 'high-performance',
   alpha: false,

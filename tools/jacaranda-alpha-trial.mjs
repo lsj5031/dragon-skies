@@ -8,7 +8,8 @@ const out = resolve(process.argv[2]);
 mkdirSync(out, { recursive: true });
 // Native0 and author1 remain unmodified references. This reruns their real game evidence.
 const coverageTrial = process.env.ALPHA_COVERAGE_TRIAL === '1';
-const origin = coverageTrial ? 'http://127.0.0.1:5226' : 'http://127.0.0.1:5224';
+const compositeTrial = process.env.ALPHA_COMPOSITE_TRIAL === '1';
+const origin = compositeTrial ? 'http://127.0.0.1:5228' : coverageTrial ? 'http://127.0.0.1:5226' : 'http://127.0.0.1:5224';
 const reference = coverageTrial ? 'author-material' : 'author1';
 const report = { viewport: [1600, 900], checks: [], captures: [], modes: {}, timing: 'gpu fields: actual EXT_disjoint_timer_query_webgl2 elapsed time. submission fields: CPU + GL submission only. Neither is display FPS or sustained performance.' };
 report.sourceSHA256 = Object.fromEntries([
@@ -54,12 +55,13 @@ async function open(mode, failure) {
   // Negative control reproduces the missing replacement in the real game.
   const lod = mode.startsWith('coverage') || mode.startsWith('author-material') ? (process.env.ALPHA_MISSING_CONTROL === '1' ? 'author1' : 'author-material') : mode.startsWith('author1') ? 'author1' : 'native0';
   const aa = mode.startsWith('coverage') && process.env.COVERAGE_MISSING_CONTROL !== '1' ? '&jacarandaAA=coverage' : '';
-  await page.goto(`${origin}/?q=high&vegetation=mature&canopy=jacaranda&jacarandaLOD=${lod}${aa}`, { waitUntil: 'domcontentloaded' });
+  const composite = mode.startsWith('coverage-opaque') && process.env.COMPOSITE_MISSING_CONTROL !== '1' ? '&jacarandaComposite=opaque-context' : '';
+  await page.goto(`${origin}/?q=high&vegetation=mature&canopy=jacaranda&jacarandaLOD=${lod}${aa}${composite}`, { waitUntil: 'domcontentloaded' });
   await page.waitForFunction('window.__ready', { timeout: 90000, polling: 100 });
   return page;
 }
 try {
-  for (const mode of (coverageTrial ? ['author-material', 'coverage', 'author-material-repeat', 'coverage-repeat', 'author-material-final', 'coverage-final'] : process.env.ALPHA_MISSING_CONTROL === '1' ? ['author1', 'author-material'] : ['native0', 'author1', 'author-material', 'author1-repeat', 'author-material-repeat', 'author1-final'])) {
+  for (const mode of (compositeTrial ? ['author-material', 'coverage', 'coverage-opaque', 'author-material-repeat', 'coverage-repeat', 'coverage-opaque-repeat', 'author-material-final', 'coverage-final', 'coverage-opaque-final'] : coverageTrial ? ['author-material', 'coverage', 'author-material-repeat', 'coverage-repeat', 'author-material-final', 'coverage-final'] : process.env.ALPHA_MISSING_CONTROL === '1' ? ['author1', 'author-material'] : ['native0', 'author1', 'author-material', 'author1-repeat', 'author-material-repeat', 'author1-final'])) {
     const candidate = coverageTrial ? mode.startsWith('coverage') : mode.startsWith('author-material');
     const page = await open(mode);
     const errors = [];
@@ -105,6 +107,7 @@ try {
           maxSamples: gl.getParameter(gl.MAX_SAMPLES) } };
     });
     assert.equal(report.modes[mode].state.status, 'loaded');
+    if (compositeTrial) assert.equal(report.modes[mode].rendererAA.attributes.alpha, !mode.startsWith('coverage-opaque'), 'Opaque context selector must affect the actual context');
     assert.equal(report.modes[mode].specimens.length, 8);
     assert.equal(report.modes[mode].exact.length, 4);
     for (const exact of report.modes[mode].exact) assert(exact.maxError < 1e-5);
@@ -180,13 +183,21 @@ try {
       ] : []),
       ...Array.from({ length: 4 }, (_, i) => [`flight-${i}`, [70, 44, 657], [40, 20, 602]]),
     ]) {
-      const metadata = await page.evaluate(({ name, pos, target }) => {
+      const metadata = await page.evaluate(({ name, pos, target, compositeTrial }) => {
         if (name === 'flight-0') __key('shift', true);
         else if (name.startsWith('flight-')) { __pause(false); __advanceFrame(.1); __pause(true); }
         __cam(pos, target);
         const { renderer, scene, camera } = __three;
         renderer.info.autoReset = false; renderer.info.reset(); renderer.render(scene, camera);
         const costs = { ...renderer.info.render }; renderer.info.autoReset = true;
+        let framebuffer = null;
+        if (compositeTrial && name === 'whole') {
+          const gl = renderer.getContext(), pixels = new Uint8Array(1600 * 900 * 4);
+          gl.readPixels(0, 0, 1600, 900, gl.RGBA, gl.UNSIGNED_BYTE, pixels);
+          const alphaHistogram = Array(256).fill(0);
+          for (let i = 3; i < pixels.length; i += 4) alphaHistogram[pixels[i]]++;
+          framebuffer = { alphaHistogram, clearAlpha: renderer.getClearAlpha(), background: scene.background };
+        }
         const samples = [];
         if (name === 'whole') for (let i = 0; i < 35; i++) {
           const start = performance.now(); renderer.render(scene, camera);
@@ -197,8 +208,8 @@ try {
           quaternion: __dragon.instance.group.quaternion.toArray(),
           camera: [camera.position.toArray(), camera.quaternion.toArray(), camera.fov],
           lights: scene.children.filter(o => o.isLight).map(l => [l.type, l.color.getHexString(), l.intensity, l.position.toArray()]),
-          costs, submission: samples.length ? { count: 30, medianMs: samples[15], p95Ms: samples[28] } : null };
-      }, { name, pos, target });
+          costs, framebuffer, submission: samples.length ? { count: 30, medianMs: samples[15], p95Ms: samples[28] } : null };
+      }, { name, pos, target, compositeTrial });
       const path = resolve(out, `${mode}-${name}.png`);
       metadata.cameraSHA256 = createHash('sha256').update(JSON.stringify({
         camera: metadata.camera, time: metadata.time, dragon: metadata.dragon,
@@ -268,7 +279,7 @@ try {
   }
   report.checks.push('All real-game cameras, simulation times, dragon poses and lights match');
   for (const failure of ['abort', 'timeout', 'cancel']) {
-    const page = await open(coverageTrial ? 'coverage' : 'author-material', failure);
+    const page = await open(compositeTrial ? 'coverage-opaque' : coverageTrial ? 'coverage' : 'author-material', failure);
     const data = await page.evaluate(async failure => {
       __pause(true);
       while (!__world.map.group.getObjectByName('coastal-vegetation-trial')) await new Promise(r => setTimeout(r, 10));
