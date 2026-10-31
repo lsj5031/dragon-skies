@@ -1095,7 +1095,13 @@ export function createMap({ quality = 'high' } = {}) {
   }
   // Local-only asset trial. Never changes the release forest. The mature
   // sample registers only its trunk once the existing dev world is available.
-  if (import.meta.env.DEV && new URLSearchParams(location.search).get('sceneAsset') === 'nature-kit-adapted') {
+  if (import.meta.env.DEV && new URLSearchParams(location.search).get('sceneAsset') === 'continuous-terrain') {
+    group.userData.natureKitReady = import('./continuous-terrain-trial.js').then(({ createContinuousTerrainTrial }) => {
+      const kit = createContinuousTerrainTrial({ heightAt });
+      group.add(kit);
+      return kit.userData.ready;
+    });
+  } else if (import.meta.env.DEV && new URLSearchParams(location.search).get('sceneAsset') === 'nature-kit-adapted') {
     group.userData.natureKitReady = import('./nature-kit-adapted.js').then(({ createNatureKitAdapted }) => {
       const kit = createNatureKitAdapted({ heightAt });
       group.add(kit);
