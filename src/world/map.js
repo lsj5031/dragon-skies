@@ -4,6 +4,7 @@ import { PAL } from '../palette.js';
 import { clamp, smoothstep, lerp, mulberry } from '../dragon/util.js';
 import { PLACES } from './places.js';
 import { getRockPbrTextures } from '../rendering/environment.js';
+import { createCoastalBoulders } from './coastal-boulders.js';
 
 /**
  * The continent.
@@ -1072,9 +1073,16 @@ export function createMap({ quality = 'high' } = {}) {
     posAttr.needsUpdate = true;
   }
 
+  const coast = import.meta.env?.DEV && new URLSearchParams(location.search).get('coast') === '0'
+    ? null : createCoastalBoulders({ heightAt, trees });
+  if (coast) {
+    group.add(coast.group);
+    terrain.userData.solidAssets = coast;
+  }
   return {
     group,
     terrain,
+    coast,
     river,
     bounds: MAP_BOUNDS,
     heightAt,
