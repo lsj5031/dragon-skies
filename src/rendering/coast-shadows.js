@@ -1,174 +1,195 @@
 import * as THREE from 'three';
+import { CSM } from 'three/addons/csm/CSM.js';
+import { CSMShader } from 'three/addons/csm/CSMShader.js';
 
-// Development-only experiment. Fixed light-space coverage avoids camera-follow
-// texel swimming. Nothing here owns the sun's previous shadow or shared assets.
-export function createCoastShadows({ renderer, sun, sunDir, map, dragon }) {
-  const region = new THREE.Box3(
-    new THREE.Vector3(-35, -12, 505), new THREE.Vector3(165, 78, 670));
-  const center = region.getCenter(new THREE.Vector3());
-  const old = {
-    enabled: renderer.shadowMap.enabled, type: renderer.shadowMap.type,
-    autoUpdate: renderer.shadowMap.autoUpdate, needsUpdate: renderer.shadowMap.needsUpdate,
-    shadow: sun.shadow, castShadow: sun.castShadow,
-  };
-  const transforms = [sun, sun.target].map(object => ({
-    object, position: object.position.clone(), matrix: object.matrix.clone(),
-    matrixWorld: object.matrixWorld.clone(), needsUpdate: object.matrixWorldNeedsUpdate,
-  }));
-  const changed = new Map();
-  const legacy = map.group.getObjectByName('dragonShadow');
-  const legacyState = legacy && {
-    visible: legacy.visible, opacity: legacy.material.uniforms.uOpacity.value,
-  };
-  const hero = dragon?.instance.group;
-  let disposed = false;
-  function configure(object, cast, receive) {
-    if (!changed.has(object)) changed.set(object, {
-      castShadow: object.castShadow, receiveShadow: object.receiveShadow,
-    });
-    object.castShadow = cast;
-    object.receiveShadow = receive;
-  }
-  renderer.shadowMap.enabled = true;
-  renderer.shadowMap.type = THREE.PCFSoftShadowMap;
-  renderer.shadowMap.autoUpdate = true;
-  renderer.shadowMap.needsUpdate = true;
-  sun.position.copy(center).addScaledVector(sunDir, 400);
-  sun.target.position.copy(center);
-  sun.updateMatrixWorld(true);
-  sun.target.updateMatrixWorld(true);
-  // Swap ownership, not settings. The old camera, matrices and both targets stay
-  // untouched, even when the caller already has a nondefault live shadow map.
-  const shadow = new THREE.DirectionalLight().shadow;
-  sun.shadow = shadow;
-  shadow.mapSize.set(2048, 2048);
-  shadow.bias = -0.00008;
-  shadow.normalBias = 0.035;
-  shadow.camera.near = 100;
-  shadow.camera.far = 650;
-  shadow.updateMatrices(sun);
-  const bounds = region.clone().applyMatrix4(shadow.camera.matrixWorldInverse);
-  Object.assign(shadow.camera, {
-    left: bounds.min.x - 3, right: bounds.max.x + 3,
-    bottom: bounds.min.y - 3, top: bounds.max.y + 3,
-    near: -bounds.max.z - 3, far: -bounds.min.z + 3,
+// Official fitting/splits/fade, but shader changes belong to these materials,
+// not Three's process-wide ShaderChunk. Independent scenes remain untouched.
+class LocalCSM extends CSM {
+  _injectInclude() {}
+}
+const owners = new WeakMap();
+// Reuse uniform records when Three reuses a compiled program after re-entry.
+// Weak keys retain neither materials nor renderers and own no GPU resources.
+const uniformBridges = new WeakMap();
+const lit = m => m && (m.isMeshStandardMaterial || m.isMeshPhongMaterial ||
+  m.isMeshLambertMaterial || m.isMeshToonMaterial);
+
+export function createCoastShadows({ renderer, scene, camera, sun, sunDir, map }) {
+  if (owners.has(scene)) throw new Error('CSM trial already owns this scene');
+  scene.traverse(o => {
+    if (o.isLight && o !== sun && o.castShadow)
+      throw new Error('CSM trial requires exclusive directional shadow ordering');
   });
-  shadow.camera.updateProjectionMatrix();
-  shadow.updateMatrices(sun);
-  configure(map.terrain, false, true);
-  hero?.traverse(o => { if (o.isMesh) configure(o, false, true); });
-  // Partition existing instances into one bounded caster batch. No added trees,
-  // changed transforms, geometry or materials, and no whole-map shadow draw.
+  const oldRenderer = Object.fromEntries(
+    ['enabled', 'type', 'autoUpdate', 'needsUpdate'].map(k => [k, renderer.shadowMap[k]]));
+  const sunState = { visible: sun.visible, castShadow: sun.castShadow };
+  const changed = new Map(), materials = new Map(), batches = [];
+  const legacy = map.group.getObjectByName('dragonShadow');
+  const legacyState = legacy && [legacy.visible, legacy.material.uniforms.uOpacity.value];
   const forest = map.group.getObjectByName('forest');
-  let localForest = null;
-  let forestState = null;
+  const forestVisible = forest?.visible;
+  let disposed = false, projection = '';
+  const csm = new LocalCSM({
+    camera, parent: scene, cascades: 2, shadowMapSize: 2048,
+    maxFar: 500, mode: 'practical', lightDirection: sunDir.clone().negate(),
+    lightIntensity: sun.intensity, lightNear: 1, lightFar: 2200,
+    // Upstream depth, not just the eye frustum: low-sun terrain/tree casters.
+    lightMargin: 650, shadowBias: -0.00008,
+  });
+  owners.set(scene, csm);
+  csm.fade = true;
+  csm.updateFrustums();
+  for (const light of csm.lights) {
+    light.color.copy(sun.color);
+    light.intensity = sun.intensity;
+    light.shadow.normalBias = 0.035;
+  }
+  // CSM selects one solar contribution in its shader. Do not add the old sun.
+  sun.visible = false;
+  sun.castShadow = false;
+  Object.assign(renderer.shadowMap, {
+    enabled: true, type: THREE.PCFSoftShadowMap, autoUpdate: true, needsUpdate: true,
+  });
+
+  function register(material) {
+    if (!lit(material) || materials.has(material)) return;
+    const descriptors = Object.fromEntries(['onBeforeCompile', 'customProgramCacheKey', 'defines']
+      .map(k => [k, Object.getOwnPropertyDescriptor(material, k)]));
+    const before = material.onBeforeCompile;
+    const cacheKey = material.customProgramCacheKey;
+    material.defines = { ...material.defines };
+    csm.setupMaterial(material);
+    const setup = material.onBeforeCompile;
+    if (!uniformBridges.has(renderer)) uniformBridges.set(renderer, new WeakMap());
+    const bridges = uniformBridges.get(renderer);
+    const initial = { uniforms: {} };
+    setup(initial);
+    const uniforms = bridges.get(material) ?? initial.uniforms;
+    for (const name of Object.keys(initial.uniforms))
+      uniforms[name].value = initial.uniforms[name].value;
+    bridges.set(material, uniforms);
+    csm.shaders.set(material, { uniforms });
+    material.onBeforeCompile = function (shader, renderer) {
+      before.call(this, shader, renderer);
+      setup.call(this, shader, renderer);
+      Object.assign(shader.uniforms, uniforms);
+      for (const name of ['lights_pars_begin', 'lights_fragment_begin']) {
+        shader.fragmentShader = shader.fragmentShader.replace(
+          `#include <${name}>`, CSMShader[name]);
+      }
+    };
+    // Preserve original custom keys and separate compiled CSM/non-CSM programs.
+    material.customProgramCacheKey = function () {
+      // Three's default key reads this.onBeforeCompile. Evaluating it against
+      // our common wrapper would alias otherwise different original shaders.
+      const composed = this.onBeforeCompile;
+      this.onBeforeCompile = before;
+      try {
+        return `${cacheKey.call(this)}|local-official-csm-2-fade`;
+      } finally {
+        this.onBeforeCompile = composed;
+      }
+    };
+    materials.set(material, descriptors);
+    material.needsUpdate = true;
+  }
+  function configure(o) {
+    const list = Array.isArray(o.material) ? o.material : [o.material];
+    list.forEach(register);
+    if (!o.isMesh || !list.some(lit) || o === forest) return;
+    if (!changed.has(o)) changed.set(o, [o.castShadow, o.receiveShadow]);
+    o.castShadow = true;
+    o.receiveShadow = true;
+  }
+  // Keep the original forest buffers/count untouched. Spatial batches share its
+  // geometry/material and preserve every matrix and colour, once, for both draws.
   if (forest?.isInstancedMesh) {
-    configure(forest, false, true);
-    const geometryBounds = new THREE.Box3().setFromBufferAttribute(forest.geometry.attributes.position);
-    const matrix = new THREE.Matrix4();
-    const treeBounds = new THREE.Box3();
-    const selected = [];
-    const remaining = [];
+    const cells = new Map(), matrix = new THREE.Matrix4(), color = new THREE.Color();
     for (let i = 0; i < forest.count; i++) {
       forest.getMatrixAt(i, matrix);
-      treeBounds.copy(geometryBounds).applyMatrix4(matrix);
-      (selected.length < 96 && region.containsBox(treeBounds) ? selected : remaining).push(i);
+      const key = `${Math.floor(matrix.elements[12] / 120)},${Math.floor(matrix.elements[14] / 120)}`;
+      if (!cells.has(key)) cells.set(key, []);
+      cells.get(key).push(i);
     }
-    if (selected.length) {
-      forestState = {
-        count: forest.count, matrices: forest.instanceMatrix.array.slice(),
-        colors: forest.instanceColor?.array.slice(),
-      };
-      localForest = new THREE.InstancedMesh(forest.geometry, forest.material, selected.length);
-      localForest.name = 'coastShadowForest';
-      const color = new THREE.Color();
-      selected.forEach((index, i) => {
-        forest.getMatrixAt(index, matrix);
-        localForest.setMatrixAt(i, matrix);
+    for (const indices of cells.values()) {
+      const batch = new THREE.InstancedMesh(forest.geometry, forest.material, indices.length);
+      batch.name = 'csmForestBatch';
+      batch.matrix.copy(forest.matrix);
+      batch.matrixAutoUpdate = false;
+      indices.forEach((index, i) => {
+        forest.getMatrixAt(index, matrix); batch.setMatrixAt(i, matrix);
         if (forest.instanceColor) {
-          forest.getColorAt(index, color);
-          localForest.setColorAt(i, color);
+          forest.getColorAt(index, color); batch.setColorAt(i, color);
         }
       });
-      remaining.forEach((index, i) => {
-        matrix.fromArray(forestState.matrices, index * 16);
-        forest.setMatrixAt(i, matrix);
-        if (forestState.colors) {
-          color.fromArray(forestState.colors, index * 3);
-          forest.setColorAt(i, color);
-        }
-      });
-      forest.count = remaining.length;
-      forest.instanceMatrix.needsUpdate = true;
-      if (forest.instanceColor) forest.instanceColor.needsUpdate = true;
-      localForest.castShadow = true;
-      localForest.receiveShadow = true;
-      localForest.frustumCulled = false;
-      forest.add(localForest);
+      batch.computeBoundingSphere();
+      forest.parent.add(batch);
+      batches.push(batch);
     }
+    forest.visible = false;
   }
-  const smooth = THREE.MathUtils.smoothstep;
-  // The asynchronous loader may settle on the original procedural fallback.
-  // Discover either result once visible; never duplicate or replace its geometry.
-  function update(camera) {
+  const frustums = csm.lights.map(() => new THREE.Frustum());
+  const matrix = new THREE.Matrix4(), sphere = new THREE.Sphere();
+  function update() {
     if (disposed) return false;
-    const cameraWeight = 1 - smooth(camera.position.distanceTo(center), 350, 450);
-    map.coast?.group.traverse(o => {
-      if (o.isMesh && !changed.has(o)) configure(o, true, true);
-    });
-    const p = dragon?.state.position;
-    // Fade to zero with a full hero-envelope margin before the fixed frustum.
-    // Existing shadow intensity and legacy opacity give a deterministic crossfade,
-    // not a new receiver mesh or a camera-following projection.
-    const heroWeight = p ? Math.min(
-      smooth(p.x, -23, -3), 1 - smooth(p.x, 133, 153),
-      smooth(p.z, 517, 537), 1 - smooth(p.z, 638, 658),
-      smooth(p.y, -3, 7), 1 - smooth(p.y, 48, 66)) : 1;
-    shadow.intensity = cameraWeight * heroWeight;
-    const localHero = !!p && shadow.intensity > 0;
-    sun.castShadow = shadow.intensity > 0;
-    hero?.traverse(o => { if (o.isMesh) o.castShadow = localHero; });
-    // Refresh first so repeated update() calls cannot compound the opacity.
-    map.updateShadow?.(dragon);
-    if (legacy) {
-      legacy.material.uniforms.uOpacity.value *= 1 - shadow.intensity;
-      legacy.visible &&= shadow.intensity < 1;
+    // Register asynchronously attached scan/head/fallback materials before draw.
+    scene.traverse(configure);
+    camera.updateMatrixWorld(true);
+    const next = camera.projectionMatrix.elements.join(',');
+    if (next !== projection) {
+      csm.updateFrustums();
+      projection = camera.projectionMatrix.elements.join(',');
     }
+    csm.update();
+    csm.lights.forEach((light, i) => {
+      light.updateMatrixWorld(true); light.target.updateMatrixWorld(true);
+      light.shadow.updateMatrices(light);
+      matrix.multiplyMatrices(light.shadow.camera.projectionMatrix, light.shadow.camera.matrixWorldInverse);
+      frustums[i].setFromProjectionMatrix(matrix);
+    });
+    for (const batch of batches) {
+      batch.updateWorldMatrix(true, false);
+      sphere.copy(batch.boundingSphere).applyMatrix4(batch.matrixWorld);
+      batch.castShadow = frustums.some(f => f.intersectsSphere(sphere));
+    }
+    // Only the hero blob is retired. Static sunlight never reads dragon state.
+    if (legacy) { legacy.visible = false; legacy.material.uniforms.uOpacity.value = 0; }
     return true;
   }
   function dispose() {
     if (disposed) return;
     disposed = true;
-    for (const [object, flags] of changed) Object.assign(object, flags);
-    renderer.shadowMap.enabled = old.enabled;
-    renderer.shadowMap.type = old.type;
-    renderer.shadowMap.autoUpdate = old.autoUpdate;
-    renderer.shadowMap.needsUpdate = old.needsUpdate;
-    sun.castShadow = old.castShadow;
-    sun.shadow = old.shadow;
-    for (const state of transforms) {
-      state.object.position.copy(state.position);
-      state.object.matrix.copy(state.matrix);
-      state.object.matrixWorld.copy(state.matrixWorld);
-      state.object.matrixWorldNeedsUpdate = state.needsUpdate;
-    }
-    shadow.dispose();
-    shadow.map = null;
-    shadow.mapPass = null;
-    if (localForest) { localForest.removeFromParent(); localForest.dispose(); }
-    if (forestState) {
-      forest.count = forestState.count;
-      forest.instanceMatrix.array.set(forestState.matrices);
-      forest.instanceMatrix.needsUpdate = true;
-      if (forestState.colors) {
-        forest.instanceColor.array.set(forestState.colors);
-        forest.instanceColor.needsUpdate = true;
+    csm.remove();
+    // Three retains compiled parameter/uniform objects in its program cache.
+    // Upstream dispose deletes their uniforms and poisons a later cached draw.
+    // Leave dormant shader parameters intact; only unregister our ownership.
+    csm.shaders.clear();
+    csm.dispose();
+    for (const [material, descriptors] of materials) {
+      for (const [key, descriptor] of Object.entries(descriptors)) {
+        if (descriptor) Object.defineProperty(material, key, descriptor);
+        else delete material[key];
       }
+      material.needsUpdate = true;
     }
+    for (const [object, flags] of changed)
+      [object.castShadow, object.receiveShadow] = flags;
+    for (const batch of batches) { batch.removeFromParent(); batch.dispose(); }
+    if (forest) forest.visible = forestVisible;
+    for (const light of csm.lights) {
+      light.shadow.dispose();
+      light.shadow.map = null; light.shadow.mapPass = null;
+    }
+    Object.assign(renderer.shadowMap, oldRenderer);
+    Object.assign(sun, sunState);
     if (legacy) {
-      legacy.visible = legacyState.visible;
-      legacy.material.uniforms.uOpacity.value = legacyState.opacity;
+      legacy.visible = legacyState[0];
+      legacy.material.uniforms.uOpacity.value = legacyState[1];
     }
+    materials.clear();
+    changed.clear();
+    owners.delete(scene);
   }
-  return { update, dispose, region, shadow, localForest };
+  update();
+  return { update, dispose, csm, batches, materials };
 }
