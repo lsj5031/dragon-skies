@@ -516,12 +516,14 @@ export function createMap({ quality = 'high' } = {}) {
   const terrainMat = new THREE.MeshStandardMaterial({
     vertexColors: true, roughness: 0.97, metalness: 0.0,
   });
-  // per-pixel grain: at 7 m between vertices the colours alone read as poured
-  // clay, so a little world-space noise breaks up the smooth gradients
-  terrainMat.customProgramCacheKey = () => 'terrain-grain-v4';
-  const bankTexture = getRockPbrTextures().diffuse;
+  // One world-meter bank material, not more smoothing or uniform grain.
+  // Share the settled CC0 rock textures; leave inland lighting untouched.
+  terrainMat.customProgramCacheKey = () => 'terrain-bank-pbr-v5';
+  const bankTextures = getRockPbrTextures();
   terrainMat.onBeforeCompile = (shader) => {
-    shader.uniforms.uBankTexture = { value: bankTexture };
+    shader.uniforms.uBankTexture = { value: bankTextures.diffuse };
+    shader.uniforms.uBankNormal = { value: bankTextures.normalGL };
+    shader.uniforms.uBankArm = { value: bankTextures.arm };
     shader.uniforms.uShoreGround = { value: shoreHeight };
     shader.uniforms.uShoreBounds = { value: new THREE.Vector4(x0, z0, w, d) };
     shader.uniforms.uShoreSize = { value: N };
@@ -533,7 +535,24 @@ export function createMap({ quality = 'high' } = {}) {
       vec2 shoreUv = (vWPos.xz - uShoreBounds.xy) / uShoreBounds.zw;
       vShoreContact = texture2D(uShoreGround, (shoreUv * (uShoreSize - 1.0) + 0.5) / uShoreSize).b;`
     );
-    shader.fragmentShader = 'uniform sampler2D uBankTexture;\nvarying float vShoreContact;\nvarying vec3 vWPos;\nvarying vec3 vWNrm;\n' + shader.fragmentShader.replace(
+    shader.fragmentShader = /* glsl */ `
+      uniform sampler2D uBankTexture, uBankNormal, uBankArm;
+      varying float vShoreContact;
+      varying vec3 vWPos, vWNrm;
+      vec2 bankUv;
+      float bank, bankWet;
+      // Three's derivative tangent-frame construction, for world projection
+      // without UV attributes, vertex tangents or any geometric displacement.
+      mat3 bankFrame(vec3 eye, vec3 n, vec2 uv) {
+        vec3 q0 = dFdx(eye), q1 = dFdy(eye);
+        vec2 st0 = dFdx(uv), st1 = dFdy(uv);
+        vec3 p1 = cross(q1, n), p0 = cross(n, q0);
+        vec3 t = p1 * st0.x + p0 * st1.x;
+        vec3 b = p1 * st0.y + p0 * st1.y;
+        float scale = inversesqrt(max(max(dot(t, t), dot(b, b)), 1e-12));
+        return mat3(t * scale, b * scale, n);
+      }
+    ` + shader.fragmentShader.replace(
       '#include <color_fragment>',
       /* glsl */ `#include <color_fragment>
       {
@@ -543,34 +562,65 @@ export function createMap({ quality = 'high' } = {}) {
         float fine = sin(q.x * 0.61 + q.y * 0.37) * sin(q.y * 0.53 - q.x * 0.29);
         float steep = 1.0 - clamp(vWNrm.y, 0.0, 1.0);
         float sediment = smoothstep(1.04, 1.30, diffuseColor.r / max(diffuseColor.g, 0.001));
-        float bank = vShoreContact * sediment * (1.0 - smoothstep(14.0, 30.0, vWPos.y));
+        float coastBank = vShoreContact * sediment * (1.0 - smoothstep(14.0, 30.0, vWPos.y));
+        bank = coastBank;
+        // Keep this material study on the western cove, not every biome.
+        bank *= 1.0 - smoothstep(0.55, 1.0,
+          length((q - vec2(-490.0, 350.0)) / vec2(180.0, 170.0)));
+        // A tile spans 12 world meters. The same projection drives colour,
+        // normal and roughness, so the material has one consistent scale.
+        bankUv = vec2(q.x * 0.65 + q.y * 0.76,
+          vWPos.y * 0.90 + q.y * 0.26 - q.x * 0.30) / 12.0;
+        bankWet = 0.0;
         // Sedimentary rock stratification along steep cliffs and mountain faces
         float strata = sin(vWPos.y * 0.55 + broad * 2.4 + sin(q.x * 0.09 - q.y * 0.08) * 1.6);
-        float cliffBand = smoothstep(0.18, 0.52, steep) * strata * 0.075 * (1.0 - bank);
+        float cliffBand = smoothstep(0.18, 0.52, steep) * strata * 0.075 * (1.0 - coastBank);
         diffuseColor.rgb *= 1.0 + broad * 0.052 + mid * 0.032 + fine * 0.015 + cliffBand;
-        // Break the warm sediment bank with irregular mineral patches, not
-        // elevation stripes. Leave ice, vegetation and high terrain alone.
-        // Reuse the scene's settled rock diffuse, desaturated and diagonally
-        // projected so its bedding cannot become horizontal shore bands.
-        if (bank > 0.001) {
-          vec2 bankUv = vec2(q.x * 0.65 + q.y * 0.76,
+        // Retain the previous bank treatment outside this local sample.
+        if (coastBank - bank > 0.001) {
+          vec2 oldUv = vec2(q.x * 0.65 + q.y * 0.76,
             vWPos.y * 0.80 + q.y * 0.40 - q.x * 0.46) * 0.085;
+          float oldMineral = dot(texture2D(uBankTexture, oldUv).rgb, vec3(0.299, 0.587, 0.114));
+          diffuseColor.rgb *= mix(1.0, 0.74 + oldMineral * 0.80, (coastBank - bank) * 0.80);
+        }
+        if (bank > 0.001) {
           float mineral = dot(texture2D(uBankTexture, bankUv).rgb, vec3(0.299, 0.587, 0.114));
-          diffuseColor.rgb *= mix(1.0, 0.74 + mineral * 0.80, bank * 0.80);
+          vec3 sedimentColor = vec3(0.34, 0.29, 0.22) * (0.70 + mineral * 1.40);
+          diffuseColor.rgb = mix(diffuseColor.rgb, sedimentColor, bank * 0.72);
+          bankWet = bank * (1.0 - smoothstep(2.6, 6.0 + mineral * 2.0, vWPos.y));
         }
         float deposit = smoothstep(-0.45, 0.65, broad * 0.65 + mid * 0.35);
         diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(0.68, 0.73, 0.78),
-          bank * deposit * 0.46);
+          coastBank * deposit * 0.46);
         // A stylised tide/spray zone reaches above the water; its upper edge
         // is soft and tied to the same world-space sediment field.
         float wetShore = 1.0 - smoothstep(1.8, 9.5 + broad * 1.8 + mid * 0.8, vWPos.y);
         float inlandDamp = (1.0 - smoothstep(1.1, 5.5, vWPos.y)) * smoothstep(-3.0, 0.6, vWPos.y);
         vec3 oldDamp = mix(vec3(1.0), vec3(0.72, 0.79, 0.80), inlandDamp * 0.65);
         vec3 shoreDamp = mix(vec3(1.0), vec3(0.49, 0.58, 0.61), wetShore * 0.72);
-        diffuseColor.rgb *= mix(oldDamp, shoreDamp, vShoreContact);
+        diffuseColor.rgb *= mix(mix(oldDamp, shoreDamp, vShoreContact),
+          vec3(1.0 - bankWet * 0.50), bank);
         // Warm golden sunlight grazing on upper slopes, cooler ambient shadow in deep valleys
         float alt = smoothstep(-8.0, 155.0, vWPos.y);
         diffuseColor.rgb *= vec3(0.945 + alt * 0.075, 0.950 + alt * 0.055, 0.965 + alt * 0.030);
+      }`
+    ).replace(
+      '#include <roughnessmap_fragment>',
+      /* glsl */ `#include <roughnessmap_fragment>
+      if (bank > 0.001) {
+        float grainRoughness = texture2D(uBankArm, bankUv).g;
+        roughnessFactor = mix(roughnessFactor, 0.82 + grainRoughness * 0.17, bank);
+        roughnessFactor = mix(roughnessFactor, 0.52, bankWet);
+      }`
+    ).replace(
+      '#include <normal_fragment_maps>',
+      /* glsl */ `#include <normal_fragment_maps>
+      // Evaluate derivatives outside the varying bank branch.
+      mat3 coastFrame = bankFrame(-vViewPosition, normal, bankUv);
+      if (bank > 0.001) {
+        vec3 grainNormal = texture2D(uBankNormal, bankUv).xyz * 2.0 - 1.0;
+        grainNormal.xy *= mix(0.65, 0.32, bankWet);
+        normal = normalize(mix(normal, coastFrame * normalize(grainNormal), bank));
       }`
     );
   };
