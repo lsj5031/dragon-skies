@@ -5,6 +5,7 @@ export async function launch() {
     args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--mute-audio'] });
 }
 export async function open(browser, path, fault) {
+  const origin = process.env.ORIGIN || 'http://127.0.0.1:5270';
   const page = await browser.newPage();
   await page.setViewport({ width: 1600, height: 900, deviceScaleFactor: 1 });
   await page.evaluateOnNewDocument(() => { requestAnimationFrame = () => 0; });
@@ -22,7 +23,7 @@ export async function open(browser, path, fault) {
     }
     void r.continue();
   });
-  await page.goto('http://127.0.0.1:5270/courtyard35/ATTRIBUTION.md');
+  await page.goto(origin + '/courtyard35/ATTRIBUTION.md');
   await page.evaluate(async () => {
     const base = '/src/world/assets/namaqualand_boulder_02/';
     await Promise.all(['namaqualand_boulder_02_2k.gltf', 'namaqualand_boulder_02.bin',
@@ -31,7 +32,7 @@ export async function open(browser, path, fault) {
       if (p.endsWith('.jpg')) { const image = new Image(); image.src = base + p; await image.decode(); }
     }));
   });
-  await page.goto('http://127.0.0.1:5270' + path, { waitUntil: 'domcontentloaded' });
+  await page.goto(origin + path, { waitUntil: 'domcontentloaded' });
   page.on('pageerror', error => console.error('pageerror:', error.stack));
   await page.waitForFunction('window.__ready', { polling: 100, timeout: 90000 });
   await page.evaluate(async () => { __pause(true); await __world.collision.assetsReady; });

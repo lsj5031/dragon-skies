@@ -76,7 +76,7 @@ try {
         .catch(error => { report.errors.push(`request ${path}: ${error.message}`); }));
     });
   }
-  await page.goto('http://127.0.0.1:5216/?q=high', { waitUntil: 'domcontentloaded' });
+  await page.goto((process.env.ORIGIN || 'http://127.0.0.1:5216') + '/?q=high', { waitUntil: 'domcontentloaded' });
   await page.waitForFunction('window.__ready');
   await page.evaluate(() => { __pause(true); __teleport(120, 70, 400, Math.PI); __key('e'); });
   const phases = [['approach-early', 1.5], ['approach-mid', 1.5], ['approach', 2.5],
