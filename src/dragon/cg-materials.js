@@ -175,7 +175,7 @@ export function attachMembraneUv(mem) {
  * - Perturbs surface normal (`HIDE_NORMAL_CG`) along raised veins and collagen ripples
  * - Directional solar subsurface scattering (`uSunDir`) with warm ruby-amber capillary glow
  */
-export function createCgMembraneMaterial(sunUniform) {
+export function createCgMembraneMaterial(sunUniform, rootTissue = false) {
   const m = new THREE.MeshPhysicalMaterial({
     vertexColors: true,
     roughness: 0.54,
@@ -190,7 +190,7 @@ export function createCgMembraneMaterial(sunUniform) {
     emissive: C('#fff1dc'),
     emissiveIntensity: 0.18,
   });
-  m.customProgramCacheKey = () => 'dragon-cg-membrane-v2';
+  m.customProgramCacheKey = () => `dragon-cg-membrane-v3-${rootTissue}`;
   m.onBeforeCompile = (sh) => {
     sh.uniforms.uSunDir = sunUniform;
     sh.vertexShader = 'varying vec2 vMemUv;\nvarying vec3 vMemPos;\n' + sh.vertexShader.replace(
@@ -203,6 +203,9 @@ export function createCgMembraneMaterial(sunUniform) {
         /* glsl */ `#include <color_fragment>
         {
           vec2 uvM = vMemUv;
+          // Existing proximal arm rows thicken into hide, not glowing cloth.
+          float tissue = ${rootTissue ? '1.0 - smoothstep(0.04, 0.22, uvM.y)' : '0.0'};
+          diffuseColor.rgb *= mix(vec3(1.0), vec3(0.64, 0.34, 0.19), tissue);
           // Domain-warped vascular tree radiating across each wing membrane bay
           float warp1 = sin(uvM.x * 19.0 + uvM.y * 11.0) * 0.18
                       + cos(uvM.y * 27.0 - uvM.x * 14.0) * 0.10;
@@ -266,7 +269,8 @@ export function createCgMembraneMaterial(sunUniform) {
           vec3 Vv = normalize(vViewPosition);
           float fres = pow(1.0 - abs(dot(normal, Vv)), 2.5);
           totalEmissiveRadiance += vec3(0.96, 0.60, 0.33) * fres * 0.18;
-        }`
+        }
+        totalEmissiveRadiance *= ${rootTissue ? 'smoothstep(0.04, 0.22, vMemUv.y)' : '1.0'};`
       );
   };
   return m;
