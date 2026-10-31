@@ -26,13 +26,13 @@ async function open(mode) {
   if (mode === 'fallback' || mode === 'timeout') {
     await page.setRequestInterception(true);
     page.on('request', r => {
-      if (r.url().includes('pine_sapling_small.bin')) {
+      if (r.url().includes('pine_sapling_small_lod.bin')) {
         if (mode === 'fallback') r.abort();
         else setTimeout(() => r.continue().catch(() => {}), 6000);
       } else r.continue();
     });
   }
-  await page.goto(`http://127.0.0.1:5200/?q=high${mode === 'baseline' ? '' : '&vegetation=trial'}`, { waitUntil: 'domcontentloaded' });
+  await page.goto(`http://127.0.0.1:5203/?q=high${mode === 'baseline' ? '' : mode === 'source' ? '&vegetation=source' : '&vegetation=trial'}`, { waitUntil: 'domcontentloaded' });
   await page.waitForFunction('window.__ready', { polling: 100, timeout: 90000 });
   await page.evaluate(async () => {
     __pause(true);
@@ -71,7 +71,7 @@ async function open(mode) {
   return page;
 }
 try {
-  for (const mode of ['baseline', 'candidate']) {
+  for (const mode of ['baseline', 'source', 'candidate']) {
     const page = await open(mode);
     for (const [view, camera, target] of [
       ['gameplay', null, null],
@@ -131,7 +131,15 @@ try {
           assert.deepEqual(meta[key], before[key], `matched ${key}`);
         assert.deepEqual(meta.shadowSettings, before.shadowSettings);
         assert.equal(meta.shadowMap, true);
-      } else assert.equal(meta.state, null);
+        const source = report.captures.find(c => c.mode === 'source' && c.view === view).meta;
+        const placements = state => state.placements.map(({ position, scale, yaw }) => ({ position, scale, yaw }));
+        assert.deepEqual(placements(meta.state), placements(source.state), 'No scale or placement change');
+        assert(meta.state.placements.every((p, i) => Math.abs(p.height - source.state.placements[i].height) < 0.02),
+          'Authored silhouette height retained within 2 cm');
+        assert(meta.asset.triangles < source.asset.triangles * 0.8, 'Meaningful triangle reduction');
+        assert(meta.asset.geometryBytes < source.asset.geometryBytes, 'Smaller geometry');
+      } else if (mode === 'baseline') assert.equal(meta.state, null);
+      else assert.equal(meta.state.status, 'loaded');
       if (mode === 'candidate' && view === 'near') {
         report.shadowControl = await page.evaluate(() => {
           const { renderer, scene, camera } = __three;
@@ -215,9 +223,9 @@ try {
     await page.close();
   }
   assert.deepEqual(report.errors, []);
-  assert.equal(report.requests.filter(r => /^https?:/.test(r.url) && !r.url.startsWith('http://127.0.0.1:5200/')).length, 0);
+  assert.equal(report.requests.filter(r => /^https?:/.test(r.url) && !r.url.startsWith('http://127.0.0.1:5203/')).length, 0);
   assert.equal(report.requests.filter(r => r.mode === 'baseline' && r.url.includes('pine_sapling')).length, 0);
-  assert.equal(report.warnings.filter(w => ['baseline', 'candidate'].includes(w.mode)).length, 0);
+  assert.equal(report.warnings.filter(w => ['baseline', 'source', 'candidate'].includes(w.mode)).length, 0);
   report.status = 'PASS';
 } catch (error) {
   report.status = 'FAIL'; report.failures.push(error.stack); process.exitCode = 1;
