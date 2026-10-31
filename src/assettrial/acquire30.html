@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Forest acquisition, developer preview board</title>
+  <style>
+    :root { color-scheme: dark; font: 15px/1.45 system-ui, sans-serif; background: #121b19; color: #e4eae4; }
+    * { box-sizing: border-box; }
+    body { margin: 0; padding: 22px 30px; max-width: 1800px; margin-inline: auto; }
+    h1 { margin: 0; font-size: 28px; } h2 { margin: 0 0 4px; font-size: 21px; }
+    p { margin: 6px 0; } a { color: #b3d9f3; text-underline-offset: 3px; }
+    a:focus-visible, summary:focus-visible { outline: 3px solid #ffca7a; outline-offset: 4px; }
+    .eyebrow { text-transform: uppercase; letter-spacing: .14em; color: #c1cfc4; font-size: 11px; }
+    .status { color: #ffce92; } .muted, figcaption { color: #b6c5bc; font-size: 12px; }
+    #candidates { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 20px; margin: 18px 0; }
+    article, section { border: 1px solid #45554b; border-radius: 8px; padding: 16px; background: #1b2822; }
+    figure { margin: 12px 0; }
+    img { display: block; width: 100%; height: 300px; object-fit: contain; background: #101512; }
+    figcaption { margin-top: 5px; }
+    dl { display: grid; grid-template-columns: 76px minmax(0,1fr); gap: 4px 10px; margin: 10px 0; font-size: 13px; }
+    dt { color: #adbdaf; } dd { margin: 0; overflow-wrap: anywhere; }
+    nav { display: flex; flex-wrap: wrap; gap: 16px; margin: 10px 0; }
+    details { margin-top: 10px; } summary { cursor: pointer; color: #ccdacd; }
+    pre { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 380px; overflow: auto; font-size: 11px; }
+    #rejections { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; }
+    #rejections p { font-size: 13px; } footer { margin-top: 14px; }
+    @media (max-width: 850px) {
+      body { padding: 16px; } #candidates, #rejections { grid-template-columns: 1fr; }
+      img { height: auto; aspect-ratio: 16/9; }
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <p class="eyebrow">Developer only · default off · acquisition 30</p>
+    <h1>Two real forest candidates. No usable scene archive.</h1>
+    <p class="status">Integration rejected. These are local author previews, not Three.js scene trials or CG acceptance.</p>
+    <p class="muted">Original dragon, camera, lighting and world stay unchanged. No new solids or collision behavior.</p>
+  </header>
+  <main>
+    <div id="candidates" aria-label="Two newly researched forest candidates"></div>
+    <div id="rejections">
+      <section id="sprite"><h2>Third rejection: Sprite Fright</h2></section>
+      <section id="dragon"><h2>Archived dragon lead refreshed</h2></section>
+    </div>
+  </main>
+  <footer class="muted">
+    No account, payment, agreement acceptance, viewer extraction or asset publication.
+    Download links point to official acquisition pages, not acquired archives. Access gaps remain open.
+    <details><summary>Unchanged quality gates and complete local provenance</summary><pre id="gates"></pre>
+      <a href="/assettrial-acquire30/PROVENANCE.json">Local provenance JSON</a>
+    </details>
+  </footer>
+  <script type="module" src="./acquire30.js"></script>
+</body>
+</html>
