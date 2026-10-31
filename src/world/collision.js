@@ -218,6 +218,7 @@ export function createCollision({
   // stages share one recovery budget, so their alternating projections cannot
   // turn a trapped body into a multi-metre one-tick relocation.
   const embedded = new WeakMap(), recoveryLimit = 0.25;
+  const recoveries = new WeakMap();
   const boundRecovery = (f, position) => {
     const origin = embedded.get(f);
     if (!origin || origin.distanceToSquared(position) <= recoveryLimit ** 2) return false;
@@ -567,6 +568,7 @@ export function createCollision({
         const world = worldCover[coverCount] ??= { center: new THREE.Vector3(), r: 0 };
         world.saved = saved;
         world.source = s;
+        world.mesh = o.name;
         world.previous = saved.get(s);
         for (let parent=s.parent; !world.previous && parent; parent=parent.parent) world.previous=saved.get(parent);
         world.center.copy(s.center).applyMatrix4(o.matrixWorld);
@@ -654,7 +656,75 @@ export function createCollision({
       }
     };
     let pushes = 0, bodyPushes = 0;
-    for (let pass = 0; nearSolid && pass < iterations; pass++) {
+    let recoveryWitness;
+    if (nearSolid && embedded.has(f)) {
+      // Linearize the exact contact constraints once. Alternating complete
+      // projections followed by truncation can select the same losing cycle
+      // every tick. Solve these small halfspaces without repeating rig scans.
+      const constraints = [];
+      const collect = (p, r, mesh) => {
+        const d = nearest(p, mesh === 'body-radius' && insideAbove(p) ? 256 : r);
+        if (d < 0) return;
+        const inside = insideAbove(p);
+        const surface = _point.toArray();
+        const delta = sphereDelta(p, r, d, inside).clone(), depth = delta.length();
+        if (depth > 1e-8) constraints.push({ normal: delta.divideScalar(depth), depth, mesh,
+          center: p.toArray(), radius: r, surface, inside });
+      };
+      collect(f.position, radius, 'body-radius');
+      for (let i = 0; i < coverCount; i++) {
+        const s = worldCover[i]; collect(s.center, s.r, s.mesh);
+      }
+      if (ground) {
+        const depth = terrainDepth(new THREE.Vector3());
+        if (depth > 0) constraints.push({ normal: new THREE.Vector3(0, 1, 0), depth, mesh: 'terrain' });
+      }
+      const proposal = new THREE.Vector3();
+      for (let pass = 0; pass < 32; pass++) {
+        let error = 0;
+        for (const c of constraints) {
+          const deficit = c.depth - c.normal.dot(proposal);
+          if (deficit > 0) proposal.addScaledVector(c.normal, deficit);
+          error = Math.max(error, deficit);
+        }
+        if (error < 1e-5) break;
+      }
+      let conflict = null;
+      const budgetCenter = embedded.get(f).clone().sub(f.position);
+      for (let i = 0; i < constraints.length && !conflict; i++) {
+        const a = constraints[i];
+        for (let j = i + 1; j < constraints.length; j++) {
+          const b = constraints[j], dot = a.normal.dot(b.normal);
+          // This is a bounded local witness, not a global infeasibility proof:
+          // no translation within this tick's ball satisfies both planes.
+          const reach = recoveryLimit * Math.sqrt(2 + 2 * dot) +
+            a.normal.clone().add(b.normal).dot(budgetCenter);
+          if (a.depth + b.depth > reach + 1e-5) {
+            conflict = [a, b]; break;
+          }
+        }
+      }
+      const unresolved = Math.max(0, ...constraints.map(c => c.depth - c.normal.dot(proposal)));
+      if (unresolved > .01 || recoveries.get(f)?.escape) {
+        // A finite solid may require travel tangent to contradictory local
+        // planes. Keep an upward escape direction across ticks rather than
+        // restarting the same alternating-projection cycle. No clearance is
+        // claimed until the final exact body and complete covers agree.
+        const escape = recoveries.get(f)?.direction ?? new THREE.Vector3(0, 1, 0);
+        proposal.copy(escape);
+        recoveries.set(f, { direction: escape, escape: true });
+      }
+      if (proposal.lengthSq() > 0) {
+        point.copy(recoveries.get(f)?.escape ? embedded.get(f) : f.position).add(proposal);
+        boundRecovery(f, point);
+        offset.copy(point).sub(f.position); pushes = 1;
+      }
+      const plain = c => ({ ...c, normal: c.normal.toArray() });
+      recoveryWitness = { constraints: constraints.length, linearResidual: unresolved,
+        localBallConflict: conflict?.map(plain) ?? null, budgetCenter: budgetCenter.toArray(),
+        budgetRadius: recoveryLimit, direction: point.clone().sub(embedded.get(f)).toArray() };
+    }
+    for (let pass = 0; nearSolid && !embedded.has(f) && pass < iterations; pass++) {
       solidCorrection();
       if (deepest.lengthSq() < 1e-8) break;
       offset.add(deepest); pushes++;
@@ -672,7 +742,7 @@ export function createCollision({
       }
     }
     point.copy(f.position).add(offset);
-    const recoveryLimited = boundRecovery(f, point);
+    const recoveryLimited = boundRecovery(f, point) || !!recoveryWitness;
     if (recoveryLimited) offset.copy(point).sub(f.position);
     // Truncating a solid response can also truncate its hillside lift. Query
     // the final covers, not the rejected full correction, before reporting.
@@ -685,6 +755,10 @@ export function createCollision({
       solidCorrection();
       solidResidual = deepest.length();
       recovering ||= solidResidual >= 1e-4;
+    }
+    if (embedded.has(f)) {
+      if (recovering) recoveries.set(f, recoveries.get(f) ?? { direction: new THREE.Vector3(0, 1, 0) });
+      else recoveries.delete(f);
     }
     f.position.add(offset);
     if (f.state) f.state.altitude = f.position.y;
@@ -699,7 +773,7 @@ export function createCollision({
       f.targetAlt = Math.max(f.targetAlt, f.position.y);
       f.verticalSpeed = Math.max(0, f.verticalSpeed);
     }
-    return { ms: performance.now() - started, buildMs: built - started, solveMs: performance.now() - built, spheres: coverCount, pushes, bodyPushes, displacement: offset.length(), maxRadius, terrainLift, blocked, recovering, solidResidual, recoveryLimited, terrainResidual };
+    return { ms: performance.now() - started, buildMs: built - started, solveMs: performance.now() - built, spheres: coverCount, pushes, bodyPushes, displacement: offset.length(), maxRadius, terrainLift, blocked, recovering, solidResidual, recoveryLimited, terrainResidual, recoveryWitness };
   };
 
   const clipCamera = (origin, position, r = 0.8) => {
@@ -795,9 +869,11 @@ export function createCollision({
     contactHeight: (x, z) => ground ? ground.floor(new THREE.Vector3(x, -Infinity, z), 0) : -Infinity,
     handlesTerrain: f => !!ground && previous.has(f),
     beginStep: f => {
-      if (histories.get(f)?.position.distanceToSquared(f.position) > 1e-8) histories.delete(f);
+      if (histories.get(f)?.position.distanceToSquared(f.position) > 1e-8) {
+        histories.delete(f); recoveries.delete(f);
+      }
       previous.set(f, f.position.clone());
-      if (insideAbove(f.position) || nearest(f.position, radius) >= 0)
+      if (recoveries.has(f) || insideAbove(f.position) || nearest(f.position, radius) >= 0)
         embedded.set(f, f.position.clone());
       else embedded.delete(f);
     },

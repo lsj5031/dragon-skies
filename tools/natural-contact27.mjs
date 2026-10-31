@@ -10,6 +10,9 @@ const root = resolve(new URL('..', import.meta.url).pathname);
 const out = resolve(process.argv[2]), origin = process.env.NATURAL_CONTACT_ORIGIN ?? 'http://127.0.0.1:5252';
 const mode = process.argv[3] ?? 'observed';
 const clearSuite = process.argv[4] === 'clear';
+const recoverySuite = process.argv[4] === 'recovery';
+const recoveryTraceOnly = process.argv[4] === 'recovery48';
+const recoveryTarget = process.env.NATURAL_RECOVERY_TARGET;
 const attribution = mode === 'attribution';
 assert(['baseline', 'observed', 'attribution'].includes(mode));
 mkdirSync(out, { recursive: true });
@@ -54,14 +57,14 @@ try {
   });
   await page.goto(`${origin}/?q=high&sceneAsset=natural-vignette`, { waitUntil: 'domcontentloaded' });
   await page.waitForFunction('window.__ready', { polling: 100, timeout: 90000 });
-  report.fixture = await page.evaluate(async ({ mode, clearSuite }) => {
+  report.fixture = await page.evaluate(async ({ mode, clearSuite, recoverySuite, recoveryTraceOnly }) => {
     const { THREE, renderer, scene, camera } = __three;
     const draw = renderer.render.bind(renderer);
     window.__ncDraw = () => draw(scene, camera); renderer.render = () => {};
     __pause(true); await __world.collision.assetsReady;
     await __world.map.group.userData.naturalVignetteReady; await __renderingReadyPromise;
     const trial = __world.map.group.getObjectByName('natural-vignette');
-    if (trial?.userData.state.status !== 'loaded') throw Error('Natural vignette did not load');
+    if (trial?.userData.state.status !== 'loaded') throw Error(`Natural vignette did not load: ${JSON.stringify(trial?.userData.state)}`);
     trial.updateWorldMatrix(true, true);
     const meshes = [], solids = [];
     trial.traverse(o => { if (o.isMesh && !/leaves|twig/.test(o.material?.name ?? '')) solids.push(o); });
@@ -114,7 +117,7 @@ try {
       return { time: __setTime(0), flightTime: f.t, position: f.position.toArray(), heading: f.heading,
         pitch: f.pitch, speed: f.speed, distance: d, inside: c.insideAbove(f.position) };
     };
-    const observer = mode === 'observed' ?
+    const observer = mode === 'observed' || recoverySuite || recoveryTraceOnly ?
       (await import('/tools/player-body-observer.mjs')).observePlayerBody(c, f, __ncSample) : null;
     window.__ncQuery = () => envelope(__dragon.instance.group.clone(true), {
       position: f.position.clone(), targetAlt: f.targetAlt, pitch: f.pitch,
@@ -164,7 +167,7 @@ try {
     meshes.push({ name: 'coast', visible: __world.map.coast.group.visible });
     return { ...__ncFixtures, state: structuredClone(trial.userData.state), probes, hidden: meshes,
       triangles: c.triCount, reconstructedTriangles: expected.triCount, radius: c.radius };
-  }, { mode, clearSuite });
+  }, { mode, clearSuite, recoverySuite, recoveryTraceOnly });
   assert.equal(report.fixture.radius, 3.4);
   assert.equal(report.fixture.triangles, report.fixture.reconstructedTriangles);
   assert(report.fixture.hidden.every(o => !o.visible));
@@ -259,7 +262,7 @@ try {
         if (i) { __pause(false); __advanceFrame(spike && i === 12 ? .6 : 1 / 60); __pause(true); }
         return { ...__ncSample(), steps: __ncTrace.length - count };
       }, { i, spike: spec.spike }));
-      if ([0, 1, 12, 24].includes(i)) {
+      if ([0, 1, 12, 24].includes(i) && (!recoveryTarget || recoveryTarget === spec.name)) {
         const state = await page.evaluate(() => {
           __ncDraw();
           const { camera } = __three;
@@ -283,12 +286,33 @@ try {
     item.passed = item.contacts > 0 && item.trace.every(t => !t.after.inside &&
       t.after.position.every(Number.isFinite) && (t.after.distance < 0 || t.after.distance >= 3.39) &&
       (t.result.solidResidual ?? 0) < .01) && !item.settled.recovering && (item.settled.displacement || 0) < .01;
+    if (recoverySuite && (!recoveryTarget || recoveryTarget === spec.name)) {
+      // Preserve the original trace and instantaneous verdict verbatim. The
+      // additional bounded-120-step criterion is not a replacement safety gate.
+      const originalSteps = item.trace.length;
+      const remaining = 120 - originalSteps;
+      for (let i = 0; i < remaining; i++) {
+        await page.evaluate(() => { __pause(false); __advanceFrame(1 / 120); __pause(true); });
+        if (i % 24 === 0) save(`${spec.name}-eventual-${originalSteps + i + 1}`);
+      }
+      item.eventual = await page.evaluate(() => {
+        const sample = __ncSample(), settled = __ncQuery();
+        return { sample, settled, trace: __ncTrace.slice(),
+          passed: !sample.inside && (sample.distance < 0 || sample.distance >= 3.39) &&
+            !settled.recovering && (settled.displacement || 0) < .01 };
+      });
+      await page.evaluate(() => __ncDraw());
+      const path = resolve(out, `${mode}-${spec.name}-120steps.png`);
+      await page.screenshot({ path });
+      item.eventual.capture = { path, sha256: hash(readFileSync(path)) };
+    }
     if (spec.spike) assert.equal(item.samples[12].steps, 10, 'unchanged real ten-step spike cap');
     save(`${spec.name}-complete`);
+    if (recoverySuite && recoveryTarget === spec.name) break;
   }
   assert.deepEqual(report.errors, []);
   report.status = report.cases.every(c => c.passed) ? 'PASS' : 'FAIL';
-  if (mode === 'observed') {
+  if (mode === 'observed' && !recoverySuite) {
     const baseline = JSON.parse(readFileSync(resolve(out, 'baseline.json')));
     assert.deepEqual(report.captures.map(c => [c.name, c.state]), baseline.captures.map(c => [c.name, c.state]),
       'measurement adapter preserves exact camera/time/actor/control states');
