@@ -77,6 +77,18 @@ two accidental software renders per batch from calling `__setTime(0)` as a
 getter. All fixed-step counts, 101 states, captures and gates remain unchanged.
 Coast prewarming/sequencing is disclosed fixture setup, not cold-load proof.
 
+Final repeat `green-exit` actually exits **0 in 137.2 seconds**, with 101
+states, six additional original 1600×900 images, natural perch, no recovery,
+and all original numeric gates. Its owned browser profile is removed.
+`repeat-verification.json` independently checks those six hashes/dimensions,
+bringing the verified originals to 23 across the successful evidence sets.
+
+At handoff, actual listener CHILD 34590 (parent 34588) was freshly proven by
+PID, exact 5275 command and worktree cwd, then stopped with SIGTERM.
+Fresh lsof returns exit 1 and no listener rows. Proof is
+`listener5275-closure.json`; the managed server command exits 143 as expected.
+Ports 5175/5178 were never targeted.
+
 ## Inspection and limits
 
 Actually inspected original entry, old failed final, corrected landing/final
