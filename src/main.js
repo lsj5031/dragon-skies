@@ -513,7 +513,7 @@ if (import.meta.env.DEV && params.get('shadows') === 'trial') {
   // The scan loader compacts forest instances once. Partition only after that
   // owner has settled, including its bounded procedural fallback.
   await map.coast?.ready;
-  coastShadows = createCoastShadows({ renderer, sun, sunDir: SUN_DIR, map, dragon });
+  coastShadows = createCoastShadows({ renderer, scene, camera, sun, sunDir: SUN_DIR, map });
   import.meta.hot?.dispose(() => coastShadows.dispose());
 }
 renderer.compile(scene, camera);
