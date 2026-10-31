@@ -11,10 +11,11 @@ import { resolve } from 'node:path';
 
 const root = resolve(import.meta.dirname, '..'), out = resolve(process.argv[2]);
 const baseline = process.argv.includes('--baseline');
-const base = '9a2f4286c31fed757472d2d53432b95dde3244c0';
+const camera13 = process.argv.includes('--camera13');
+const base = camera13 ? '70db7817a69db49efe17991cd14fa74306a3fff5' : '9a2f4286c31fed757472d2d53432b95dde3244c0';
 const hash = b => createHash('sha256').update(b).digest('hex');
 mkdirSync(out, { recursive: true });
-const report = { base, baseline, viewport: { width: 1600, height: 900, deviceScaleFactor: 1 },
+const report = { base, baseline, camera13, viewport: { width: 1600, height: 900, deviceScaleFactor: 1 },
   errors: [], rows: [], sources: {}, samples: [] };
 const browser = await puppeteer.launch({
   executablePath: '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
@@ -36,12 +37,13 @@ try {
     const path = new URL(req.url()).pathname;
     if (path === '/@vite/client') return req.respond({ status: 200, contentType: 'application/javascript',
       body: 'export const createHotContext = () => undefined;' });
-    if (path !== '/src/main.js') return req.continue();
+    if (!['/src/main.js', '/src/camera.js'].includes(path)) return req.continue();
     const transport = await (await fetch(req.url())).text();
     let source = transport;
-    if (baseline) {
-      source = execFileSync('git', ['-C', root, 'show', `${base}:src/main.js`], { encoding: 'utf8' });
+    if ((baseline && path === '/src/main.js') || camera13) {
+      source = execFileSync('git', ['-C', root, 'show', `${base}:${path.slice(1)}`], { encoding: 'utf8' });
       report.sources.baselineAuthored = hash(source);
+      report.sources[`${path.slice(1)}Authored`] = hash(source);
       // Resolve only import URLs with this server's existing Vite transport.
       // All executable baseline statements remain the trusted local bytes.
       const imports = [...transport.matchAll(/import (.*?) from "(.*?)";/g)];
@@ -50,7 +52,18 @@ try {
         assert(served, `missing Vite import ${binding}`);
         return `import ${binding} from "${served[2]}";`;
       });
-      source = `${transport.match(/import\.meta\.env = .*?;/)[0]}\n${source}`;
+      source = `${transport.match(/import\.meta\.env = .*?;/)?.[0] || ''}\n${source}`;
+    }
+    if (path === '/src/camera.js') {
+      // Observe the planning branch only; leave every score and rate intact.
+      source = source.replace('countdown = 0.25;', 'countdown = 0.25; const planningStart = performance.now();');
+      source = source.replace('      }\n      yaw +=', `        (window.__planningAudit ??= []).push({time:typeof flight === 'undefined' ? null : flight.t,cpuMs:performance.now()-planningStart,
+          yaw,targetYaw,elevation,targetElevation});
+      }
+      yaw +=`);
+      assert(source.includes('__planningAudit'), 'planning observer attached to production cadence');
+      writeFileSync(`${out}/observed-camera.js`, source);
+      return req.respond({status:200,contentType:'application/javascript',body:source});
     }
     report.sources.main = hash(source);
     writeFileSync(`${out}/executed-main.js`, source);
@@ -118,6 +131,7 @@ updateCamera = function(dt, subject) {
   });
   await capture('travel',.5);
   report.coastSamples=coastSamples;
+  report.planning=await page.evaluate(()=>window.__planningAudit || []);
   const summarize = samples => {
     let maxAngularStep=0;
     for(let i=1;i<samples.length;i++){
