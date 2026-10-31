@@ -1,0 +1,51 @@
+{
+  "asset": "Poly Haven Jacaranda Tree authored LOD1",
+  "authors": {
+    "Rico Cilliers": "All",
+    "Rob Tuytel": "guidance"
+  },
+  "license": "CC0-1.0",
+  "licenseURL": "https://polyhaven.com/license",
+  "sourceURL": "https://dl.polyhaven.org/file/ph-assets/Models/blend/1k/jacaranda_tree/jacaranda_tree_1k.blend",
+  "sourceSHA256": "e28e9ea0deb782a830420126b3c5536bde44d1b532cbfb4dccbcc0e46119a0ce",
+  "sourceMD5": "1b827c7c364c6ebb2cbbff0f02b52a15",
+  "sourceBytes": 180228496,
+  "blender": "5.2.3 LTS",
+  "blenderBuild": "e13b728c6880",
+  "selection": "jacaranda_tree_LOD1",
+  "scale": [
+    1.0,
+    1.0,
+    1.0
+  ],
+  "dimensionsZUp": [
+    24.417049407958984,
+    19.15457534790039,
+    19.47311019897461
+  ],
+  "vertices": 1813490,
+  "polygons": 1512380,
+  "authoredTrianglesByMaterial": {
+    "jacaranda_tree_trunk": 28744,
+    "jacaranda_tree_branches": 615642,
+    "jacaranda_tree_leaves": 1201217
+  },
+  "exportedTrianglesByMaterial": {
+    "jacaranda_tree_trunk": 28744,
+    "jacaranda_tree_branches": 615642,
+    "jacaranda_tree_leaves": 1201217
+  },
+  "operation": "Complete supplier baked LOD1 selected. No mesh edits, modifiers, decimation, population deletion, or material tuning. Native glTF materials and nine existing JPEG maps reused by material name.",
+  "files": [
+    {
+      "file": "jacaranda_tree_author_lod1.bin",
+      "bytes": 111588208,
+      "sha256": "6af6325fb1e5c32c94d81a823e3a8cdddd16c0e0511476090c32e2a08881df9f"
+    },
+    {
+      "file": "jacaranda_tree_author_lod1.gltf",
+      "bytes": 9688,
+      "sha256": "f27aa2b51962f346f57d4903c53c58f397be652f57546dd22a6276c20ed56b67"
+    }
+  ]
+}

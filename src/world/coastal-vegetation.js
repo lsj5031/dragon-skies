@@ -40,6 +40,11 @@ const broadleafFiles = [
   new URL('./assets/jacaranda_tree/textures/jacaranda_tree_leaves_diff_1k.jpg', import.meta.url).href,
   new URL('./assets/jacaranda_tree/textures/jacaranda_tree_leaves_arm_1k.jpg', import.meta.url).href,
 ];
+const authorLodFiles = [
+  new URL('./assets/jacaranda_tree_author_lod1/jacaranda_tree_author_lod1.gltf', import.meta.url).href,
+  new URL('./assets/jacaranda_tree_author_lod1/jacaranda_tree_author_lod1.bin', import.meta.url).href,
+  ...broadleafFiles.slice(2),
+];
 
 function release(root) {
   const resources = new Set();
@@ -58,12 +63,14 @@ function release(root) {
 export function createCoastalVegetation({ heightAt, timeoutMs = 5000, useOriginal = false, mature = false }) {
   const broadleaf = import.meta.env.DEV && mature &&
     new URLSearchParams(location.search).get('canopy') === 'jacaranda';
+  const authorLod = broadleaf && new URLSearchParams(location.search).get('jacarandaLOD') === 'author1';
   const files = mature ? matureFiles : useOriginal ? sourceFiles : lodFiles;
   const group = new THREE.Group();
   group.name = 'coastal-vegetation-trial';
   group.visible = !mature;
   const state = { status: 'loading', geometry: mature ? 'mature-simplified' : useOriginal ? 'source' : 'simplified', placements: [], collision: 'unchanged, trees excluded by existing collision policy' };
   if (broadleaf) state.geometry = 'one-native-jacaranda-three-control-firs';
+  if (authorLod) state.geometry = 'one-author-lod1-jacaranda-three-control-firs';
   const controller = new AbortController();
   let cancelled = false;
   const sourcesLoaded = [];
@@ -180,7 +187,7 @@ export function createCoastalVegetation({ heightAt, timeoutMs = 5000, useOrigina
           urls.forEach(url => URL.revokeObjectURL(url));
         }
       };
-      const loaded = await Promise.race([Promise.all((mature ? [files, lodFiles, ...(broadleaf ? [broadleafFiles] : [])] : [files]).map(load)), new Promise((_, reject) => {
+      const loaded = await Promise.race([Promise.all((mature ? [files, lodFiles, ...(broadleaf ? [authorLod ? authorLodFiles : broadleafFiles] : [])] : [files]).map(load)), new Promise((_, reject) => {
         timer = setTimeout(() => {
           cancelled = true;
           controller.abort();
