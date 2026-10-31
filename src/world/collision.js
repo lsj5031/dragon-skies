@@ -216,6 +216,10 @@ export function createCollision({
   const ground = terrain ? createTerrainEnvelope(terrain) : null;
   const previous = new WeakMap();
   const histories = new WeakMap();
+  // Explicit per-controller opt-in only. The production root sphere remains
+  // unchanged. This experiment replaces that nominal sphere with the union of
+  // the complete rendered-triangle covers, never with an arbitrary small root.
+  const posedBodies = new WeakSet(), posedPositions = new WeakMap();
   const cells = new Map();
   // Small envelope/camera queries should not scan an entire 24 m district.
   // Keep the coarse index for large recovery and camera searches.
@@ -489,6 +493,9 @@ export function createCollision({
     return _dir.multiplyScalar((inside ? d + r : r - d) + 0.002);
   };
   const projectSphere = (position, r = radius) => {
+    const f = posedPositions.get(position);
+    if (f && posedBodies.has(f) && r === radius && histories.get(f)?.covers)
+      return projectPosedBody(position, histories.get(f));
     const inside = insideAbove(position);
     const d = nearest(position, inside ? 256 : r);
     if (d < 0) return null;
@@ -497,10 +504,72 @@ export function createCollision({
     return delta;
   };
 
+  // Conservative advancement uses distance's 1-Lipschitz bound, not endpoint
+  // samples. It may stop early at grazing contact, but cannot skip a thin wall.
+  const sweptFraction = (a, b, r) => {
+    const length = a.distanceTo(b);
+    if (length < 1e-10) return 1;
+    const p = a.clone();
+    let t = 0;
+    for (let i = 0; i < 64; i++) {
+      p.lerpVectors(a, b, t);
+      if (insideAbove(p)) return t;
+      const d = nearest(p, r + length * (1 - t) + .002);
+      if (d < 0) return 1;
+      const clearance = d - r - .001;
+      if (clearance < 1e-6) return t;
+      t += clearance / length;
+      if (t >= 1) return 1;
+    }
+    return t; // budget exhaustion is conservative rejection, not clearance
+  };
+  const projectPosedBody = (position, history) => {
+    const proposed = position.clone().sub(history.position);
+    const point = new THREE.Vector3(), delta = new THREE.Vector3();
+    let fraction = 1;
+    for (const s of history.covers) {
+      point.copy(s.center).add(proposed);
+      fraction = Math.min(fraction, sweptFraction(s.center, point, s.r));
+    }
+    delta.copy(proposed).multiplyScalar(fraction - 1);
+    position.add(delta);
+    // Preserve full body/head/keel/foot coverage while resolving any overlap
+    // already present in the last accepted pose. No body geometry is excluded.
+    for (let pass = 0; pass < iterations; pass++) {
+      const deepest = new THREE.Vector3();
+      for (const s of history.covers) {
+        point.copy(s.center).add(position).sub(history.position);
+        const inside = insideAbove(point), d = nearest(point, inside ? 256 : s.r);
+        if (d < 0) continue;
+        const correction = sphereDelta(point, s.r, d, inside);
+        if (correction.lengthSq() > deepest.lengthSq()) deepest.copy(correction);
+      }
+      if (deepest.lengthSq() < 1e-8) break;
+      position.add(deepest); delta.add(deepest);
+    }
+    return delta.lengthSq() > 1e-16 ? delta : null;
+  };
+
   // Dynamic covers follow fixed triangle ranges, not moving quantization bins.
   // Refit centres/radii continuously and split oversized patches permanently:
   // folding cannot assign distant unfolded vertices to one giant sphere.
   const coverCache = new WeakMap();
+  const posedCoverCache = new WeakMap();
+  const tightContactCache = new WeakMap();
+  // Existing claw patches can add ~3cm of isotropic overhang beyond their
+  // unchanged 3cm safety padding. Partition, do not shrink, their triangles:
+  // each child sphere still contains its whole subtriangle plus that padding.
+  const tightContactTriangle = (a, b, c, node, leaves) => {
+    node.center ??= new THREE.Vector3();
+    node.center.copy(a).add(b).add(c).multiplyScalar(1 / 3);
+    node.r = Math.max(node.center.distanceTo(a), node.center.distanceTo(b), node.center.distanceTo(c)) + .03;
+    if (node.r <= .04) { leaves.push(node); return; }
+    const ab = a.clone().add(b).multiplyScalar(.5), bc = b.clone().add(c).multiplyScalar(.5),
+      ca = c.clone().add(a).multiplyScalar(.5);
+    node.children ??= Array.from({ length: 4 }, () => ({ parent: node }));
+    for (const [i, triangle] of [[a, ab, ca], [ab, b, bc], [ca, bc, c], [ab, bc, ca]].entries())
+      tightContactTriangle(...triangle, node.children[i], leaves);
+  };
   const refitPatch = (node, p, idx, leaves, limit = 0.8) => {
     if (node.children) {
       for (const child of node.children) refitPatch(child, p, idx, leaves, limit);
@@ -541,13 +610,30 @@ export function createCollision({
       if (!o.isMesh || !o.visible || !o.geometry?.attributes.position) return;
       const p = o.geometry.attributes.position, idx = o.geometry.index;
       const contactLimb = /^(leg|toe|footclaw)\d/.test(o.name);
-      let cached = coverCache.get(o.geometry);
-      if (contactLimb || p.usage === THREE.DynamicDrawUsage || cached?.patches) {
+      const cache = posedBodies.has(f) ? posedCoverCache : coverCache;
+      let cached = cache.get(o.geometry);
+      if (posedBodies.has(f) && /^footclaw\d/.test(o.name)) {
+        cached = tightContactCache.get(o.geometry);
+        if (!cached) {
+          cached = { version: -1, nodes: [], spheres: [] };
+          tightContactCache.set(o.geometry, cached);
+        }
+        if (cached.version !== p.version) {
+          cached.spheres.length = 0;
+          for (let i = 0; i < (idx?.count ?? p.count); i += 3) {
+            a.fromBufferAttribute(p, idx ? idx.getX(i) : i);
+            b.fromBufferAttribute(p, idx ? idx.getX(i+1) : i+1);
+            c.fromBufferAttribute(p, idx ? idx.getX(i+2) : i+2);
+            tightContactTriangle(a, b, c, cached.nodes[i] ??= {}, cached.spheres);
+          }
+          cached.version = p.version;
+        }
+      } else if (posedBodies.has(f) || contactLimb || p.usage === THREE.DynamicDrawUsage || cached?.patches) {
         if (!cached?.patches) {
           const n = idx ? idx.count : p.count;
           cached = { version: -1, patches: [], spheres: [] };
           for (let i = 0; i < n; i += 768) cached.patches.push(makePatch(i, Math.min(n, i + 768)));
-          coverCache.set(o.geometry, cached);
+          cache.set(o.geometry, cached);
         }
         if (cached.version !== p.version) {
           cached.spheres.length = 0;
@@ -573,7 +659,7 @@ export function createCollision({
           else if (r2 > prev.r2) prev.r2 = r2;
         }
         cached = { version: p.version, spheres: [...bins.values()].map(s => ({ center: s.center, r: Math.sqrt(s.r2) + 0.03 })) };
-        coverCache.set(o.geometry, cached);
+        cache.set(o.geometry, cached);
       }
       const scale = o.matrixWorld.getMaxScaleOnAxis();
       let saved = history.meshes.get(o);
@@ -656,7 +742,7 @@ export function createCollision({
       point.copy(f.position).add(offset);
       const inside = insideAbove(point);
       const bodyDistance = nearest(point, inside ? 256 : radius);
-      if (bodyDistance >= 0) deepest.copy(sphereDelta(point, radius, bodyDistance, inside));
+      if (!posedBodies.has(f) && bodyDistance >= 0) deepest.copy(sphereDelta(point, radius, bodyDistance, inside));
       for (let i = 0; i < coverCount; i++) {
         const s = worldCover[i];
         point.copy(s.center).add(offset);
@@ -678,7 +764,7 @@ export function createCollision({
       // Preserve body feasibility after every envelope move, including the
       // last budgeted move. These cheap root-only projections must not consume
       // whole rig scans or leave the final root in a previously solved trunk.
-      for (let bodyPass = 0; bodyPass < iterations; bodyPass++) {
+      for (let bodyPass = 0; !posedBodies.has(f) && bodyPass < iterations; bodyPass++) {
         point.copy(f.position).add(offset);
         const delta = projectSphere(point);
         if (!delta) break;
@@ -694,6 +780,22 @@ export function createCollision({
       solidResidual = deepest.length();
       recovering ||= solidResidual >= 1e-4;
     }
+    // The dev contract also observes linear posed-cover sweeps against solids,
+    // including changing radius. Root-only translation cannot undo an unsafe
+    // animation channel. Expose that exact boundary as a red rejection, never
+    // silently call clear endpoints continuous protection.
+    let solidSweepBlocked = false, newCoverHistory = 0;
+    if (posedBodies.has(f)) {
+      for (let i = 0; i < coverCount; i++) {
+        const s = worldCover[i], old = s.previous;
+        if (!old) { newCoverHistory++; continue; }
+        point.copy(s.center).add(offset);
+        if (sweptFraction(old.center, point, Math.max(old.r, s.r)) < 1 - 1e-7)
+          solidSweepBlocked = true;
+      }
+      recovering ||= solidSweepBlocked || newCoverHistory > 0;
+      history.rejectedSweeps = (history.rejectedSweeps ?? 0) + Number(solidSweepBlocked);
+    }
     f.position.add(offset);
     if (f.state) f.state.altitude = f.position.y;
     group.position.add(offset);
@@ -703,11 +805,15 @@ export function createCollision({
       s.saved.set(s.source,{center:s.center.clone().add(offset),r:s.r});
     }
     history.position.copy(f.position);
+    if (posedBodies.has(f)) history.covers = worldCover.slice(0, coverCount).map(s =>
+      ({ center: s.center.clone().add(offset), r: s.r }));
     if (pushes) {
       f.targetAlt = Math.max(f.targetAlt, f.position.y);
       f.verticalSpeed = Math.max(0, f.verticalSpeed);
     }
-    return { ms: performance.now() - started, buildMs: built - started, solveMs: performance.now() - built, spheres: coverCount, pushes, bodyPushes, displacement: offset.length(), maxRadius, terrainLift, blocked, recovering, solidResidual };
+    return { ms: performance.now() - started, buildMs: built - started, solveMs: performance.now() - built, spheres: coverCount, pushes, bodyPushes, displacement: offset.length(), maxRadius, terrainLift, blocked, recovering, solidResidual,
+      ...(posedBodies.has(f) ? { bodyEnvelope: 'complete-posed-triangle-covers',
+        solidSweepBlocked, newCoverHistory, rejectedSweeps: history.rejectedSweeps } : {}) };
   };
 
   const clipCamera = (origin, position, r = 0.8) => {
@@ -749,6 +855,13 @@ export function createCollision({
     f.pitch += dt > 0 ? THREE.MathUtils.clamp(pitch - f.pitch, -0.9 * dt, 0.9 * dt) : pitch - f.pitch;
   };
   const resolve = (f, dt) => {
+    if (posedBodies.has(f) && histories.get(f)?.covers) {
+      const delta = projectPosedBody(f.position, histories.get(f));
+      if (!delta) return null;
+      if (delta.y > 0) f.verticalSpeed = Math.max(0, f.verticalSpeed);
+      return { normal: delta.clone().normalize(), depth: delta.length(), inside: false,
+        experiment: 'complete-posed-triangle-covers' };
+    }
     let contact = null;
     for (let i = 0; i < iterations; i++) {
       const inside = insideAbove(f.position);
@@ -823,6 +936,13 @@ export function createCollision({
     resolve,
     projectSphere,
     protectObject,
+    // Caller owns this default-off trial and its lifetime. Registration requires
+    // a real posed history; arrival invalidation restores the nominal fallback.
+    usePosedBodyEnvelope: f => {
+      if (!histories.has(f)) throw Error('A measured posed body is required before opting in');
+      posedBodies.add(f); posedPositions.set(f.position, f);
+      return () => { posedBodies.delete(f); posedPositions.delete(f.position); };
+    },
     clipCamera,
     nearest: (p, maxDist) => nearest(p, maxDist),
     insideAbove: (p) => insideAbove(p),
