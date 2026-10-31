@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { PAL, toLinearVec3 } from '../palette.js';
+import { getRockPbrTextures, getSkyHdriTexture } from '../rendering/environment.js';
 
 /**
  * Stylised ocean.
@@ -10,7 +11,13 @@ import { PAL, toLinearVec3 } from '../palette.js';
  * the far water melts into the sky.
  */
 export function createOcean({ size = 5200, segments = 420, sunDir, center = new THREE.Vector3() } = {}) {
+  const bankTextures = getRockPbrTextures();
   const uniforms = {
+    uBankTexture: { value: bankTextures.diffuse },
+    uRippleNormal: { value: bankTextures.normalGL },
+    uSkyEnvMap: { value: getSkyHdriTexture() },
+    uSkyLow: { value: new THREE.Vector3(...toLinearVec3(PAL.sky.low)) },
+    uSkyMid: { value: new THREE.Vector3(...toLinearVec3(PAL.sky.mid)) },
     uTime: { value: 0 },
     uDeep: { value: new THREE.Vector3(...toLinearVec3(PAL.ocean.deep)) },
     uMid: { value: new THREE.Vector3(...toLinearVec3(PAL.ocean.mid)) },
@@ -98,6 +105,10 @@ export function createOcean({ size = 5200, segments = 420, sunDir, center = new 
       uniform vec3 uDeep, uMid, uShallow, uFoam, uGlint, uHaze, uSeaHaze, uSunDir;
       uniform float uTime;
       uniform sampler2D uGround;
+      uniform sampler2D uBankTexture;
+      uniform sampler2D uRippleNormal;
+      uniform sampler2D uSkyEnvMap;
+      uniform vec3 uSkyLow, uSkyMid;
       uniform vec4 uGroundBounds;
       uniform float uGroundSize, uHasGround;
 
@@ -124,6 +135,9 @@ export function createOcean({ size = 5200, segments = 420, sunDir, center = new 
         vec3 V = normalize(toCam);
         vec3 N = normalize(vNormal);
         float nearFade = 1.0 - smoothstep(300.0, 1500.0, dist);
+        // The same bounded cove as the mineral bank. No global ocean flattening.
+        float study = 1.0 - smoothstep(0.55, 1.0,
+          length((vWorld.xz - vec2(-490.0, 350.0)) / vec2(180.0, 170.0)));
 
         // ---- per-pixel chop: two scrolling noise layers tilt the surface
         float chop = 0.0;
@@ -137,6 +151,18 @@ export function createOcean({ size = 5200, segments = 420, sunDir, center = new 
           N = normalize(N + vec3(slope.x, 0.0, slope.y));
           chop = n1 * 0.5 + n2 * 0.3;
         }
+        // Advect the shared licensed normal detail along the swell direction.
+        // Anisotropic projection breaks regular rows; footprint filters detail.
+        vec2 p = vWorld.xz;
+        float rippleFilter = 1.0 - smoothstep(0.5, 2.5,
+          max(length(dFdx(p)), length(dFdy(p))));
+        vec2 flowUv = vec2(dot(p, vec2(0.92, 0.38)) * 0.035,
+          dot(p, vec2(-0.38, 0.92)) * 0.012) - vec2(uTime * 0.012, uTime * 0.004);
+        // Rock micrograin is not water glitter. Reuse only its low-pass field.
+        vec2 rippleSlope = (texture2D(uRippleNormal, flowUv, 2.0).xy * 2.0 - 1.0) * 0.18;
+        rippleSlope = vec2(0.92, 0.38) * rippleSlope.x + vec2(-0.38, 0.92) * rippleSlope.y;
+        vec3 waterNormal = normalize(vNormal + vec3(rippleSlope.x, 0.0, rippleSlope.y) * rippleFilter);
+        N = normalize(mix(N, waterNormal, study));
 
         // ---- body colour: swells offshore; actual heightfield depth at shore
         float swellN = fbm(vWorld.xz * 0.0085 + vec2(uTime * 0.015, -uTime * 0.012));
@@ -159,19 +185,44 @@ export function createOcean({ size = 5200, segments = 420, sunDir, center = new 
         col *= 1.0 - contact * 0.22;
         float fres = pow(1.0 - clamp(dot(N, V), 0.0, 1.0), 3.2);
         col = mix(col, uSeaHaze, fres * 0.55);
+        // One optical response from wet mineral toe to deeper cove water.
+        // This is single-pass bottom colour/absorption, not scene refraction.
+        vec2 bottomUv = vec2(p.x * 0.65 + p.y * 0.76,
+          groundY * 0.90 + p.y * 0.26 - p.x * 0.30) / 12.0;
+        float mineral = dot(texture2D(uBankTexture, bottomUv).rgb, vec3(0.299, 0.587, 0.114));
+        vec3 bottom = vec3(0.34, 0.29, 0.22) * (0.70 + mineral * 1.40) * 0.50;
+        float nv = clamp(dot(N, V), 0.0, 1.0);
+        vec3 transmission = exp(-vec3(0.38, 0.16, 0.11) * depth / max(nv, 0.30));
+        vec3 body = mix(uDeep, uMid, 0.32);
+        vec3 absorbed = bottom * transmission + body * (vec3(1.0) - transmission);
+        vec3 R = reflect(-V, N);
+        vec3 reflected = mix(uHaze, uSkyLow, smoothstep(0.0, 0.17, R.y));
+        reflected = mix(reflected, uSkyMid, smoothstep(0.11, 0.44, R.y));
+        vec2 skyUv = vec2(fract(atan(R.z, R.x) * 0.15915494 + 0.5),
+          clamp(0.5 - asin(clamp(R.y, -1.0, 1.0)) * 0.31830988, 0.02, 0.98));
+        float skyLum = dot(texture2D(uSkyEnvMap, skyUv).rgb, vec3(0.2126, 0.7152, 0.0722));
+        reflected *= 0.82 + 0.36 * skyLum / (skyLum + 0.35);
+        float waterFresnel = 0.02 + 0.98 * pow(1.0 - nv, 5.0);
+        vec3 coveColor = mix(absorbed, reflected, waterFresnel);
+        col = mix(col, coveColor, study * inMap);
 
         // ---- sun glitter: tight specular, broken up by the chop
         vec3 H = normalize(normalize(uSunDir) + V);
         float ndh = max(dot(N, H), 0.0);
-        float spec = pow(ndh, 260.0);
+        float spec = pow(ndh, mix(260.0, 150.0, study));
         float sparkle = smoothstep(-0.10, 0.30, chop);
-        col += uGlint * spec * (0.5 + 2.2 * sparkle) * (1.0 - coast * 0.72);
-        col += uGlint * pow(ndh, 22.0) * 0.05;
+        col += uGlint * spec * (0.5 + 2.2 * sparkle) * (1.0 - study) * (1.0 - coast * 0.72);
+        col += uGlint * pow(ndh, 22.0) * 0.05 * (1.0 - study);
 
         // ---- foam: only on real crests, thin and streaky
         float fn = fbm(vWorld.xz * 0.16 + vec2(uTime * 0.16, -uTime * 0.11));
         float crest = smoothstep(2.35, 3.6, vCrest + fn * 1.15 - 0.5);
         crest *= smoothstep(0.25, 0.6, fn + 0.2);
+        // Elevation alone made broad white pools. In the cove require a
+        // steep, elevated crest, broken along its wave front, not a foam skirt.
+        float breaking = smoothstep(0.035, 0.075, length(vNormal.xz))
+          * smoothstep(2.8, 3.8, vCrest) * smoothstep(0.48, 0.70, fn);
+        crest = mix(crest, breaking * 0.35, study);
         // White belongs to coherent elevated wave crests, not every ripple.
         col = mix(col, uFoam, crest * 0.55 * (1.0 - coast * 0.85));
 
@@ -194,6 +245,7 @@ export function createOcean({ size = 5200, segments = 420, sunDir, center = new 
   // Map and ocean are assembled independently. Bind the scene-owned ground
   // once, on first render, rather than duplicating terrain generation.
   mesh.onBeforeRender = (_renderer, scene) => {
+    uniforms.uSkyEnvMap.value = getSkyHdriTexture();
     if (uniforms.uHasGround.value) return;
     const shore = scene.getObjectByName('terrain')?.userData.shore;
     if (!shore) return;

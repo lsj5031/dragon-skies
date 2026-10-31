@@ -518,7 +518,7 @@ export function createMap({ quality = 'high' } = {}) {
   });
   // One world-meter bank material, not more smoothing or uniform grain.
   // Share the settled CC0 rock textures; leave inland lighting untouched.
-  terrainMat.customProgramCacheKey = () => 'terrain-bank-pbr-v5';
+  terrainMat.customProgramCacheKey = () => 'terrain-bank-pbr-v6';
   const bankTextures = getRockPbrTextures();
   terrainMat.onBeforeCompile = (shader) => {
     shader.uniforms.uBankTexture = { value: bankTextures.diffuse };
@@ -610,7 +610,7 @@ export function createMap({ quality = 'high' } = {}) {
       if (bank > 0.001) {
         float grainRoughness = texture2D(uBankArm, bankUv).g;
         roughnessFactor = mix(roughnessFactor, 0.82 + grainRoughness * 0.17, bank);
-        roughnessFactor = mix(roughnessFactor, 0.52, bankWet);
+        roughnessFactor = mix(roughnessFactor, 0.28 + grainRoughness * 0.08, bankWet);
       }`
     ).replace(
       '#include <normal_fragment_maps>',
@@ -619,7 +619,7 @@ export function createMap({ quality = 'high' } = {}) {
       mat3 coastFrame = bankFrame(-vViewPosition, normal, bankUv);
       if (bank > 0.001) {
         vec3 grainNormal = texture2D(uBankNormal, bankUv).xyz * 2.0 - 1.0;
-        grainNormal.xy *= mix(0.65, 0.32, bankWet);
+        grainNormal.xy *= mix(0.65, 0.22, bankWet);
         normal = normalize(mix(normal, coastFrame * normalize(grainNormal), bank));
       }`
     );
