@@ -1,9 +1,24 @@
 import * as THREE from 'three';
 
+// Registration can revisit the same static geometry (including terrain clones).
+// Cache static geometry/index work, never flight histories. Shared triangle
+// records need module-wide query stamps so interleaved indexes cannot collide.
+const terrainCache = new WeakMap(), topologyCache = new WeakMap(), solidCache = new WeakMap();
+let query = 0;
+const geometryStamp = geometry => {
+  const p = geometry.attributes.position, i = geometry.index;
+  const data = p.data ?? p;
+  return [p, data.array, data.version, p.count, i, i?.array, i?.version, i?.count];
+};
+const sameStamp = (a, b) => a.length === b.length && a.every((v, i) => v === b[i]);
+
 // Static rendered terrain is a triangulated heightfield, not a closed solid.
 // Bake it separately so its open boundary never participates in containment.
 export function createTerrainEnvelope(mesh, cell = 12) {
   mesh.updateMatrixWorld(true);
+  const stamp = [...geometryStamp(mesh.geometry), ...mesh.matrixWorld.elements, cell];
+  const cached = terrainCache.get(mesh.geometry);
+  if (cached && sameStamp(cached.stamp, stamp)) return cached.envelope;
   const grid = new Map(), key = (x, z) => `${x},${z}`;
   const p = mesh.geometry.attributes.position, idx = mesh.geometry.index;
   const v = new THREE.Vector3();
@@ -144,7 +159,9 @@ export function createTerrainEnvelope(mesh, cell = 12) {
         }
     return true;
   };
-  return { floor, near, sweep };
+  const envelope = { floor, near, sweep };
+  terrainCache.set(mesh.geometry, { stamp, envelope });
+  return envelope;
 }
 
 /**
@@ -207,7 +224,7 @@ export function createCollision({
 
   const key = (gx, gz) => gx * 100000 + gz;
 
-  const addTriangle = (ax, ay, az, bx, by, bz, cx, cy, cz, component, grid, size) => {
+  const addTriangle = (ax, ay, az, bx, by, bz, cx, cy, cz, component, grid, size, coarse) => {
     const nx = (by - ay) * (cz - az) - (bz - az) * (cy - ay);
     const ny = (bz - az) * (cx - ax) - (bx - ax) * (cz - az);
     const nz = (bx - ax) * (cy - ay) - (by - ay) * (cx - ax);
@@ -226,8 +243,8 @@ export function createCollision({
     const z0 = Math.floor(Math.min(az, bz, cz) / cell), z1 = Math.floor(Math.max(az, bz, cz) / cell);
     for (let gx = x0; gx <= x1; gx++) for (let gz = z0; gz <= z1; gz++) {
       const k = key(gx, gz);
-      let a = cells.get(k);
-      if (!a) { a = []; cells.set(k, a); }
+      let a = coarse.get(k);
+      if (!a) { a = []; coarse.set(k, a); }
       a.push(rec);
     }
     for (let gx = Math.floor(Math.min(ax, bx, cx) / size); gx <= Math.floor(Math.max(ax, bx, cx) / size); gx++)
@@ -241,6 +258,13 @@ export function createCollision({
   };
 
   const _v = new THREE.Vector3();
+  // Never append to a cached bucket: a previous collision may still use it.
+  const mergeGrid = (target, source) => {
+    for (const [k, bucket] of source) {
+      const old = target.get(k);
+      target.set(k, old ? old.concat(bucket) : bucket);
+    }
+  };
   const bake = (root) => {
     root.updateMatrixWorld(true);
     root.traverse((o) => {
@@ -248,35 +272,66 @@ export function createCollision({
       const pos = o.geometry.attributes.position;
       const idx = o.geometry.index;
       const n = idx ? idx.count : pos.count;
-      const dense = n / 3 > 50000;
+      // Dense trunks benefit from the same metre-scale scan index as rocks.
+      const dense = n / 3 > 10000;
+      const solidStamp = [...geometryStamp(o.geometry), ...o.matrixWorld.elements, cell, componentCount];
+      const saved = solidCache.get(o);
+      if (saved && sameStamp(saved.stamp, solidStamp)) {
+        mergeGrid(cells, saved.coarse);
+        mergeGrid(dense ? scanCells : fineCells, saved.local);
+        triCount += saved.triangles;
+        componentCount += saved.components;
+        return;
+      }
+      const coarse = new Map(), local = new Map(), before = triCount;
       // Material batches merge unrelated closed primitives. Recover connected
       // shells by welded vertices, then test their union, not XOR of all shells.
-      const parents = Array.from({ length: n / 3 }, (_, i) => i);
-      const find = (i) => {
-        while (parents[i] !== i) { parents[i] = parents[parents[i]]; i = parents[i]; }
-        return i;
-      };
-      const vertices = new Map();
-      for (let i = 0; i < n; i++) {
-        const vi = idx ? idx.getX(i) : i;
-        const k = [pos.getX(vi), pos.getY(vi), pos.getZ(vi)].map(v => Math.round(v * 1e5)).join(',');
-        const ti = Math.floor(i / 3);
-        if (vertices.has(k)) parents[find(ti)] = find(vertices.get(k));
-        else vertices.set(k, ti);
+      const stamp = geometryStamp(o.geometry);
+      let topology = topologyCache.get(o.geometry);
+      if (!topology || !sameStamp(topology.stamp, stamp)) {
+        const parents = Array.from({ length: n / 3 }, (_, i) => i);
+        const find = (i) => {
+          while (parents[i] !== i) { parents[i] = parents[parents[i]]; i = parents[i]; }
+          return i;
+        };
+        const vertices = new Map();
+        const vertexKeys = new Map();
+        for (let i = 0; i < n; i++) {
+          const vi = idx ? idx.getX(i) : i;
+          let k = vertexKeys.get(vi);
+          if (k === undefined) {
+            k = [pos.getX(vi), pos.getY(vi), pos.getZ(vi)].map(v => Math.round(v * 1e5)).join(',');
+            vertexKeys.set(vi, k);
+          }
+          const ti = Math.floor(i / 3);
+          if (vertices.has(k)) parents[find(ti)] = find(vertices.get(k));
+          else vertices.set(k, ti);
+        }
+        const components = new Map();
+        const ids = new Uint32Array(n / 3);
+        for (let i = 0; i < ids.length; i++) {
+          const root = find(i);
+          if (!components.has(root)) components.set(root, components.size);
+          ids[i] = components.get(root);
+        }
+        topology = { stamp, ids, count: components.size };
+        topologyCache.set(o.geometry, topology);
       }
-      const components = new Map();
+      const componentBase = componentCount;
+      componentCount += topology.count;
       for (let i = 0; i < n; i += 3) {
-        const root = find(i / 3);
-        if (!components.has(root)) components.set(root, componentCount++);
         const i0 = idx ? idx.getX(i) : i, i1 = idx ? idx.getX(i + 1) : i + 1, i2 = idx ? idx.getX(i + 2) : i + 2;
         _v.fromBufferAttribute(pos, i0).applyMatrix4(o.matrixWorld);
         const ax = _v.x, ay = _v.y, az = _v.z;
         _v.fromBufferAttribute(pos, i1).applyMatrix4(o.matrixWorld);
         const bx = _v.x, by = _v.y, bz = _v.z;
         _v.fromBufferAttribute(pos, i2).applyMatrix4(o.matrixWorld);
-        addTriangle(ax, ay, az, bx, by, bz, _v.x, _v.y, _v.z, components.get(root),
-          dense ? scanCells : fineCells, dense ? scanCell : fineCell);
+        addTriangle(ax, ay, az, bx, by, bz, _v.x, _v.y, _v.z, componentBase + topology.ids[i / 3],
+          local, dense ? scanCell : fineCell, coarse);
       }
+      mergeGrid(cells, coarse);
+      mergeGrid(dense ? scanCells : fineCells, local);
+      solidCache.set(o, { stamp: solidStamp, coarse, local, triangles: triCount - before, components: topology.count });
     });
   };
   for (const s of sources) bake(s);
@@ -326,7 +381,6 @@ export function createCollision({
    * Nearest point on any solid surface to p, within maxDist.
    * Writes the point to `_point` and the (unoriented) face normal to `_normal`.
    */
-  let query = 0;
   const nearest = (p, maxDist) => {
     const stamp = ++query;
     let bd = maxDist * maxDist, found = false;
