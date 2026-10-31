@@ -1,0 +1,45 @@
+{
+  "asset": "Jacaranda Tree, branch-only local trial",
+  "authors": {
+    "Rico Cilliers": "All",
+    "Rob Tuytel": "guidance"
+  },
+  "source": "https://polyhaven.com/a/jacaranda_tree",
+  "license": "CC0-1.0",
+  "licenseURL": "https://polyhaven.com/license",
+  "originalSHA256": "4310d1e25db8ac63d6d345afc8154a1df7e85b301dfad228be66d85d6c52bbfc",
+  "originalGltfSHA256": "ba4aa8ab4c3e3741ce3699604d6ec1607cd6b126ae2d32abbcc0d98e8edb3be4",
+  "outputSHA256": "8ea94b115e1278ec595119b79e0bf11e5703f04ed022c76f2c75b9de0c1d8723",
+  "outputGltfSHA256": "3c1007f4271096b3132d988856e702d9405ed4a67d4cc298b3dea00dc61904ce",
+  "toolSHA256": "b8fb6180d6ec894aa2a1a2b3c4415274f47e43d3f1fd5dc1c38177939f382db2",
+  "buildToolSHA256": "4bebfc35a0ebe4f37e03a7bf718c0082846f7429c6956fac430398a80fa6cfb6",
+  "tool": "installed meshoptimizer 1.0.1, simplifyWithAttributes, LockBorder, ErrorAbsolute",
+  "policy": "All leaves and trunk attributes/indices exact; branch-only 2mm error-driven, no triangle cap",
+  "downloadedAssetBytes": 0,
+  "supplierAuthoredLOD": false,
+  "decision": "Rejected as useful optimization; only 406 triangles and 13804 bytes saved. Development opt-in only.",
+  "records": [
+    {
+      "material": "jacaranda_tree_branches",
+      "before": 1231286,
+      "after": 1230880,
+      "absoluteErrorMeters": 0.001986062852665782,
+      "exactPopulation": false
+    },
+    {
+      "material": "jacaranda_tree_trunk",
+      "before": 230112,
+      "after": 230112,
+      "absoluteErrorMeters": 0,
+      "exactPopulation": true
+    },
+    {
+      "material": "jacaranda_tree_leaves",
+      "before": 2402434,
+      "after": 2402434,
+      "absoluteErrorMeters": 0,
+      "exactPopulation": true
+    }
+  ],
+  "bytes": 208294004
+}
