@@ -13,7 +13,7 @@ const labels = process.argv[3] === 'pair' ? ['baseline', 'candidate'] : [process
 const timingOnly = process.argv.includes('--timing');
 const origin = process.env.QUERY_ORIGIN ?? 'http://127.0.0.1:5265';
 const suites = process.argv.includes('--natural-only') ? ['natural'] : ['natural', 'overhead'];
-const base = '95231f0aee5e61f6b2e01738ea885822e4884736';
+const base = process.env.QUERY_BASE ?? '95231f0aee5e61f6b2e01738ea885822e4884736';
 const driverHash = createHash('sha256').update(readFileSync(new URL(import.meta.url))).digest('hex');
 mkdirSync(out, { recursive: true });
 const browser = await puppeteer.launch({

@@ -27,7 +27,7 @@ for (const suite of process.argv.includes('--natural-only') ? ['natural'] : ['na
   const a = read(`baseline/${suite}/baseline.json`), b = read(`candidate/${suite}/baseline.json`);
   for (const [label, report] of [['baseline', a], ['candidate', b]]) {
     const profile = read(`${label}-profile.json`);
-    assert.equal(profile.base, '95231f0aee5e61f6b2e01738ea885822e4884736');
+    assert.equal(profile.base, process.env.QUERY_BASE ?? '95231f0aee5e61f6b2e01738ea885822e4884736');
     assert.equal(report.sources['src/world/collision.js'], profile.transportHash,
       'actual injected source matches archived transport, not inherited tool labels');
     const delivered = readFileSync(resolve(out, `${label}-transport.js`), 'utf8')

@@ -6,7 +6,7 @@ import { createCollision as current } from '../src/world/collision.js';
 
 const root = new URL('..', import.meta.url).pathname;
 const oldSource = execFileSync('git', ['-C', root, 'show',
-  '95231f0aee5e61f6b2e01738ea885822e4884736:src/world/collision.js'], { encoding: 'utf8' });
+  `${process.env.QUERY_BASE ?? '95231f0aee5e61f6b2e01738ea885822e4884736'}:src/world/collision.js`], { encoding: 'utf8' });
 const baseline = (await import(`data:text/javascript;base64,${Buffer.from(oldSource.replace(
   "'three'", JSON.stringify(import.meta.resolve('three')))).toString('base64')}`)).createCollision;
 // Optional negative control: freeze dynamic covers after their first refit.
