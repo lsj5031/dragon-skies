@@ -588,6 +588,26 @@ shimmering.
 
 ## Environment
 
+Three shared CC0 Namaqualand Boulder 02 placements now form a southern-coast
+outcrop around `(60, 588)`. `src/world/coastal-boulders.js` loads the selected
+local scan with a five-second deadline, retains its fracture texture under a
+light warm tint, and falls back to three procedural rocks on failure.
+`collision.js` registers the exact placed triangles before showing either
+version; the existing complete animated-dragon envelope remains active.
+The scan's open underside is buried below rendered terrain, not claimed
+watertight. Nearby tree instances are removed without rerolling the forest.
+
+Use `npm run build` for deployment. Its build entry keeps prior trials in the
+repository but excludes the unselected coast scan, incomplete fir metadata and
+study assets from `dist`. The selected geometry/textures and
+`namaqualand-provenance.json` ship together. Three placements add 293,892 drawn
+triangles, sharing 2.30 MB of geometry and three 2K textures (about 64 MiB
+RGBA8+mip estimate). Exact collision records add memory and near-contact CPU
+cost; no LOD, compression or sustained/mobile performance guarantee is implied.
+For headless integration evidence, run `tools/asset-env2-game.mjs OUT` and
+`tools/asset-env2-checks.mjs OUT` against this worktree's server on port 5195.
+The development-only `?coast=0` flag captures the unchanged game baseline.
+
 | | |
 | --- | --- |
 | sky | vertical ramp shader (mint sea → cream horizon → pink → lilac) with a warm bloom and a broad sun glow |

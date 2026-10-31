@@ -267,6 +267,13 @@ export function createCollision({
     });
   };
   for (const s of sources) bake(s);
+  // Async map assets use the same exact-triangle/full-rig path as landmarks.
+  // Never show a solid before its triangles are available to flight/camera.
+  const solidAssets = terrain?.userData.solidAssets;
+  const assetsReady = solidAssets?.ready.then(root => {
+    bake(root);
+    root.visible = true;
+  }) ?? Promise.resolve();
 
   /** Closest point on a baked triangle to p — Ericson, scalar. */
   const closestOnTri = (t, px, py, pz, out) => {
@@ -661,6 +668,7 @@ export function createCollision({
     nearest: (p, maxDist) => nearest(p, maxDist),
     insideAbove: (p) => insideAbove(p),
     radius,
+    assetsReady,
     get triCount() { return triCount; },
     get cellCount() { return cells.size; },
     get componentCount() { return componentCount; },
