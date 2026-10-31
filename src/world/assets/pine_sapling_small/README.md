@@ -6,10 +6,17 @@ Exact URLs, upstream MD5 checks and acquired SHA-256 hashes are in
 
 This is **not a default or release replacement**. On a development server, use
 `http://127.0.0.1:5200/?q=high&vegetation=trial`. The normal playable world and
-warm procedural dragon remain active. Four existing trees nearest `(70, 550)`
-are replaced only after the complete bundle loads. All three authored variants
-are used; the first variant is shared by two placements. Failure or the
-five-second deadline leaves the original forest intact.
+warm procedural dragon remain active. Four young saplings sit at the western
+scan/grass edge near `(31, 597)`. No mature tree is hidden, moved or recolored.
+All three authored variants are used; the first variant is shared by two
+placements. Failure or the five-second deadline leaves no partial cluster.
+
+The source is glTF Y-up, in meters, without node rotation. Native heights are
+`b: 1.045608 m`, `a: 1.298957 m`, `c: 0.961326 m`; X translations of 1 and 2 m
+only separate the supplier's display variants and are removed. Uniform scales
+`1.00, 0.90, 1.08, 0.85` yield heights `1.046, 1.169, 1.038, 0.889 m`.
+Each local root minimum is aligned to terrain minus a 2 cm burial. No adult
+tree proportions, enlarged needles, replacement cones or ground patches.
 
 Run from the repository:
 
@@ -18,16 +25,26 @@ node tools/coastal-vegetation-trial.mjs /absolute/evidence/output
 ```
 
 The server must already run on IPv4 port 5200. The harness is headless, freezes
-the real game at 4.5 seconds, compares four matched cameras, records original
-1600×900 PNGs, and checks failure, timeout and idempotent disposal/restoration.
+the real game at 4.5 seconds, compares four matched cameras (including native
+chase), records original 1600×900 PNGs, and checks failure, timeout,
+whole-forest invariance and idempotent disposal.
 It never starts a server or opens the foreground desktop.
+
+The harness enables actual 2048×2048 PCF depth shadows from the existing sun
+on **both** baseline and candidate. Sun direction, color and intensity are
+unchanged. Only the shadow frustum is recentered over the coast; terrain
+receives, and actual scan/sapling geometry casts shadows. A cast-shadow-off
+control leaves the saplings visible and records the pixel difference.
+No extra lights, disks or shadow textures are added. This lighting study is
+harness-only: the opt-in URL alone still uses the game's disabled shadow map.
 
 ## Cost and limits
 
 - Download: 21,891,339 bytes. Geometry: 17,771,796 bytes shared across
   six geometries, 398,144 source triangles across three variants.
 - Four placements: 520,379 triangles, eight added mesh draws, two shared
-  materials. Hidden procedural instances still cost their original triangles.
+  materials. Mature forest bytes and instance count remain exactly unchanged.
+  Native shadows also require an extra depth pass; no GPU/FPS claim.
 - Six RGBA8+mip texture allocations estimate 32 MiB, excluding driver overhead.
 - Diffuse is sRGB. Normal maps are OpenGL, linear. Packed ARM maps are linear:
   G drives roughness, B drives metallic (material factor zero), R AO is not
@@ -35,15 +52,16 @@ It never starts a server or opens the foreground desktop.
 - Twig material retains authored MASK 0.5, double-sided, opaque/depth-writing.
   The supplied diffuse is JPEG, not an alpha atlas: individual modeled needles,
   not transparent rectangular cards, create the silhouette.
-- Mesh cast/receive flags are enabled, but the existing game's shadow map is
-  disabled. These captures do **not** demonstrate cast tree shadows.
 - Original trees are deliberately excluded from collisions, trunks included.
-  The trial preserves that exact exclusion. Physical trunk fit, sustained GPU
-  performance, LOD and visual integration remain **blocked for release**.
-- Saplings are enlarged to match original tree heights (7.66–19.25 m). This
-  magnifies their needle and bark scale. Actual screenshots show improved
-  branching but sparse dark crowns and a clear mismatch with the bright
-  procedural forest. No CG-quality acceptance is claimed.
+  These new trunks are also non-solid. They sit west of the prior straight
+  approach centerlines (minimum nominal lateral clearance 7.2 m), not inside
+  scan geometry. This is **not** a swept-wing or future flight guarantee.
+  Physical trunk fit, sustained GPU performance, LOD and visual integration
+  remain **blocked for release**.
+- The near view resolves needles and genuine cast shadows. Native chase shows
+  small young growth against the rocks, not oversized adult replacements.
+  Dark foliage, plain ground, distant cone forest and the sharp scan/grass
+  intersection still conflict. No CG-quality acceptance is claimed.
 
 Vite's development-only dynamic import strips this module and its bundle from
 production. No new dependencies, global forest replacement or collision code.
