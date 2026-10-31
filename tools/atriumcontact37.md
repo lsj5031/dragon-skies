@@ -93,6 +93,11 @@ Later cold/software attempts hit the original coast fallback. These raw
 attempts remain in `reproduce175*`; a failed warmup import and a failed harness
 archive-path attempt also remain in command logs. The superseded unbatched
 capture was stopped and its partial artifacts preserved.
+The final `entry175-exact-batch` writes functional PASS and `teardown=closed`,
+including the exact 12-tick assertion, but its Node process then lingers.
+Its proven owned child PID 29719 was stopped with SIGTERM (terminal exit 143).
+This is an unresolved harness-exit issue, not a clean suite-exit PASS; the
+earlier bounded-shutdown run exits 0. Both outcomes remain in evidence.
 
 Successful bounded fixtures explicitly prewarm the real coast assets and await
 the real coast load **before software shader compilation** through standalone
@@ -153,3 +158,8 @@ MUTATION=open-volume node tools/atriumcontact37-contract.mjs
 Only the owned 5273 listener may be stopped, after its actual child PID,
 command and cwd are verified. Ports 5175/5178 and all prior assets/user work
 are unrelated and must remain untouched.
+
+At handoff, actual listener child PID **25095** (parent **25093**) was freshly
+proven to have this worktree cwd and the exact 5273 Vite command, then stopped
+with SIGTERM. A fresh listener query returned exit 1 with no listener rows.
+Closure proof is `listener5273-closure-7b8531d.json`. No other port was targeted.
