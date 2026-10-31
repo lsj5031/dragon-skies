@@ -855,6 +855,7 @@ export function createMap({ quality = 'high' } = {}) {
   const v3 = new THREE.Vector3();
   const treeEuler = new THREE.Euler();
   const tint = new THREE.Color();
+  const glade = import.meta.env.DEV && new URLSearchParams(location.search).get('glade') === 'trial';
   let placed = 0, attempts = 0;
   const isNearPlace = (x, z, pad) => PLACES.some((pl) => Math.hypot(x - pl.x, z - pl.z) < pl.r * 0.30 + pad);
 
@@ -910,7 +911,13 @@ export function createMap({ quality = 'high' } = {}) {
       cb * (0.84 + rng() * 0.32),
     );
 
-    v3.set(x, y - 0.30, z);
+    // One authored development glade, before instance compaction/registration.
+    // Identify the generated tree spatially, never by a loader-dependent index.
+    if (glade && Math.abs(x - 127.62135) < 0.001 && Math.abs(z - 361.43265) < 0.001) {
+      v3.set(148, heightAt(148, 354) - 0.30, 354);
+      group.userData.gladeTrial = { original: [x, y - 0.30, z], rim: v3.toArray(),
+        policy: 'existing procedural forest remains passable; no solid registration' };
+    } else v3.set(x, y - 0.30, z);
     treeEuler.set((rng() - 0.5) * 0.14, rng() * Math.PI * 2, (rng() - 0.5) * 0.14);
     q.setFromEuler(treeEuler);
     const crownSpread = 0.82 + rng() * 0.38;

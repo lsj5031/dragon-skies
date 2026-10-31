@@ -6,6 +6,7 @@ import { createHash } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
 import { resolve } from 'node:path';
 import { probeCameraCorridors } from './camera-corridor-probe.mjs';
+import { gladeVisibility } from './glade-visibility.mjs';
 
 const out = resolve(process.argv[2]);
 mkdirSync(out, { recursive: true });
@@ -32,7 +33,7 @@ try {
       report.servedMainHash = hash(source);
     }
   });
-  await page.goto(`http://127.0.0.1:${process.env.PORT || '5218'}/?q=high`, { waitUntil: 'domcontentloaded' });
+  await page.goto(`http://127.0.0.1:${process.env.PORT || '5218'}/?q=high${process.argv.includes('--glade') ? '&glade=trial' : ''}`, { waitUntil: 'domcontentloaded' });
   await page.waitForFunction('window.__ready', { polling: 100, timeout: 120000 });
   await page.evaluate(() => { __pause(true); __key('h'); __setTime(11); __teleport(120, 70, 400, Math.PI); __key('e'); });
   const capture = async (name, dt) => {
@@ -47,9 +48,10 @@ try {
         const time = await page.evaluate(t => __setTime(t), start.time + dt * fraction);
         const probe = process.argv.includes('--swept-flight')
           ? await page.evaluate(probeCameraCorridors, { fraction, startOffset: start.offset, previous }) : {};
+        const actual = process.argv.includes('--glade-metrics') ? await page.evaluate(gladeVisibility) : {};
         const png = `flight-${Math.round(fraction * 100).toString().padStart(3, '0')}.png`;
         await page.screenshot({ path: `${out}/${png}` });
-        flightSweep.push({ time, fraction, png, pngHash: hash(readFileSync(`${out}/${png}`)), ...probe });
+        flightSweep.push({ time, fraction, png, pngHash: hash(readFileSync(`${out}/${png}`)), ...probe, ...actual });
         if (probe.nodes) previous = probe.nodes.slice(1).map(n => n.position);
       }
       dt = 0; // The same final target was already reached, never advance twice.
