@@ -533,6 +533,14 @@ if (import.meta.env.DEV && params.get('dragonAsset') === 'cethiel' && dragon) {
   window.__dragonAssetTrial = dragonAssetTrial;
   import.meta.hot?.dispose(() => dragonAssetTrial.dispose());
 }
+else if (import.meta.env.DEV && dragon &&
+    (params.get('dragonAsset') === 'attenuation' || params.get('creatureAsset') === 'mosquito')) {
+  const { createSculptureTrial } = await import('./assettrial/dragon33.js');
+  dragonAssetTrial = createSculptureTrial({ scene, original: dragon.instance.group, renderer,
+    mosquito: params.get('creatureAsset') === 'mosquito' });
+  window.__dragonAssetTrial = dragonAssetTrial;
+  import.meta.hot?.dispose(() => dragonAssetTrial.dispose());
+}
 renderer.compile(scene, camera);
 step(1 / 120);
 // the rig springs from wherever it was left; start it already behind the dragon

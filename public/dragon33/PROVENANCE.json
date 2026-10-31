@@ -1,0 +1,86 @@
+{
+  "acquiredUTC": "2026-10-31T19:51:01.426634+00:00",
+  "distribution": "Official Khronos maintained glTF Sample Assets, raw HTTPS download, no Git operations",
+  "dragonRestriction": "RESEARCH ONLY. Stanford license forbids commercial use without permission. Not a freely reusable production game asset.",
+  "alternative": "MosquitoInAmber CC-BY-4.0, creature not dragon; no rig/flight-gameplay replacement claim.",
+  "files": [
+    {
+      "file": "DragonAttenuation.glb",
+      "url": "https://raw.githubusercontent.com/KhronosGroup/glTF-Sample-Assets/main/Models/DragonAttenuation/glTF-Binary/DragonAttenuation.glb",
+      "bytes": 6401616,
+      "sha256": "ec97df715d4207c0e39b60c329db43032872794df60e1279b7652314cf0a999e",
+      "asset": {
+        "copyright": "The dragon model is copyright 1996 Stanford University.  Cloth backdrop CC0 by Adobe Inc.",
+        "generator": "Khronos glTF Blender I/O v1.5.17, with hand-edits for newer glTF extensions.",
+        "version": "2.0"
+      },
+      "triangles": 134995,
+      "meshes": [
+        "Cloth Backdrop",
+        "Dragon"
+      ],
+      "materials": [
+        "Cloth Backdrop",
+        "Dragon with Attenuation",
+        "Dragon with Surface Coloring Only"
+      ]
+    },
+    {
+      "file": "DragonAttenuation-README.md",
+      "url": "https://raw.githubusercontent.com/KhronosGroup/glTF-Sample-Assets/main/Models/DragonAttenuation/README.md",
+      "bytes": 5698,
+      "sha256": "392edaa446d7018b996292121977b884ee444433ae962bddb305ae0f13bbb56a"
+    },
+    {
+      "file": "LicenseRef-Stanford-Graphics.txt",
+      "url": "https://raw.githubusercontent.com/KhronosGroup/glTF-Sample-Assets/main/LICENSES/LicenseRef-Stanford-Graphics.txt",
+      "bytes": 824,
+      "sha256": "a0ff8c35e40de9f86a115dbf6607b788902367e14798e0dc2a65704d5ba23edf"
+    },
+    {
+      "file": "MosquitoInAmber.glb",
+      "url": "https://raw.githubusercontent.com/KhronosGroup/glTF-Sample-Assets/main/Models/MosquitoInAmber/glTF-Binary/MosquitoInAmber.glb",
+      "bytes": 24229904,
+      "sha256": "1c0b49000650e8a8c00d69bc8d64e46d33527871a47d74e4f2278887325cc35f",
+      "asset": {
+        "extras": {
+          "author": "Sketchfab (https://sketchfab.com/Sketchfab)",
+          "license": "CC-BY-4.0 (http://creativecommons.org/licenses/by/4.0/)",
+          "source": "https://sketchfab.com/3d-models/real-time-refraction-demo-mosquito-in-amber-37233d6ed84844fea1ebe88069ea58d1",
+          "title": "Real-time Refraction Demo: Mosquito in Amber"
+        },
+        "generator": "Sketchfab-7.51.0, hand-edited to add additional PBR glTF extensions.",
+        "version": "2.0"
+      },
+      "triangles": 14349,
+      "meshes": [
+        "5_amber_lr_PBR_0",
+        "6_eclats_eclats_0",
+        "2_mosquito_lr_original.o_material_0_0"
+      ],
+      "materials": [
+        "material",
+        "eclats",
+        "original.o_material_0"
+      ]
+    },
+    {
+      "file": "MosquitoInAmber-README.md",
+      "url": "https://raw.githubusercontent.com/KhronosGroup/glTF-Sample-Assets/main/Models/MosquitoInAmber/README.md",
+      "bytes": 2318,
+      "sha256": "ae32397c975638d730ae130c76b95da4c7b2b0ede82aaad56d1b18826bb2d85a"
+    },
+    {
+      "file": "CC-BY-4.0.txt",
+      "url": "https://raw.githubusercontent.com/KhronosGroup/glTF-Sample-Assets/main/LICENSES/CC-BY-4.0.txt",
+      "bytes": 13034,
+      "sha256": "c8041334a99cb48852b2139253cbde5f8ac87e27f124aed51223e0d5bf0080eb"
+    },
+    {
+      "file": "CC0-1.0.txt",
+      "url": "https://raw.githubusercontent.com/KhronosGroup/glTF-Sample-Assets/main/LICENSES/CC0-1.0.txt",
+      "bytes": 6533,
+      "sha256": "a43fc2004d1e073f1107a1f6146664d08dae6cea93cb828742a4bec6da828e91"
+    }
+  ]
+}
