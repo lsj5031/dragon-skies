@@ -37,6 +37,9 @@ export function createTerrainEnvelope(mesh, cell = 12) {
       for (let z = Math.floor((p.z-r)/cell); z <= Math.floor((p.z+r)/cell); z++)
         for (const t of grid.get(key(x,z)) ?? []) {
           if (t[11] + r < p.y && top < p.y) continue;
+          const bx=Math.max(Math.min(t[0],t[3],t[6])-p.x,0,p.x-Math.max(t[0],t[3],t[6]));
+          const bz=Math.max(Math.min(t[2],t[5],t[8])-p.z,0,p.z-Math.max(t[2],t[5],t[8]));
+          if (bx*bx+bz*bz > r*r+1e-9) continue;
           const sx = t[9], sz = t[10], norm = Math.hypot(sx,1,sz);
           // Unconstrained maximum of terrainY + lower-hemisphere height.
           const qx = p.x + r*sx/norm, qz = p.z + r*sz/norm;
@@ -87,6 +90,10 @@ export function createTerrainEnvelope(mesh, cell = 12) {
       for (let z=Math.floor((Math.min(a.z,b.z)-r)/cell);z<=Math.floor((Math.max(a.z,b.z)+r)/cell);z++)
         for (const t of grid.get(key(x,z)) ?? []) {
           if (t[11]+r < Math.min(a.y,b.y)) continue;
+          if (Math.max(t[0],t[3],t[6])<Math.min(a.x,b.x)-r-1e-8 ||
+            Math.min(t[0],t[3],t[6])>Math.max(a.x,b.x)+r+1e-8 ||
+            Math.max(t[2],t[5],t[8])<Math.min(a.z,b.z)-r-1e-8 ||
+            Math.min(t[2],t[5],t[8])>Math.max(a.z,b.z)+r+1e-8) continue;
           const norm=Math.hypot(t[9],1,t[10]),nx=-t[9]/norm,ny=1/norm,nz=-t[10]/norm;
           const distance=(a.x-t[0])*nx+(a.y-t[1])*ny+(a.z-t[2])*nz;
           const velocity=dx*nx+dy*ny+dz*nz;
@@ -189,24 +196,28 @@ export function createCollision({
   const histories = new WeakMap();
   const cells = new Map();
   // Small envelope/camera queries should not scan an entire 24 m district.
-  // Keep the coarse index for containment and large recovery searches.
+  // Keep the coarse index for large recovery and camera searches.
   const fineCells = new Map(), fineCell = cell / 4;
+  // Dense scans need metre-scale buckets; applying that grid to large sparse
+  // landmark triangles would instead multiply index references and memory.
+  const scanCells = new Map(), scanCell = cell / 24;
+  const localGrids = [[fineCells, fineCell], [scanCells, scanCell]];
   let triCount = 0;
   let componentCount = 0;
 
   const key = (gx, gz) => gx * 100000 + gz;
 
-  const addTriangle = (ax, ay, az, bx, by, bz, cx, cy, cz, component) => {
+  const addTriangle = (ax, ay, az, bx, by, bz, cx, cy, cz, component, grid, size) => {
     const nx = (by - ay) * (cz - az) - (bz - az) * (cy - ay);
     const ny = (bz - az) * (cx - ax) - (bx - ax) * (cz - az);
     const nz = (bx - ax) * (cy - ay) - (by - ay) * (cx - ax);
     const nl = Math.hypot(nx, ny, nz);
     if (nl < 1e-10) return;
-    const rec = new Float64Array(20);
+    // XZ bounds are cheap to derive after the tighter grid has culled the
+    // district. Do not retain four redundant doubles for every scan triangle.
+    const rec = new Float64Array(16);
     rec[12] = component;
     rec[13] = Math.min(ay, by, cy); rec[14] = Math.max(ay, by, cy);
-    rec[16] = Math.min(ax, bx, cx); rec[17] = Math.max(ax, bx, cx);
-    rec[18] = Math.min(az, bz, cz); rec[19] = Math.max(az, bz, cz);
     rec[0] = ax; rec[1] = ay; rec[2] = az;
     rec[3] = bx; rec[4] = by; rec[5] = bz;
     rec[6] = cx; rec[7] = cy; rec[8] = cz;
@@ -219,11 +230,11 @@ export function createCollision({
       if (!a) { a = []; cells.set(k, a); }
       a.push(rec);
     }
-    for (let gx = Math.floor(rec[16] / fineCell); gx <= Math.floor(rec[17] / fineCell); gx++)
-      for (let gz = Math.floor(rec[18] / fineCell); gz <= Math.floor(rec[19] / fineCell); gz++) {
+    for (let gx = Math.floor(Math.min(ax, bx, cx) / size); gx <= Math.floor(Math.max(ax, bx, cx) / size); gx++)
+      for (let gz = Math.floor(Math.min(az, bz, cz) / size); gz <= Math.floor(Math.max(az, bz, cz) / size); gz++) {
         const k = key(gx, gz);
-        let a = fineCells.get(k);
-        if (!a) { a = []; fineCells.set(k, a); }
+        let a = grid.get(k);
+        if (!a) { a = []; grid.set(k, a); }
         a.push(rec);
       }
     triCount++;
@@ -237,6 +248,7 @@ export function createCollision({
       const pos = o.geometry.attributes.position;
       const idx = o.geometry.index;
       const n = idx ? idx.count : pos.count;
+      const dense = n / 3 > 50000;
       // Material batches merge unrelated closed primitives. Recover connected
       // shells by welded vertices, then test their union, not XOR of all shells.
       const parents = Array.from({ length: n / 3 }, (_, i) => i);
@@ -262,7 +274,8 @@ export function createCollision({
         _v.fromBufferAttribute(pos, i1).applyMatrix4(o.matrixWorld);
         const bx = _v.x, by = _v.y, bz = _v.z;
         _v.fromBufferAttribute(pos, i2).applyMatrix4(o.matrixWorld);
-        addTriangle(ax, ay, az, bx, by, bz, _v.x, _v.y, _v.z, components.get(root));
+        addTriangle(ax, ay, az, bx, by, bz, _v.x, _v.y, _v.z, components.get(root),
+          dense ? scanCells : fineCells, dense ? scanCell : fineCell);
       }
     });
   };
@@ -316,31 +329,30 @@ export function createCollision({
   let query = 0;
   const nearest = (p, maxDist) => {
     const stamp = ++query;
-    const size = maxDist <= 4 ? fineCell : cell;
-    const grid = maxDist <= 4 ? fineCells : cells;
-    const x0 = Math.floor((p.x - maxDist) / size), x1 = Math.floor((p.x + maxDist) / size);
-    const z0 = Math.floor((p.z - maxDist) / size), z1 = Math.floor((p.z + maxDist) / size);
     let bd = maxDist * maxDist, found = false;
-    for (let gx = x0; gx <= x1; gx++) for (let gz = z0; gz <= z1; gz++) {
-      const a = grid.get(key(gx, gz));
-      if (!a) continue;
-      for (const t of a) {
-        // A triangle can occupy several cells. Visit it once per query.
-        if (t[15] === stamp) continue;
-        t[15] = stamp;
-        // Cell membership is coarse. Reject using the triangle's exact bounds
-        // before running the much more expensive closest-point calculation.
-        const bx = Math.max(t[16] - p.x, 0, p.x - t[17]);
-        const by = Math.max(t[13] - p.y, 0, p.y - t[14]);
-        const bz = Math.max(t[18] - p.z, 0, p.z - t[19]);
-        if (bx * bx + by * by + bz * bz >= bd) continue;
-        closestOnTri(t, p.x, p.y, p.z, _q);
-        const dx = _q[0] - p.x, dy = _q[1] - p.y, dz = _q[2] - p.z;
-        const d2 = dx * dx + dy * dy + dz * dz;
-        if (d2 < bd) {
-          bd = d2; found = true;
-          _point.set(_q[0], _q[1], _q[2]);
-          _normal.set(t[9], t[10], t[11]);
+    for (const [grid, size] of maxDist <= 4 ? localGrids : [[cells, cell]]) {
+      const x0 = Math.floor((p.x - maxDist) / size), x1 = Math.floor((p.x + maxDist) / size);
+      const z0 = Math.floor((p.z - maxDist) / size), z1 = Math.floor((p.z + maxDist) / size);
+      for (let gx = x0; gx <= x1; gx++) for (let gz = z0; gz <= z1; gz++) {
+        const a = grid.get(key(gx, gz));
+        if (!a) continue;
+        for (const t of a) {
+          // A triangle can occupy several cells. Visit it once per query.
+          if (t[15] === stamp) continue;
+          t[15] = stamp;
+          // Reject exact bounds before the expensive closest-point calculation.
+          const bx = Math.max(Math.min(t[0],t[3],t[6]) - p.x, 0, p.x - Math.max(t[0],t[3],t[6]));
+          const by = Math.max(t[13] - p.y, 0, p.y - t[14]);
+          const bz = Math.max(Math.min(t[2],t[5],t[8]) - p.z, 0, p.z - Math.max(t[2],t[5],t[8]));
+          if (bx * bx + by * by + bz * bz >= bd) continue;
+          closestOnTri(t, p.x, p.y, p.z, _q);
+          const dx = _q[0] - p.x, dy = _q[1] - p.y, dz = _q[2] - p.z;
+          const d2 = dx * dx + dy * dy + dz * dz;
+          if (d2 < bd) {
+            bd = d2; found = true;
+            _point.set(_q[0], _q[1], _q[2]);
+            _normal.set(t[9], t[10], t[11]);
+          }
         }
       }
     }
@@ -349,10 +361,9 @@ export function createCollision({
 
   /** +Y ray intersections, one cell and one crossing per shell at shared edges. */
   const insideAbove = (p) => {
-    const a = cells.get(key(Math.floor(p.x / cell), Math.floor(p.z / cell)));
-    if (!a) return false;
+    // A vertical containment ray needs only triangles under its XZ point.
     const hits = new Map();
-    for (const t of a) {
+    for (const [grid, size] of localGrids) for (const t of grid.get(key(Math.floor(p.x / size), Math.floor(p.z / size))) ?? []) {
       if (Math.abs(t[10]) < 1e-10) continue; // ray parallel to vertical face
       const y = t[1] - (t[9] * (p.x - t[0]) + t[11] * (p.z - t[2])) / t[10];
       if (y <= p.y + 1e-7) continue;
