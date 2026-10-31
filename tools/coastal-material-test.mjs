@@ -1,38 +1,42 @@
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
 import { createCoastalMaterial } from '../src/world/coastal-material.js';
-import { getRockPbrTextures } from '../src/rendering/environment.js';
+import { disposeBoulders } from '../src/world/coastal-boulders.js';
 
-// Exercise real triangle rasterization, not a hardcoded round footprint.
-const terrain = new THREE.Mesh(new THREE.PlaneGeometry(), new THREE.MeshStandardMaterial());
-const groundTexture = new THREE.DataTexture(new Uint8Array(16), 2, 2);
-terrain.userData.shore = { texture: groundTexture, bounds: new THREE.Vector4(-100, -100, 200, 200) };
-const contact = createCoastalMaterial(terrain);
-const group = new THREE.Group();
-const rock = new THREE.Mesh(new THREE.BoxGeometry(12, 8, 6), new THREE.MeshStandardMaterial());
-rock.position.set(31, 3, 47);
-rock.rotation.y = 0.35;
-group.add(rock);
-const original = Array.from(rock.geometry.attributes.position.array);
-contact.settle(group, () => 0);
-const mask = group.userData.contactTexture;
-assert.equal(mask.image.width, 256);
-assert(mask.image.data.some((v, i) => i % 4 === 0 && v === 0), 'triangle footprint produces occupied samples');
-assert.equal(mask.image.data[0], 255, 'far margin remains unaffected');
-assert(mask.image.data.some((v, i) => i % 4 === 0 && v > 0 && v < 255), 'outward distances produce a soft apron');
-assert.deepEqual(Array.from(rock.geometry.attributes.position.array), original, 'positions stay exact');
-let disposed = 0;
-let borrowedDisposals = 0;
-for (const texture of [groundTexture, ...Object.values(getRockPbrTextures())])
-  texture.addEventListener('dispose', () => borrowedDisposals++);
-mask.addEventListener('dispose', () => disposed++);
-contact.dispose();
-assert.equal(disposed, 1);
-assert.equal(borrowedDisposals, 0, 'coast must not dispose borrowed terrain/PBR textures');
-// A fully buried asset must not stain the surface.
-const buried = createCoastalMaterial(terrain);
-rock.position.y = -10;
-buried.settle(group, () => 0);
-assert(group.userData.contactTexture.image.data.every((v, i) => i % 4 !== 0 || v === 255));
-buried.dispose();
-console.log(JSON.stringify({ passed: true, checks: ['triangle-footprint', 'unaffected-margin', 'distance-falloff', 'unchanged-geometry', 'owned-mask-disposal', 'borrowed-textures-retained', 'buried-rock-no-apron'] }));
+const map = new THREE.Texture(), normalMap = new THREE.Texture(), arm = new THREE.Texture();
+const material = new THREE.MeshStandardMaterial({ map, normalMap, roughnessMap: arm });
+const vertexShader = '#include <begin_vertex>';
+const fragmentShader = '#include <roughnessmap_fragment>';
+const contact = createCoastalMaterial();
+const version = material.version;
+contact.rockMaterial(material);
+assert(material.version > version, 'grading invalidates the material program');
+assert.equal(material.aoMap, arm, 'AO reuses the acquired packed texture');
+assert.equal(material.aoMapIntensity, 0.65);
+assert.equal(material.color.getHexString(), 'ffffff');
+assert.equal(material.map, map);
+assert.equal(material.normalMap, normalMap);
+assert.equal(material.roughnessMap, arm);
+const shader = { vertexShader, fragmentShader, uniforms: {} };
+material.onBeforeCompile(shader);
+assert.equal(shader.vertexShader, vertexShader, 'no world projection or vertex change');
+assert.deepEqual(shader.uniforms, {}, 'no height sampler, PBR sampler or mask allocation');
+assert.match(shader.fragmentShader, /vec3\(stoneValue\) \* vec3\(0.94, 1.0, 1.04\), 0.68/);
+assert.match(shader.fragmentShader, /vec3\(0.018, 0.020, 0.021\)/);
+assert(!/basal|coastSediment|texture2D/.test(shader.fragmentShader), 'no basal or apron projection');
+assert.equal(shader.fragmentShader.split(fragmentShader).length - 1, 1, 'standard roughness remains');
+const second = { vertexShader, fragmentShader, uniforms: {} };
+contact.rockMaterial(material);
+material.onBeforeCompile(second);
+assert.deepEqual(second, shader, 'reapplying grading is idempotent');
+const root = new THREE.Group(), geometry = new THREE.BoxGeometry();
+root.add(new THREE.Mesh(geometry, material), new THREE.Mesh(geometry, material));
+const resources = [geometry, material, map, normalMap, arm], events = new Map();
+for (const r of resources) r.addEventListener('dispose', () => events.set(r, (events.get(r) ?? 0) + 1));
+disposeBoulders(root);
+assert.deepEqual(resources.map(r => events.get(r)), [1, 1, 1, 1, 1], 'shared resources dispose exactly once');
+console.log(JSON.stringify({ passed: true, checks: [
+  'program-invalidated', 'acquired-maps-and-neutral-grading-retained', 'packed-ao-wired',
+  'no-world-projection', 'no-mask-or-height-uniforms', 'no-basal-or-apron',
+  'standard-roughness-retained', 'idempotent-grading', 'shared-resource-disposal',
+], maskBytes: 0 }));
