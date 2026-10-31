@@ -132,11 +132,10 @@ export function createOcean({ size = 5200, segments = 420, sunDir, center = new 
           float t = uTime;
           float n1 = noise(uv * 0.32 + vec2(t * 0.30, t * 0.18)) - 0.5;
           float n2 = noise(uv * 0.11 - vec2(t * 0.16, t * 0.10)) - 0.5;
-          float n3 = noise(uv * 1.15 + vec2(-t * 0.65, t * 0.45)) - 0.5;
-          float n4 = noise(uv * 3.10 - vec2(t * 0.9, t * 0.7)) - 0.5;
-          vec2 slope = vec2(n1 * 0.50 + n3 * 0.34 + n4 * 0.22, n2 * 0.42 - n3 * 0.26 - n4 * 0.16) * nearFade * 2.1;
+          // Meter-scale ripples tilt water, not sub-meter white static.
+          vec2 slope = vec2(n1 * 0.32, n2 * 0.30) * nearFade;
           N = normalize(N + vec3(slope.x, 0.0, slope.y));
-          chop = (n1 * 0.5 + n2 * 0.3 + n3 * 0.4 + n4 * 0.3);
+          chop = n1 * 0.5 + n2 * 0.3;
         }
 
         // ---- body colour: swells offshore; actual heightfield depth at shore
@@ -173,8 +172,8 @@ export function createOcean({ size = 5200, segments = 420, sunDir, center = new 
         float fn = fbm(vWorld.xz * 0.16 + vec2(uTime * 0.16, -uTime * 0.11));
         float crest = smoothstep(2.35, 3.6, vCrest + fn * 1.15 - 0.5);
         crest *= smoothstep(0.25, 0.6, fn + 0.2);
-        float micro = smoothstep(0.55, 0.95, chop + 0.5) * 0.16 * nearFade * (1.0 - coast * 0.85);
-        col = mix(col, uFoam, clamp(crest + micro, 0.0, 1.0) * 0.7);
+        // White belongs to coherent elevated wave crests, not every ripple.
+        col = mix(col, uFoam, crest * 0.55 * (1.0 - coast * 0.85));
 
         // ---- haze into the horizon
         col = mix(col, uSeaHaze, smoothstep(900.0, 2400.0, dist) * 0.55);
