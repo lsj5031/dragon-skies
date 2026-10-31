@@ -666,7 +666,7 @@ export function createMap({ quality = 'high' } = {}) {
   terrain.userData.shore = { texture: shoreHeight, bounds: new THREE.Vector4(x0, z0, w, d) };
   terrain.addEventListener('removed', () => shoreHeight.dispose());
   group.add(terrain);
-  if (import.meta.env.DEV && ['forest-floor', 'grass-path-2'].includes(new URLSearchParams(location.search).get('groundMaterial'))) {
+  if (import.meta.env.DEV && ['forest-floor', 'grass-path-2', 'grass001'].includes(new URLSearchParams(location.search).get('groundMaterial'))) {
     let removed = false;
     const cancelPending = () => { removed = true; };
     terrain.addEventListener('removed', cancelPending);
@@ -674,7 +674,8 @@ export function createMap({ quality = 'high' } = {}) {
       terrain.removeEventListener('removed', cancelPending);
       if (removed) return { status: 'disposed' };
       const trial = createGroundMaterialBlend(terrain,
-        new URLSearchParams(location.search).get('groundMaterial') === 'grass-path-2' ? 'grass_path_2' : 'forest_floor');
+        ({ 'forest-floor': 'forest_floor', 'grass-path-2': 'grass_path_2', grass001: 'grass001' })[
+          new URLSearchParams(location.search).get('groundMaterial')]);
       terrain.userData.groundTrial = trial;
       return trial.ready;
     });

@@ -6,7 +6,7 @@ import { resolve } from 'node:path';
 const out = resolve(process.argv[2]); mkdirSync(out, { recursive: true });
 const port = process.env.GROUND_PORT || '5231';
 const asset = process.env.GROUND_ASSET || 'forest_floor';
-const cacheKey = `${asset === 'forest_floor' ? 'forest-floor' : 'grass-path-2'}-world-blend-v1`;
+const cacheKey = `${asset === 'grass001' ? 'grass001' : asset === 'forest_floor' ? 'forest-floor' : 'grass-path-2'}-world-blend-v1`;
 const browser = await puppeteer.launch({
   executablePath: '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
   headless: true, args: ['--enable-gpu', '--use-angle=metal', '--mute-audio'],
