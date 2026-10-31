@@ -5,6 +5,7 @@ import { readFileSync, writeFileSync, appendFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { resolve } from 'node:path';
 const out = resolve(process.argv[2]);
+const origin = `http://127.0.0.1:${process.env.PORT || 5238}`;
 const sha = b => createHash('sha256').update(b).digest('hex');
 const result = { runs: [], errors: [], pass: false };
 const browser = await puppeteer.launch({ executablePath: '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
@@ -16,15 +17,28 @@ try {
     await page.evaluateOnNewDocument(() => { window.requestAnimationFrame = () => 0; });
     page.on('pageerror', e => result.errors.push(e.message));
     if (baseline) {
+      const archived = readFileSync(`${out}/before-served-main.js`, 'utf8');
+      const live = await (await fetch(`${origin}/src/main.js`)).text();
+      // Vite's dependency version tokens belong to the serving process, not
+      // the archived source. Rebind only these URLs, leaving game code intact.
+      const imports = [...live.matchAll(/from "(\/node_modules\/[^"]+)"/g)].map(m => m[1]);
+      const rebound = archived.replace(/from "(\/node_modules\/[^"]+)"/g, (statement, url) => {
+        const current = imports.find(p => p.split('?')[0] === url.split('?')[0]);
+        assert(current, `live dependency for ${url}`);
+        return `from "${current}"`;
+      });
+      run.archivedHash = sha(archived);
+      run.dependencyImports = imports;
       await page.setRequestInterception(true);
       page.on('request', req => new URL(req.url()).pathname === '/src/main.js'
         ? req.respond({ status: 200, contentType: 'application/javascript',
-          body: readFileSync(`${out}/before-served-main.js`, 'utf8') }) : req.continue());
-      run.executedHash = sha(readFileSync(`${out}/before-served-main.js`));
+          body: rebound }) : req.continue());
+      run.executedHash = sha(rebound);
+      writeFileSync(`${out}/semantics-rebound-main.js`, rebound);
     } else page.on('response', async r => {
       if (new URL(r.url()).pathname === '/src/main.js') run.executedHash = sha(await r.text());
     });
-    await page.goto('http://127.0.0.1:5238/?q=high');
+    await page.goto(`${origin}/?q=high`);
     await page.waitForFunction('window.__ready', { polling: 100, timeout: 90000 });
     await page.evaluate(async () => {
       await __world.collision.assetsReady; __pause(true);
