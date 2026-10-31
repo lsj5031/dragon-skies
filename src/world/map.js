@@ -666,14 +666,15 @@ export function createMap({ quality = 'high' } = {}) {
   terrain.userData.shore = { texture: shoreHeight, bounds: new THREE.Vector4(x0, z0, w, d) };
   terrain.addEventListener('removed', () => shoreHeight.dispose());
   group.add(terrain);
-  if (import.meta.env.DEV && new URLSearchParams(location.search).get('groundMaterial') === 'forest-floor') {
+  if (import.meta.env.DEV && ['forest-floor', 'grass-path-2'].includes(new URLSearchParams(location.search).get('groundMaterial'))) {
     let removed = false;
     const cancelPending = () => { removed = true; };
     terrain.addEventListener('removed', cancelPending);
     group.userData.groundReady = import('./ground-material-blend.js').then(({ createGroundMaterialBlend }) => {
       terrain.removeEventListener('removed', cancelPending);
       if (removed) return { status: 'disposed' };
-      const trial = createGroundMaterialBlend(terrain);
+      const trial = createGroundMaterialBlend(terrain,
+        new URLSearchParams(location.search).get('groundMaterial') === 'grass-path-2' ? 'grass_path_2' : 'forest_floor');
       terrain.userData.groundTrial = trial;
       return trial.ready;
     });

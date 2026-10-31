@@ -5,6 +5,8 @@ import { resolve } from 'node:path';
 import { createHash } from 'node:crypto';
 
 const out = resolve(process.argv[2]);
+const port = process.env.GROUND_PORT || '5231';
+const selector = process.env.GROUND_SELECTOR || 'forest-floor';
 mkdirSync(out, { recursive: true });
 const hash = v => createHash('sha256').update(v).digest('hex');
 const report = { viewport: [1600, 900], captures: [], modes: {}, checks: [] };
@@ -38,7 +40,7 @@ async function open(mode, failure) {
     }
     return r.continue();
   });
-  await page.goto(`http://127.0.0.1:5231/?q=high&vegetation=mature&canopy=jacaranda&jacarandaLOD=author-material${mode === 'baseline' || process.env.GROUND_MISSING_CONTROL === '1' ? '' : '&groundMaterial=forest-floor'}${mode === 'opaque-secondary' ? '&jacarandaAA=coverage&jacarandaComposite=opaque-context' : ''}`, { waitUntil: 'domcontentloaded' });
+  await page.goto(`http://127.0.0.1:${port}/?q=high&vegetation=mature&canopy=jacaranda&jacarandaLOD=author-material${mode === 'baseline' || process.env.GROUND_MISSING_CONTROL === '1' ? '' : `&groundMaterial=${selector}`}${mode === 'opaque-secondary' ? '&jacarandaAA=coverage&jacarandaComposite=opaque-context' : ''}`, { waitUntil: 'domcontentloaded' });
   await page.waitForFunction('window.__ready', { timeout: 90000, polling: 100 });
   return page;
 }
@@ -69,7 +71,7 @@ try {
       for (const k of ['geometry','collision','placements','ground']) assert.deepEqual(info[k], report.modes.baseline[k], k);
       assert.deepEqual(info.groups, []);
       assert.equal(info.materials.length,1);
-      assert(info.materials[0].cacheKey.endsWith(':forest-floor-world-blend-v1'));
+      assert(info.materials[0].cacheKey.endsWith(`:${selector}-world-blend-v1`));
       assert.equal(info.materials[0].type, 'MeshStandardMaterial');
       assert.equal(info.materials[0].maps[0][1], 1024);
     }
