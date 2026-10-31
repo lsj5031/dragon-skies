@@ -1,0 +1,143 @@
+{
+  "license": "CC0-1.0",
+  "licensePage": "https://polyhaven.com/license",
+  "legal": "https://creativecommons.org/publicdomain/zero/1.0/",
+  "note": "Only asset files in this directory are deployment candidates. Official previews/site copy stay outside this directory. Fir glTF is metadata-only and not part of runtime study.",
+  "candidates": [
+    {
+      "id": "coast_rocks_02",
+      "page": "https://polyhaven.com/a/coast_rocks_02",
+      "authors": [
+        "Rob Tuytel",
+        "Rico Cilliers"
+      ],
+      "redistributionTerms": "CC0: commercial use, modification, redistribution and inclusion in a sold product allowed; no attribution required. No license acceptance gate/account/payment used. Site copy and official preview renders excluded from CC0 deployment assets.",
+      "downloads": [
+        {
+          "path": "/Users/liu/Code/wingsoffire-cg-asset-env1-20261031/public/asset-trial-env1/coast_rocks_02/coast_rocks_02_2k.gltf",
+          "url": "https://dl.polyhaven.org/file/ph-assets/Models/gltf/2k/coast_rocks_02/coast_rocks_02_2k.gltf",
+          "bytes": 2810,
+          "sha256": "e88d65fbdd495c60078b8e61362e2d02d51916a13f19f37fa861907fde33195e",
+          "upstreamMd5": "d24256d45f6853dc16fb3440b3e0ceab",
+          "md5Verified": true,
+          "evidenceOnly": false
+        },
+        {
+          "path": "/Users/liu/Code/wingsoffire-cg-asset-env1-20261031/public/asset-trial-env1/coast_rocks_02/textures/coast_rocks_02_arm_2k.jpg",
+          "url": "https://dl.polyhaven.org/file/ph-assets/Models/jpg/2k/coast_rocks_02/coast_rocks_02_arm_2k.jpg",
+          "bytes": 2907204,
+          "sha256": "9843167f68c1944285384d19c2ab48813cb05da0adc370c08f541382e61152d0",
+          "upstreamMd5": "7cbf3d0da327b7aa2bcc45f6136d250a",
+          "md5Verified": true,
+          "evidenceOnly": false
+        },
+        {
+          "path": "/Users/liu/Code/wingsoffire-cg-asset-env1-20261031/public/asset-trial-env1/coast_rocks_02/textures/coast_rocks_02_nor_gl_2k.jpg",
+          "url": "https://dl.polyhaven.org/file/ph-assets/Models/jpg/2k/coast_rocks_02/coast_rocks_02_nor_gl_2k.jpg",
+          "bytes": 4117409,
+          "sha256": "8fcab773d0b4e36c26b7ec3d7e3af9944252462e6896e0246fd4483b244b4a38",
+          "upstreamMd5": "0128f9260d57b46ac907d16424d47d26",
+          "md5Verified": true,
+          "evidenceOnly": false
+        },
+        {
+          "path": "/Users/liu/Code/wingsoffire-cg-asset-env1-20261031/public/asset-trial-env1/coast_rocks_02/textures/coast_rocks_02_diff_2k.jpg",
+          "url": "https://dl.polyhaven.org/file/ph-assets/Models/jpg/2k/coast_rocks_02/coast_rocks_02_diff_2k.jpg",
+          "bytes": 3237390,
+          "sha256": "b8a1766dc3c665d2d4de3180d8ee616e4276be538fc7ab804e2b85d8ab2c5c04",
+          "upstreamMd5": "37ca68208844a60a5db2c3db43950fc9",
+          "md5Verified": true,
+          "evidenceOnly": false
+        },
+        {
+          "path": "/Users/liu/Code/wingsoffire-cg-asset-env1-20261031/public/asset-trial-env1/coast_rocks_02/coast_rocks_02.bin",
+          "url": "https://dl.polyhaven.org/file/ph-assets/Models/gltf/8k/coast_rocks_02/coast_rocks_02.bin",
+          "bytes": 35867060,
+          "sha256": "ed06872c8d06f415cde38f6093dc555b175e73b54838f8f16c163c9bdfca05be",
+          "upstreamMd5": "0b9c2ab72446e40154681e87e0916272",
+          "md5Verified": true,
+          "evidenceOnly": false
+        }
+      ],
+      "acquisition": "complete local 2K bundle, actually GLTFLoader-rendered"
+    },
+    {
+      "id": "namaqualand_boulder_02",
+      "page": "https://polyhaven.com/a/namaqualand_boulder_02",
+      "authors": [
+        "Greg Zaal",
+        "Rico Cilliers"
+      ],
+      "redistributionTerms": "CC0: commercial use, modification, redistribution and inclusion in a sold product allowed; no attribution required. No license acceptance gate/account/payment used. Site copy and official preview renders excluded from CC0 deployment assets.",
+      "downloads": [
+        {
+          "path": "/Users/liu/Code/wingsoffire-cg-asset-env1-20261031/public/asset-trial-env1/namaqualand_boulder_02/namaqualand_boulder_02_2k.gltf",
+          "url": "https://dl.polyhaven.org/file/ph-assets/Models/gltf/2k/namaqualand_boulder_02/namaqualand_boulder_02_2k.gltf",
+          "bytes": 2818,
+          "sha256": "e181b722c8c8bd56f98ab8883b283b3cb3c437c372af3b831aec2f94c22fe0f2",
+          "upstreamMd5": "9193646b820fdbc76cb9c3c77f0c5c38",
+          "md5Verified": true,
+          "evidenceOnly": false
+        },
+        {
+          "path": "/Users/liu/Code/wingsoffire-cg-asset-env1-20261031/public/asset-trial-env1/namaqualand_boulder_02/namaqualand_boulder_02.bin",
+          "url": "https://dl.polyhaven.org/file/ph-assets/Models/gltf/8k/namaqualand_boulder_02/namaqualand_boulder_02.bin",
+          "bytes": 2297768,
+          "sha256": "0f6daa7ec9b1a92207c0b09b737ff1eec904aebc1c1eada778afa6e5eacd55c0",
+          "upstreamMd5": "aa8f2212633a07a7e9a805e90977f4fd",
+          "md5Verified": true,
+          "evidenceOnly": false
+        },
+        {
+          "path": "/Users/liu/Code/wingsoffire-cg-asset-env1-20261031/public/asset-trial-env1/namaqualand_boulder_02/textures/namaqualand_boulder_02_diff_2k.jpg",
+          "url": "https://dl.polyhaven.org/file/ph-assets/Models/jpg/2k/namaqualand_boulder_02/namaqualand_boulder_02_diff_2k.jpg",
+          "bytes": 3867934,
+          "sha256": "0f81c51224deb025079f10dad21530e77e42baad541eb766922fe8fc6e46a88e",
+          "upstreamMd5": "0f37f02ceb397383a0d0bddfaef4441d",
+          "md5Verified": true,
+          "evidenceOnly": false
+        },
+        {
+          "path": "/Users/liu/Code/wingsoffire-cg-asset-env1-20261031/public/asset-trial-env1/namaqualand_boulder_02/textures/namaqualand_boulder_02_arm_2k.jpg",
+          "url": "https://dl.polyhaven.org/file/ph-assets/Models/jpg/2k/namaqualand_boulder_02/namaqualand_boulder_02_arm_2k.jpg",
+          "bytes": 2914937,
+          "sha256": "2314bc882e140adba4ee2eae2873f11458b359208b59240a04ae85f2e5766014",
+          "upstreamMd5": "732a68f2aeb07223278987dfcafe83ac",
+          "md5Verified": true,
+          "evidenceOnly": false
+        },
+        {
+          "path": "/Users/liu/Code/wingsoffire-cg-asset-env1-20261031/public/asset-trial-env1/namaqualand_boulder_02/textures/namaqualand_boulder_02_nor_gl_2k.jpg",
+          "url": "https://dl.polyhaven.org/file/ph-assets/Models/jpg/2k/namaqualand_boulder_02/namaqualand_boulder_02_nor_gl_2k.jpg",
+          "bytes": 3919158,
+          "sha256": "3067767374241dec6612ad60cc806cb9e30594f784d74f19a7cda4cdc2d28cc0",
+          "upstreamMd5": "9591cab5cf9658a9eb23da834856a661",
+          "md5Verified": true,
+          "evidenceOnly": false
+        }
+      ],
+      "acquisition": "complete local 2K bundle, actually GLTFLoader-rendered"
+    },
+    {
+      "id": "fir_tree_01",
+      "page": "https://polyhaven.com/a/fir_tree_01",
+      "authors": [
+        "Rob Tuytel",
+        "Rico Cilliers"
+      ],
+      "redistributionTerms": "CC0: commercial use, modification, redistribution and inclusion in a sold product allowed; no attribution required. No license acceptance gate/account/payment used. Site copy and official preview renders excluded from CC0 deployment assets.",
+      "downloads": [
+        {
+          "path": "/Users/liu/Code/wingsoffire-cg-asset-env1-20261031/public/asset-trial-env1/fir_tree_01/fir_tree_01_2k.gltf",
+          "url": "https://dl.polyhaven.org/file/ph-assets/Models/gltf/2k/fir_tree_01/fir_tree_01_2k.gltf",
+          "bytes": 30279,
+          "sha256": "f9a463483151e7e699a7ff0f8e59dbba4a1a26965c5318e5d4c14fc87b82bf6f",
+          "upstreamMd5": "937cc3176a17f40d47d655c54571dbd7",
+          "md5Verified": true,
+          "evidenceOnly": false
+        }
+      ],
+      "acquisition": "metadata-only, not loadable locally; full bundle deliberately deferred"
+    }
+  ]
+}
