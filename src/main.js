@@ -91,6 +91,7 @@ const camRig = {
   look: new THREE.Vector3(),
   vel: new THREE.Vector3(),
   lookVel: new THREE.Vector3(),
+  focus: null,
   t: 0,
 };
 
@@ -102,6 +103,7 @@ function snapCamera() {
   const back = 9.0 + (st.speed ?? 0) * 0.28;
   camRig.pos.copy(st.position).add(new THREE.Vector3(-3.9, 1.7, -back).applyQuaternion(q));
   camRig.look.copy(st.position);
+  camRig.focus = st.position.clone();
   camRig.vel.set(0, 0, 0);
   camRig.lookVel.set(0, 0, 0);
   camRig.mode = 'cinematic';
@@ -161,6 +163,15 @@ function updateCamera(dt, dragon) {
   // The rig follows heading only, never pitch or roll, so the horizon stays put
   // however hard the animal manoeuvres.
   const focus = dragon ? dragon.state.position : new THREE.Vector3(0, 30, 0);
+  // Spring only the composition, not the animal's world-space travel. Otherwise
+  // terrain recovery or touchdown can leave both lens and aim behind the rig.
+  if (cam.focus) {
+    const travel = focus.clone().sub(cam.focus);
+    cam.pos.add(travel);
+    cam.look.add(travel);
+  }
+  if (!cam.focus) cam.focus = focus.clone();
+  else cam.focus.copy(focus);
   const q = new THREE.Quaternion();
   if (dragon) q.setFromAxisAngle(Y_AXIS, dragon.state.heading ?? 0);
   const speed = dragon ? dragon.state.speed : 18;
@@ -186,19 +197,6 @@ function updateCamera(dt, dragon) {
   const acc = desired.clone().sub(cam.pos).multiplyScalar(k).addScaledVector(cam.vel, -damp);
   cam.vel.addScaledVector(acc, dt);
   cam.pos.addScaledVector(cam.vel, dt);
-  // The subject can cross the lagging spring during a steep landing. Merely
-  // moving the desired camera back does not prevent flying inside a wing.
-  const landing = dragon?.instance.flight.landing;
-  if (landing) {
-    const separation = cam.pos.clone().sub(focus);
-    const distance = separation.length();
-    const minimum = 22 * THREE.MathUtils.smoothstep(landing.t, 0, 1);
-    if (distance < minimum && distance > 0.001) {
-      separation.divideScalar(distance);
-      cam.pos.copy(focus).addScaledVector(separation, minimum);
-      cam.vel.addScaledVector(separation, -Math.min(0, cam.vel.dot(separation)));
-    }
-  }
   const camFloor = Math.max(6, map.heightAt(cam.pos.x, cam.pos.z) + 3.2);
   if (cam.pos.y < camFloor) { cam.pos.y = camFloor; cam.vel.y = Math.max(0, cam.vel.y); }
 
@@ -208,12 +206,10 @@ function updateCamera(dt, dragon) {
   const acc2 = ahead.clone().sub(cam.look).multiplyScalar(9).addScaledVector(cam.lookVel, -6);
   cam.lookVel.addScaledVector(acc2, dt);
   cam.look.addScaledVector(cam.lookVel, dt);
-  if (landing) {
-    // At low approach speed, rapid heading corrections can swing the lagged
-    // look target off the animal even after the lens clears the wings.
-    cam.look.copy(focus).addScaledVector(Y_AXIS, 0.7);
-    cam.lookVel.set(0, 0, 0);
-  }
+  // The current posed meshes, not the root or a nominal wingspan, own framing.
+  const bounds = dragon ? new THREE.Box3().setFromObject(dragon.instance.group, true) : null;
+  const center = bounds ? bounds.getCenter(new THREE.Vector3()) : focus;
+  cam.look.sub(center).clampLength(0, 0.45).add(center);
 
   camera.position.copy(cam.pos);
   // a roar rattles the rig
@@ -232,6 +228,40 @@ function updateCamera(dt, dragon) {
   // camera leans with the wing rather than against it.
   const roll = dragon ? -dragon.state.roll * 0.08 : 0;
   camera.rotateZ(roll + Math.sin(cam.t * 0.19) * 0.012);
+  if (bounds && !bounds.isEmpty()) {
+    const corners = [];
+    for (const x of [bounds.min.x, bounds.max.x])
+      for (const y of [bounds.min.y, bounds.max.y])
+        for (const z of [bounds.min.z, bounds.max.z]) corners.push(new THREE.Vector3(x, y, z));
+    const start = camera.position.clone();
+    const horizontal = start.clone().sub(center); horizontal.y = 0;
+    if (horizontal.lengthSq() < 0.001) horizontal.set(0, 0, -1);
+    const tanY = Math.tan(THREE.MathUtils.degToRad(camera.fov * 0.5)) * 0.88;
+    const tanX = tanY * camera.aspect;
+    // If a hillside clips away the distance needed to frame the animal, raise
+    // the viewing direction instead of accepting a lens inside its wings.
+    for (const elevation of [null, 0.5, 1, 2, 4, 16]) {
+      camera.position.copy(elevation === null ? start :
+        center.clone().add(horizontal).addScaledVector(Y_AXIS, horizontal.length() * elevation));
+      camera.lookAt(cam.look);
+      camera.rotateZ(roll + Math.sin(cam.t * 0.19) * 0.012);
+      camera.updateMatrixWorld(true);
+      let retreat = 0;
+      for (const corner of corners) {
+        const p = corner.clone().applyMatrix4(camera.matrixWorldInverse);
+        retreat = Math.max(retreat, Math.abs(p.x) / tanX + p.z,
+          Math.abs(p.y) / tanY + p.z, p.z + camera.near + 0.8);
+      }
+      camera.position.add(new THREE.Vector3(0, 0, retreat).applyQuaternion(camera.quaternion));
+      collision.clipCamera(focus, camera.position);
+      camera.updateMatrixWorld(true);
+      if (corners.every(corner => {
+        const p = corner.clone().project(camera);
+        return Math.abs(p.x) <= 0.9 && Math.abs(p.y) <= 0.9 && p.z > -1 && p.z < 1;
+      })) break;
+    }
+    cam.pos.copy(camera.position);
+  }
 }
 
 // ---------------------------------------------------------------- simulation
