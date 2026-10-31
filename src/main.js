@@ -284,6 +284,7 @@ let eggs = null;
 
 let input = null;
 let tour = null;
+let dragonAssetTrial = null;
 const audio = createAudio({ button: document.getElementById('audio-state') });
 
 function step(dt) {
@@ -315,6 +316,7 @@ function step(dt) {
 }
 
 function render() {
+  dragonAssetTrial?.update(simTime);
   if (!coastShadows?.update(camera)) map.updateShadow?.(dragon);
   sky.update(0, camera);
   renderer.render(scene, camera);
@@ -524,6 +526,12 @@ if (import.meta.env.DEV && params.get('shadows') === 'trial') {
   await map.coast?.ready;
   coastShadows = createCoastShadows({ renderer, scene, camera, sun, sunDir: SUN_DIR, map });
   import.meta.hot?.dispose(() => coastShadows.dispose());
+}
+if (import.meta.env.DEV && params.get('dragonAsset') === 'cethiel' && dragon) {
+  const { createDragonAssetTrial } = await import('./assettrial/dragon32.js');
+  dragonAssetTrial = createDragonAssetTrial({ scene, original: dragon.instance.group, renderer });
+  window.__dragonAssetTrial = dragonAssetTrial;
+  import.meta.hot?.dispose(() => dragonAssetTrial.dispose());
 }
 renderer.compile(scene, camera);
 step(1 / 120);

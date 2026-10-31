@@ -1,0 +1,294 @@
+{
+  "name": "Cethiel's Dragon 3D",
+  "sourcePage": "https://opengameart.org/content/cethiels-dragon-3d",
+  "download": "https://opengameart.org/sites/default/files/dragon_oga.zip",
+  "author": "Cethiel (design) and Drummyfish (3D model, textures, rig, animation)",
+  "license": "CC0-1.0",
+  "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+  "cost": 0,
+  "acquiredAt": "2026-10-31T19:19:59.714002+00:00",
+  "licenseEvidence": "Official author post: I (Drummyfish) have taken the 2D dragon and created a 3D model and a texture out of it, and I release it under CC0. Attribution not required; optionally credit Cethiel and Drummyfish.",
+  "formats": [
+    "Collada 1.4.1",
+    "Wavefront OBJ/MTL",
+    "Blender 2.79b and 2.80"
+  ],
+  "textures": [
+    "dragon.png",
+    "dragon_black.png"
+  ],
+  "rig": "32 joints in each Collada file; skin and actual animation exercised in browser report",
+  "clips": [
+    "idle",
+    "walk",
+    "attack",
+    "die"
+  ],
+  "static": "dragon.dae is rigged but has no animation tracks; explicitly labeled static",
+  "compatibility": "Three.js r180 built-in ColladaLoader, no conversion or dependency installation. Authored ground actions only, no flight/landing/controller adapter.",
+  "changes": "Original archive and all members unchanged. Runtime Z-up conversion by ColladaLoader, uniform scale and centering only. No recolor or procedural anatomy.",
+  "shipping": "Developer-only trial, excluded from production. No replacement or CG acceptance claim.",
+  "files": [
+    {
+      "path": "dragon-2_79b.blend",
+      "bytes": 1501768,
+      "sha256": "54960734585f3d54c29774fea75ef725a9b71a2b95aedce34259368f36a7f6e4",
+      "source": "https://opengameart.org/sites/default/files/dragon_oga.zip",
+      "license": "CC0-1.0",
+      "author": "Cethiel and Drummyfish",
+      "cost": 0,
+      "textures": [],
+      "rig": "Not opened or locally verified; use verified Collada rig instead",
+      "animations": [],
+      "format": "Blender 2.79b",
+      "compatibility": "Source only; no Blender or native GUI used"
+    },
+    {
+      "path": "dragon-2_80.blend",
+      "bytes": 1738528,
+      "sha256": "f761e0f81543872b1fb491f18031d182334518b9f51cd0f781aa10f03745aef7",
+      "source": "https://opengameart.org/sites/default/files/dragon_oga.zip",
+      "license": "CC0-1.0",
+      "author": "Cethiel and Drummyfish",
+      "cost": 0,
+      "textures": [],
+      "rig": "Not opened or locally verified; use verified Collada rig instead",
+      "animations": [],
+      "format": "Blender 2.80",
+      "compatibility": "Source only; no Blender or native GUI used"
+    },
+    {
+      "path": "dragon.dae",
+      "bytes": 235178,
+      "sha256": "46c2f8f1092efd71c945d12873ca8eee905ae619c5bf27339e3c1b0289e73096",
+      "source": "https://opengameart.org/sites/default/files/dragon_oga.zip",
+      "license": "CC0-1.0",
+      "author": "Cethiel and Drummyfish",
+      "cost": 0,
+      "textures": [
+        "dragon.png"
+      ],
+      "rig": {
+        "joints": 32,
+        "skinnedMeshes": 1
+      },
+      "animations": [],
+      "format": "Collada 1.4.1",
+      "compatibility": "Actual Three.js r180 ColladaLoader rendering, no animation, explicitly static"
+    },
+    {
+      "path": "dragon.mtl",
+      "bytes": 238,
+      "sha256": "676ee13e2e8873b579ea87249360e55f7dc6645e22950929170a8aafb4a5eab2",
+      "source": "https://opengameart.org/sites/default/files/dragon_oga.zip",
+      "license": "CC0-1.0",
+      "author": "Cethiel and Drummyfish",
+      "cost": 0,
+      "textures": [
+        "dragon.png"
+      ],
+      "rig": false,
+      "animations": [],
+      "format": "Wavefront MTL",
+      "compatibility": "Material source preserved, not locally rendered"
+    },
+    {
+      "path": "dragon.obj",
+      "bytes": 112375,
+      "sha256": "6a0c31abd2da87935536682c74c8fc76ba794d9e842159c1644fd7309ee751b7",
+      "source": "https://opengameart.org/sites/default/files/dragon_oga.zip",
+      "license": "CC0-1.0",
+      "author": "Cethiel and Drummyfish",
+      "cost": 0,
+      "textures": [
+        "dragon.mtl",
+        "dragon.png"
+      ],
+      "rig": false,
+      "animations": [],
+      "format": "Wavefront OBJ",
+      "compatibility": "Static alternate preserved, not locally rendered"
+    },
+    {
+      "path": "dragon.png",
+      "bytes": 260151,
+      "sha256": "f0489ade499eff7bf08c02b919ec45e28960a045a79d386d4aa1b28a2d802b13",
+      "source": "https://opengameart.org/sites/default/files/dragon_oga.zip",
+      "license": "CC0-1.0",
+      "author": "Cethiel and Drummyfish",
+      "cost": 0,
+      "textures": [],
+      "rig": false,
+      "animations": [],
+      "format": "PNG",
+      "dimensions": [
+        472,
+        420
+      ],
+      "compatibility": "dragon.png decoded and used as sRGB diffuse on author UVs; black alternative retained unused"
+    },
+    {
+      "path": "dragon_attack.dae",
+      "bytes": 126955,
+      "sha256": "ab26541051faa20d39c451234c07985fa61c26ef93a37b2dfea7b85a38adbd94",
+      "source": "https://opengameart.org/sites/default/files/dragon_oga.zip",
+      "license": "CC0-1.0",
+      "author": "Cethiel and Drummyfish",
+      "cost": 0,
+      "textures": [],
+      "rig": {
+        "joints": 32,
+        "skinnedMeshes": 0
+      },
+      "animations": [
+        {
+          "file": "dragon_attack.dae",
+          "name": "attack",
+          "durationSeconds": 1.7083330154418945,
+          "tracks": 96
+        }
+      ],
+      "format": "Collada 1.4.1",
+      "compatibility": "Skeleton-only action. All tracks bind by exact author node names to dragon.dae, exercised in browser"
+    },
+    {
+      "path": "dragon_black.png",
+      "bytes": 202419,
+      "sha256": "864b3cfef4f49a8c07e00c6fc28f0efb501416b9986926bf1d19372c0e238452",
+      "source": "https://opengameart.org/sites/default/files/dragon_oga.zip",
+      "license": "CC0-1.0",
+      "author": "Cethiel and Drummyfish",
+      "cost": 0,
+      "textures": [],
+      "rig": false,
+      "animations": [],
+      "format": "PNG",
+      "dimensions": [
+        472,
+        420
+      ],
+      "compatibility": "Alternative texture preserved, not trialed"
+    },
+    {
+      "path": "dragon_die.dae",
+      "bytes": 140038,
+      "sha256": "8b8294aadcf07f942f8d183b8c62b9af82658c1d90b70b6943eeac6e7cfef734",
+      "source": "https://opengameart.org/sites/default/files/dragon_oga.zip",
+      "license": "CC0-1.0",
+      "author": "Cethiel and Drummyfish",
+      "cost": 0,
+      "textures": [],
+      "rig": {
+        "joints": 32,
+        "skinnedMeshes": 0
+      },
+      "animations": [
+        {
+          "file": "dragon_die.dae",
+          "name": "die",
+          "durationSeconds": 2.5,
+          "tracks": 93
+        }
+      ],
+      "format": "Collada 1.4.1",
+      "compatibility": "Skeleton-only action. All tracks bind by exact author node names to dragon.dae, exercised in browser"
+    },
+    {
+      "path": "dragon_idle.dae",
+      "bytes": 165298,
+      "sha256": "5cc28b7e357ad8a049342e9911c5407359000b82809fbaf330b3ad695d87ab10",
+      "source": "https://opengameart.org/sites/default/files/dragon_oga.zip",
+      "license": "CC0-1.0",
+      "author": "Cethiel and Drummyfish",
+      "cost": 0,
+      "textures": [],
+      "rig": {
+        "joints": 32,
+        "skinnedMeshes": 0
+      },
+      "animations": [
+        {
+          "file": "dragon_idle.dae",
+          "name": "idle",
+          "durationSeconds": 4.25,
+          "tracks": 84
+        }
+      ],
+      "format": "Collada 1.4.1",
+      "compatibility": "Skeleton-only action. All tracks bind by exact author node names to dragon.dae, exercised in browser"
+    },
+    {
+      "path": "dragon_oga.zip",
+      "bytes": 1351111,
+      "sha256": "f6a8c25dd3b2abdb1e7830b0b88f9083052c0750e710e6439eceb320783a57c1",
+      "source": "https://opengameart.org/sites/default/files/dragon_oga.zip",
+      "license": "CC0-1.0",
+      "author": "Cethiel and Drummyfish",
+      "cost": 0,
+      "textures": [],
+      "rig": false,
+      "animations": [],
+      "format": "ZIP archive",
+      "compatibility": "Exact unchanged official source archive, 11 members preserved"
+    },
+    {
+      "path": "dragon_walk.dae",
+      "bytes": 122422,
+      "sha256": "e28564225f1d190baa686195341b0cd5486cc50879d8e3db84eff5b7307fae26",
+      "source": "https://opengameart.org/sites/default/files/dragon_oga.zip",
+      "license": "CC0-1.0",
+      "author": "Cethiel and Drummyfish",
+      "cost": 0,
+      "textures": [],
+      "rig": {
+        "joints": 32,
+        "skinnedMeshes": 0
+      },
+      "animations": [
+        {
+          "file": "dragon_walk.dae",
+          "name": "walk",
+          "durationSeconds": 1.6666669845581055,
+          "tracks": 93
+        }
+      ],
+      "format": "Collada 1.4.1",
+      "compatibility": "Skeleton-only action. All tracks bind by exact author node names to dragon.dae, exercised in browser"
+    }
+  ],
+  "verifiedMesh": {
+    "triangles": 1262,
+    "skinnedMeshes": 1,
+    "bones": 32,
+    "uvSets": 1,
+    "activeDiffuseTexture": "dragon.png"
+  },
+  "verifiedClips": [
+    {
+      "file": "dragon_idle.dae",
+      "name": "idle",
+      "durationSeconds": 4.25,
+      "tracks": 84
+    },
+    {
+      "file": "dragon_walk.dae",
+      "name": "walk",
+      "durationSeconds": 1.6666669845581055,
+      "tracks": 93
+    },
+    {
+      "file": "dragon_attack.dae",
+      "name": "attack",
+      "durationSeconds": 1.7083330154418945,
+      "tracks": 96
+    },
+    {
+      "file": "dragon_die.dae",
+      "name": "die",
+      "durationSeconds": 2.5,
+      "tracks": 93
+    }
+  ],
+  "runtimeAdaptation": "Exact author diffuse texture binding resolved to explicitly fetched/decoded owned texture. All split action tracks map by exact author node names to the same author mesh skeleton UUIDs. No track dropped. Uniform normalization and centering, no geometry or texture recoloring.",
+  "visualDecision": "Acquisition and developer comparison only. Reject as CG/gameplay replacement: 1262-triangle angular silhouette, folded short wings, ground-action pose, no flight clip, head crops in identical warm-dragon camera. Desired Lasqueti/Haupt archive access remains blocked in preserved prior evidence."
+}

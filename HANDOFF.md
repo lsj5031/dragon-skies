@@ -2,6 +2,26 @@
 
 _Last updated: 2026-10-30_
 
+## Dragon32: actual licensed dragon acquired, comparison only
+
+- Acquired the official Cethiel/Drummyfish **CC0** textured dragon ZIP and
+  preserved all eleven original members with exact per-file provenance/hashes.
+  Actual mesh: 1,262 triangles, 32-bone skin, 472×420 diffuse texture.
+- `?q=high&dragonAsset=cethiel` is a default-off, production-excluded developer
+  comparison. Original anatomy/controller/gameplay, Tokyo and world are intact.
+  Actual idle/walk/attack/die skeleton actions bind by exact author joint name;
+  static is explicitly unanimated. No synthetic flight or replacement claim.
+- Matched original 1600×900 whole/head/wing and ordered animated-orbit evidence,
+  lifecycle/failure tests, source hashes and actual image critique are under
+  `/Users/liu/Code/.task-runs/wingsoffire-cg-20261031/A/dragon32`.
+  **Reject as CG/gameplay replacement:** angular low-resolution asset, short
+  folded wings, ground poses and original-head-camera framing mismatch.
+- Details, exact download route, reproduction and retained failures:
+  `tools/dragon32.md`. Focused checks **16/16**, 20 PNGs, integrity, existing
+  controller/bounds regressions and production build pass. Assigned port5262
+  listener is proven and stopped; closure verified. Parent remains sole
+  integrator/publisher; collector/wrapper-owned outputs are untouched.
+
 ## Scene31: acquired complete authored street scene, default-off trial
 
 - Verified trusted local continuation on `cg/scene31-20261101` from
