@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { createCollision } from './collision.js';
 
 const sourceFiles = [
   new URL('./assets/pine_sapling_small/pine_sapling_small_1k.gltf', import.meta.url).href,
@@ -39,19 +40,52 @@ function release(root) {
   for (const resource of resources) resource.dispose();
 }
 
-// Deliberately opt-in: existing trees have no trunk collision either. New trunk
-// fit and sustained frame cost need independent acceptance before release.
+// Dev-only sample. Only the exact mature trunk is solid, never branch cards,
+// foliage or a crown/footprint proxy. Saplings retain their original policy.
 export function createCoastalVegetation({ heightAt, timeoutMs = 5000, useOriginal = false, mature = false }) {
   const files = mature ? matureFiles : useOriginal ? sourceFiles : lodFiles;
   const group = new THREE.Group();
   group.name = 'coastal-vegetation-trial';
+  group.visible = !mature;
   const state = { status: 'loading', geometry: mature ? 'mature-simplified' : useOriginal ? 'source' : 'simplified', placements: [], collision: 'unchanged, trees excluded by existing collision policy' };
   const controller = new AbortController();
   let cancelled = false, source;
+  let unregister;
+  const register = async ({ collision, marks, rocks, map }) => {
+    await collision.assetsReady;
+    if (!mature || state.status !== 'loaded' || unregister) return;
+    const trunks = [];
+    group.updateMatrixWorld(true);
+    group.traverse(o => {
+      if (o.isMesh && o.material?.name === 'fir_tree_01_trunk_c') trunks.push(o);
+    });
+    if (trunks.length !== 1) throw new Error('Expected exactly one authored mature trunk');
+    // The existing index is immutable. Rebuild via its public factory rather
+    // than patching private buckets or introducing a second resolver. Keep the
+    // shared object identity held by flight/camera; only lifecycle resets its
+    // pose history. Clone just the terrain node to avoid rebaking async coast.
+    const terrain = map.terrain.clone(false);
+    terrain.userData = {};
+    terrain.matrixWorld.copy(map.terrain.matrixWorld);
+    const sources = [marks.group, rocks.mesh, ...(map.coast ? [map.coast.group] : [])];
+    const rebuild = owned => {
+      const index = createCollision({ sources: [...sources, ...owned], terrain });
+      Object.defineProperties(collision, Object.getOwnPropertyDescriptors(index));
+    };
+    const before = collision.triCount, start = performance.now();
+    rebuild(trunks);
+    state.collision = { policy: 'exact rendered trunk; branches and foliage passable',
+      triangles: collision.triCount - before, recordBytes: (collision.triCount - before) * 16 * 8,
+      indexBuildMs: performance.now() - start, totalTriangles: collision.triCount,
+      cells: collision.cellCount, components: collision.componentCount };
+    unregister = () => { rebuild([]); unregister = null; };
+    group.visible = true;
+  };
   const dispose = () => {
     if (state.status === 'disposed') return;
     cancelled = true;
     controller.abort();
+    unregister?.();
     if (source) release(source);
     source = null;
     group.clear();
@@ -130,6 +164,6 @@ export function createCoastalVegetation({ heightAt, timeoutMs = 5000, useOrigina
     }
     return state;
   })();
-  group.userData = { state, ready, dispose };
+  group.userData = { state, ready, register, dispose };
   return group;
 }

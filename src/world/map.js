@@ -1079,14 +1079,21 @@ export function createMap({ quality = 'high' } = {}) {
     group.add(coast.group);
     terrain.userData.solidAssets = coast;
   }
-  // Local-only asset trial. Never changes the release forest or collisions.
+  // Local-only asset trial. Never changes the release forest. The mature
+  // sample registers only its trunk once the existing dev world is available.
   if (import.meta.env.DEV && ['trial', 'source', 'mature'].includes(new URLSearchParams(location.search).get('vegetation'))) {
-    group.userData.vegetationReady = import('./coastal-vegetation.js').then(({ createCoastalVegetation }) => {
+    group.userData.vegetationReady = import('./coastal-vegetation.js').then(async ({ createCoastalVegetation }) => {
       const vegetation = createCoastalVegetation({ heightAt,
         useOriginal: new URLSearchParams(location.search).get('vegetation') === 'source',
         mature: new URLSearchParams(location.search).get('vegetation') === 'mature' });
       group.add(vegetation);
-      return vegetation.userData.ready;
+      const state = await vegetation.userData.ready;
+      if (state.status === 'loaded' && new URLSearchParams(location.search).get('vegetation') === 'mature') {
+        while (!window.__world) await new Promise(resolve => setTimeout(resolve, 10));
+        try { await vegetation.userData.register(window.__world); }
+        catch (error) { vegetation.userData.dispose(); throw error; }
+      }
+      return state;
     });
   }
   return {
