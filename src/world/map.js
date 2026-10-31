@@ -670,10 +670,10 @@ export function createMap({ quality = 'high' } = {}) {
     let removed = false;
     const cancelPending = () => { removed = true; };
     terrain.addEventListener('removed', cancelPending);
-    group.userData.groundReady = import('./ground-material-trial.js').then(({ createGroundMaterialTrial }) => {
+    group.userData.groundReady = import('./ground-material-blend.js').then(({ createGroundMaterialBlend }) => {
       terrain.removeEventListener('removed', cancelPending);
       if (removed) return { status: 'disposed' };
-      const trial = createGroundMaterialTrial(terrain);
+      const trial = createGroundMaterialBlend(terrain);
       terrain.userData.groundTrial = trial;
       return trial.ready;
     });
