@@ -110,7 +110,9 @@ function snapCamera() {
   const st = dragon.state;
   const q = new THREE.Quaternion().setFromAxisAngle(Y_AXIS, st.heading ?? 0);
   const back = 9.0 + (st.speed ?? 0) * 0.28;
-  camRig.pos.copy(st.position).add(new THREE.Vector3(-3.9, 1.7, -back).applyQuaternion(q));
+  const framing = import.meta.env.DEV && camRig.framing39;
+  camRig.pos.copy(st.position).add((framing ? new THREE.Vector3(-9, 4.5, -14) :
+    new THREE.Vector3(-3.9, 1.7, -back)).applyQuaternion(q));
   camRig.look.copy(st.position);
   camRig.focus = st.position.clone();
   camRig.vel.set(0, 0, 0);
@@ -172,6 +174,8 @@ function updateCamera(dt, dragon) {
   // The rig follows heading only, never pitch or roll, so the horizon stays put
   // however hard the animal manoeuvres.
   const focus = dragon ? dragon.state.position : new THREE.Vector3(0, 30, 0);
+  const framing = import.meta.env.DEV && cam.framing39;
+  const previous = cam.pos.clone();
   // Spring only the composition, not the animal's world-space travel. Otherwise
   // terrain recovery or touchdown can leave both lens and aim behind the rig.
   if (cam.focus) {
@@ -184,7 +188,7 @@ function updateCamera(dt, dragon) {
   const q = new THREE.Quaternion();
   if (dragon) q.setFromAxisAngle(Y_AXIS, dragon.state.heading ?? 0);
   const speed = dragon ? dragon.state.speed : 18;
-  const fov = 35 + THREE.MathUtils.clamp(speed - 16, -3, 8) * 0.25;
+  const fov = framing ? 46 : 35 + THREE.MathUtils.clamp(speed - 16, -3, 8) * 0.25;
   camera.fov += (fov - camera.fov) * (1 - Math.exp(-2.5 * dt));
   camera.updateProjectionMatrix();
 
@@ -193,7 +197,7 @@ function updateCamera(dt, dragon) {
 
   // far enough back that a 13 m wingspan fits the frame — at the old distance
   // a spread wing simply left the picture and read as a ribbon
-  const offset = new THREE.Vector3(
+  const offset = framing ? new THREE.Vector3(-9, 4.5, -14) : new THREE.Vector3(
     -3.9 + drift * 2.2,
     0.9 + high * 1.3,
     -Math.max(9.0 + speed * 0.28, dragon?.instance.flight.landing ? 21 : 0)
@@ -218,7 +222,11 @@ function updateCamera(dt, dragon) {
   // The current posed meshes, not the root or a nominal wingspan, own framing.
   const bounds = dragon ? new THREE.Box3().setFromObject(dragon.instance.group, true) : null;
   const center = bounds ? bounds.getCenter(new THREE.Vector3()) : focus;
-  cam.look.sub(center).clampLength(0, 0.45).add(center);
+  if (framing) {
+    // Keep the animal off the travel corridor without a time-varying orbit.
+    const composition = center.clone().add(new THREE.Vector3(1.5, 0, 2.5).applyQuaternion(q));
+    cam.look.sub(composition).clampLength(0, 0.45).add(composition);
+  } else cam.look.sub(center).clampLength(0, 0.45).add(center);
 
   camera.position.copy(cam.pos);
   // a roar rattles the rig
@@ -249,7 +257,7 @@ function updateCamera(dt, dragon) {
     const tanX = tanY * camera.aspect;
     // If a hillside clips away the distance needed to frame the animal, raise
     // the viewing direction instead of accepting a lens inside its wings.
-    for (const elevation of [null, 0.5, 1, 2, 4, 16]) {
+    for (const elevation of (framing ? [null] : [null, 0.5, 1, 2, 4, 16])) {
       camera.position.copy(elevation === null ? start :
         center.clone().add(horizontal).addScaledVector(Y_AXIS, horizontal.length() * elevation));
       camera.lookAt(cam.look);
@@ -268,6 +276,28 @@ function updateCamera(dt, dragon) {
         const p = corner.clone().project(camera);
         return Math.abs(p.x) <= 0.9 && Math.abs(p.y) <= 0.9 && p.z > -1 && p.z < 1;
       })) break;
+    }
+    if (framing) {
+      // Rendered banners/rails can occlude a lens even when they are not
+      // registered as body solids. Keep the same side of those surfaces too.
+      const architecture = map.group.getObjectByName('courtyard35-sponza');
+      const clipSightline = origin => {
+        const delta = camera.position.clone().sub(origin), distance = delta.length();
+        if (!architecture || distance < 0.001) return;
+        const hit = new THREE.Raycaster(origin, delta.normalize(), 0.001, distance + 0.8)
+          .intersectObject(architecture, true)[0];
+        if (hit) camera.position.copy(origin).addScaledVector(delta, Math.max(0, hit.distance - 0.8));
+      };
+      clipSightline(focus);
+      // A clear subject ray is not a clear path between consecutive lenses.
+      // Constrain that path too; never jump over a wall to satisfy framing.
+      collision.clipCamera(previous, camera.position);
+      clipSightline(previous);
+      const lensTravel = previous.distanceTo(camera.position);
+      if (lensTravel > 60 * dt)
+        camera.position.lerpVectors(previous, camera.position, 60 * dt / lensTravel);
+      camera.lookAt(cam.look);
+      camera.rotateZ(roll + Math.sin(cam.t * 0.19) * 0.012);
     }
     cam.pos.copy(camera.position);
   }
