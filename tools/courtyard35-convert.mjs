@@ -43,6 +43,10 @@ function attribute(a, type) {
 obj.traverse(o => {
   if (!o.isMesh) return;
   const geometry = o.geometry, attributes = {};
+  // OBJ texture V starts at the bottom; glTF starts at the top and its loader
+  // deliberately disables texture.flipY. Preserve the author's image mapping.
+  const uv = geometry.attributes.uv;
+  if (uv) for (let i = 0; i < uv.count; i++) uv.setY(i, 1 - uv.getY(i));
   for (const [name, semantic, type] of [['position', 'POSITION', 'VEC3'], ['normal', 'NORMAL', 'VEC3'], ['uv', 'TEXCOORD_0', 'VEC2']])
     if (geometry.attributes[name]) attributes[semantic] = attribute(geometry.attributes[name], type);
   const groups = geometry.groups.length ? geometry.groups : [{ start: 0, count: geometry.attributes.position.count, materialIndex: 0 }];
@@ -64,7 +68,7 @@ g.buffers[0].byteLength = offset;
 writeFileSync(new URL('sponza.bin', base), Buffer.concat(chunks));
 writeFileSync(new URL('sponza.gltf', base), JSON.stringify(g));
 const p = JSON.parse(readFileSync(new URL('PROVENANCE.json', base)));
-p.conversion = { triangles, meshes: g.meshes.length, materials: g.materials.length, textures: g.images, changes: 'OBJLoader preserves positions/normals/UV; MTL Kd/map_Kd to PBR base color; original map_d explicitly packed into derived RGBA base-color PNGs; metallic 0 roughness 0.9; source bump/specular maps retained but not wired (no direct core glTF equivalence).' };
+p.conversion = { triangles, meshes: g.meshes.length, materials: g.materials.length, textures: g.images, changes: 'OBJLoader preserves positions/normals; OBJ UV converted to glTF top-left image origin with (u, 1-v); MTL Kd/map_Kd to PBR base color; original map_d explicitly packed into derived RGBA base-color PNGs; metallic 0 roughness 0.9; source bump/specular maps retained but not wired (no direct core glTF equivalence).' };
 p.derived = ['sponza.bin', 'sponza.gltf', ...g.images.map(i => i.uri).filter(p => !p.startsWith('original/'))].map(path => { const b = readFileSync(new URL(path, base)); return { path, bytes: b.length, sha256: createHash('sha256').update(b).digest('hex') }; });
 writeFileSync(new URL('PROVENANCE.json', base), JSON.stringify(p, null, 2));
 console.log(p.conversion, p.derived);
