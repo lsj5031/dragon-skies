@@ -26,8 +26,15 @@ assert(observed.fixture.hidden.every(o => !o.visible));
 assert.deepEqual(observed.captures.map(c => [c.name, c.state]),
   baseline.captures.map(c => [c.name, c.state]));
 if (observed.status === 'ERROR') {
-  assert(observed.error.startsWith('AssertionError [ERR_ASSERTION]: measurement adapter preserves exact camera/time/actor/control states'),
+  const comparisonError = observed.error.startsWith('AssertionError [ERR_ASSERTION]: measurement adapter preserves exact camera/time/actor/control states');
+  const missingBaseline = observed.error.startsWith(
+    `Error: ENOENT: no such file or directory, open '${resolve(out, 'baseline.json')}'\n`) &&
+    /\n\s+at .*\/tools\/natural-contact27\.mjs:\d+:\d+/.test(observed.error);
+  assert(comparisonError || missingBaseline,
     'only the archived missing-baseline comparison error may be reconciled by exact comparison above');
+  assert.notEqual(baseline.status, 'ERROR', 'replacement baseline must complete');
+  assert.deepEqual(observed.captures.map(c => c.sha256), baseline.captures.map(c => c.sha256),
+    'reconciliation requires exact original image bytes as well as state');
 }
 let sequence = 0;
 const cases = observed.cases.map((c, i) => {
@@ -76,5 +83,6 @@ const report = { evidenceContract: 'PASS', safetyGate: observed.cases.every(c =>
   exactImagePairs: observed.captures.filter((c, i) => c.sha256 === baseline.captures[i].sha256).length,
   playerSteps: sequence, cases,
   limitation: 'Finite fixed steps, one selected posed vertex and production triangle covers; not exact arbitrary-continuous mesh safety.' };
-writeFileSync(resolve(out, 'contract-regression.json'), JSON.stringify(report, null, 2) + '\n');
+writeFileSync(resolve(process.env.NATURAL_CONTACT_CONTRACT_OUTPUT ?? resolve(out, 'contract-regression.json')),
+  JSON.stringify(report, null, 2) + '\n');
 console.log(JSON.stringify(report));

@@ -7,7 +7,7 @@ import { resolve } from 'node:path';
 
 // Evidence only, using landcollision23/wingcontact24's actual fixed-step contract.
 const root = resolve(new URL('..', import.meta.url).pathname);
-const out = resolve(process.argv[2]), origin = 'http://127.0.0.1:5252';
+const out = resolve(process.argv[2]), origin = process.env.NATURAL_CONTACT_ORIGIN ?? 'http://127.0.0.1:5252';
 const mode = process.argv[3] ?? 'observed';
 const clearSuite = process.argv[4] === 'clear';
 const attribution = mode === 'attribution';

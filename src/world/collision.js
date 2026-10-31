@@ -214,6 +214,16 @@ export function createCollision({
   const ground = terrain ? createTerrainEnvelope(terrain) : null;
   const previous = new WeakMap();
   const histories = new WeakMap();
+  // An already-overlapping arrival is not a clear-entry contact. Both solver
+  // stages share one recovery budget, so their alternating projections cannot
+  // turn a trapped body into a multi-metre one-tick relocation.
+  const embedded = new WeakMap(), recoveryLimit = 0.25;
+  const boundRecovery = (f, position) => {
+    const origin = embedded.get(f);
+    if (!origin || origin.distanceToSquared(position) <= recoveryLimit ** 2) return false;
+    position.sub(origin).setLength(recoveryLimit).add(origin);
+    return true;
+  };
   const cells = new Map();
   // Small envelope/camera queries should not scan an entire 24 m district.
   // Keep the coarse index for large recovery and camera searches.
@@ -661,10 +671,17 @@ export function createCollision({
         if (ground) offset.y += Math.max(0, terrainDepth(offset));
       }
     }
+    point.copy(f.position).add(offset);
+    const recoveryLimited = boundRecovery(f, point);
+    if (recoveryLimited) offset.copy(point).sub(f.position);
+    // Truncating a solid response can also truncate its hillside lift. Query
+    // the final covers, not the rejected full correction, before reporting.
+    const terrainResidual = recoveryLimited && ground ? terrainDepth(offset) : 0;
+    recovering ||= terrainResidual >= 1e-4;
     // Hitting the budget is not proof of clearance. Report residual recovery
     // honestly; never label a truncated alternating projection as settled.
     let solidResidual = 0;
-    if (nearSolid && pushes === iterations) {
+    if (nearSolid && (pushes === iterations || recoveryLimited || embedded.has(f))) {
       solidCorrection();
       solidResidual = deepest.length();
       recovering ||= solidResidual >= 1e-4;
@@ -682,7 +699,7 @@ export function createCollision({
       f.targetAlt = Math.max(f.targetAlt, f.position.y);
       f.verticalSpeed = Math.max(0, f.verticalSpeed);
     }
-    return { ms: performance.now() - started, buildMs: built - started, solveMs: performance.now() - built, spheres: coverCount, pushes, bodyPushes, displacement: offset.length(), maxRadius, terrainLift, blocked, recovering, solidResidual };
+    return { ms: performance.now() - started, buildMs: built - started, solveMs: performance.now() - built, spheres: coverCount, pushes, bodyPushes, displacement: offset.length(), maxRadius, terrainLift, blocked, recovering, solidResidual, recoveryLimited, terrainResidual };
   };
 
   const clipCamera = (origin, position, r = 0.8) => {
@@ -742,6 +759,7 @@ export function createCollision({
       f.position.copy(_point).addScaledVector(_dir, radius + 0.002);
       contact = contact ?? { normal: _dir.clone(), depth: radius - d, inside };
     }
+    if (boundRecovery(f, f.position) && contact) contact.recovering = true;
     if (!contact) return null;
 
     const n = contact.normal;
@@ -779,6 +797,9 @@ export function createCollision({
     beginStep: f => {
       if (histories.get(f)?.position.distanceToSquared(f.position) > 1e-8) histories.delete(f);
       previous.set(f, f.position.clone());
+      if (insideAbove(f.position) || nearest(f.position, radius) >= 0)
+        embedded.set(f, f.position.clone());
+      else embedded.delete(f);
     },
     resolve,
     projectSphere,
