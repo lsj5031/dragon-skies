@@ -264,6 +264,20 @@ function updateCamera(dt, dragon) {
       camera.position.copy(angle === null ? start : center.clone().add(
         horizontal.clone().normalize().applyAxisAngle(Y_AXIS, angle[0])
           .addScaledVector(Y_AXIS, angle[1]).normalize().multiplyScalar(offset.length())));
+      fitCamera();
+      if (camera.position.distanceTo(focus) >= landingDistance - 1e-6 && corners.every(corner => {
+        const p = corner.clone().project(camera);
+        return Math.abs(p.x) <= 0.9 && Math.abs(p.y) <= 0.9 && p.z > -1 && p.z < 1;
+      }) && visible()) break;
+    }
+    // Visibility chooses a target, not a discontinuous new camera owner.
+    // Follow its correction at the same rate regardless of fixed-step size;
+    // then reapply the existing lens constraints, not the visibility search.
+    camera.position.lerpVectors(start, camera.position, 1 - Math.exp(-3.4 * dt));
+    fitCamera();
+    cam.pos.copy(camera.position);
+
+    function fitCamera() {
       camera.lookAt(cam.look);
       camera.rotateZ(roll + Math.sin(cam.t * 0.19) * 0.012);
       camera.updateMatrixWorld(true);
@@ -285,12 +299,7 @@ function updateCamera(dt, dragon) {
       camera.position.addScaledVector(back, retreat);
       collision.clipCamera(focus, camera.position);
       camera.updateMatrixWorld(true);
-      if (camera.position.distanceTo(focus) >= landingDistance - 1e-6 && corners.every(corner => {
-        const p = corner.clone().project(camera);
-        return Math.abs(p.x) <= 0.9 && Math.abs(p.y) <= 0.9 && p.z > -1 && p.z < 1;
-      }) && visible()) break;
     }
-    cam.pos.copy(camera.position);
   }
 }
 
