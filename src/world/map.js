@@ -1093,9 +1093,15 @@ export function createMap({ quality = 'high' } = {}) {
     group.add(coast.group);
     terrain.userData.solidAssets = coast;
   }
-  // Local-only asset trial. Never changes the release forest. The mature
-  // sample registers only its trunk once the existing dev world is available.
-  if (import.meta.env.DEV && new URLSearchParams(location.search).get('sceneAsset') === 'continuous-terrain') {
+  // Local-only studies own their temporary visibility, materials and solids.
+  // The default and production world never import these trials.
+  if (import.meta.env.DEV && new URLSearchParams(location.search).get('sceneAsset') === 'natural-vignette') {
+    group.userData.naturalVignetteReady = import('./natural-vignette.js').then(({ createNaturalVignette }) => {
+      const vignette = createNaturalVignette({ heightAt, terrain });
+      group.add(vignette);
+      return vignette.userData.ready;
+    });
+  } else if (import.meta.env.DEV && new URLSearchParams(location.search).get('sceneAsset') === 'continuous-terrain') {
     group.userData.natureKitReady = import('./continuous-terrain-trial.js').then(({ createContinuousTerrainTrial }) => {
       const kit = createContinuousTerrainTrial({ heightAt });
       group.add(kit);
