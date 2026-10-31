@@ -307,10 +307,12 @@ function step(dt) {
 
 function render() {
   map.updateShadow?.(dragon);
+  coastShadows?.update(camera);
   sky.update(0, camera);
   renderer.render(scene, camera);
 }
 
+let coastShadows = null;
 let paused = false;
 
 function advance(realDt) {
@@ -507,6 +509,11 @@ if (params.get('dragon') !== '0') {
   if (headGlb) await dragon.instance.headReady;
 }
 
+if (import.meta.env.DEV && params.get('shadows') === 'trial') {
+  const { createCoastShadows } = await import('./rendering/coast-shadows.js');
+  coastShadows = createCoastShadows({ renderer, sun, sunDir: SUN_DIR, map, dragon });
+  import.meta.hot?.dispose(() => coastShadows.dispose());
+}
 renderer.compile(scene, camera);
 step(1 / 120);
 // the rig springs from wherever it was left; start it already behind the dragon
@@ -522,6 +529,7 @@ if (import.meta.env.DEV) {
   window.__dragon = dragon;
 window.__ready = true;
 window.__three = { scene, camera, renderer, dragon, camRig, THREE };
+window.__coastShadows = coastShadows;
 window.__world = { map, marks, eggs, hud, actions, places: PLACES, regions: REGIONS, ocean, rocks, tour, input, audio, collision };
 window.__advanceFrame = dt => { advance(dt); render(); return simTime; };
 Object.defineProperty(window, '__audio', {
