@@ -469,7 +469,7 @@ export class FlightController {
 
     // terrain is not a suggestion: if a ridge rose under us, ride over it
     const gh = this._groundAt(this.position.x, this.position.z);
-    if (this.position.y < gh + 5.5) {
+    if (!this.collision?.handlesTerrain?.(this) && this.position.y < gh + 5.5) {
       this.position.y = gh + 5.5;
       this.pitch = Math.max(this.pitch, 0.16);
       this.verticalSpeed = Math.max(0, this.verticalSpeed);
