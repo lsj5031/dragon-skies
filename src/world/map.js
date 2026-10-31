@@ -1095,7 +1095,13 @@ export function createMap({ quality = 'high' } = {}) {
   }
   // Local-only studies own their temporary visibility, materials and solids.
   // The default and production world never import these trials.
-  if (import.meta.env.DEV && new URLSearchParams(location.search).get('sceneAsset') === 'natural-vignette') {
+  if (import.meta.env.DEV && new URLSearchParams(location.search).get('sceneAsset') === 'coherent-family') {
+    group.userData.coherentFamilyReady = import('./coherent-family.js').then(({ createCoherentFamily }) => {
+      const family = createCoherentFamily({ terrain });
+      group.add(family);
+      return family.userData.ready;
+    });
+  } else if (import.meta.env.DEV && new URLSearchParams(location.search).get('sceneAsset') === 'natural-vignette') {
     group.userData.naturalVignetteReady = import('./natural-vignette.js').then(({ createNaturalVignette }) => {
       const vignette = createNaturalVignette({ heightAt, terrain });
       group.add(vignette);
