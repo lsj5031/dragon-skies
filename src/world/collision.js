@@ -798,8 +798,23 @@ export function createCollision({
     return contact;
   };
 
+  // A landing surface is below the querying body, not the highest roof in
+  // the district. Reuse the registered triangles and exact closest-point test.
+  const contactHeight = (x, z, ceiling = Infinity) => {
+    let top = ground ? ground.floor(new THREE.Vector3(x, -Infinity, z), 0) : -Infinity;
+    if (top > ceiling) top = -Infinity;
+    for (const t of cells.get(key(Math.floor(x / cell), Math.floor(z / cell))) ?? []) {
+      if (t[10] < 0.5) continue; // walls and downward-facing ceilings cannot support
+      const y = t[1] - (t[9] * (x - t[0]) + t[11] * (z - t[2])) / t[10];
+      if (y <= top || y > ceiling) continue;
+      closestOnTri(t, x, y, z, _q);
+      if (Math.hypot(_q[0] - x, _q[1] - y, _q[2] - z) < 1e-7) top = y;
+    }
+    return top;
+  };
+
   return {
-    contactHeight: (x, z) => ground ? ground.floor(new THREE.Vector3(x, -Infinity, z), 0) : -Infinity,
+    contactHeight,
     handlesTerrain: f => !!ground && previous.has(f),
     beginStep: f => {
       if (histories.get(f)?.position.distanceToSquared(f.position) > 1e-8) histories.delete(f);

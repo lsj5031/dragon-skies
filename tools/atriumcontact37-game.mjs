@@ -1,19 +1,30 @@
 import puppeteer from 'puppeteer-core';
 import assert from 'node:assert/strict';
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, writeFileSync, rmSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { resolve } from 'node:path';
+import { get } from 'node:http';
 
 const out = resolve(process.argv[2]);
 const origin = process.env.ORIGIN;
-assert.equal(origin, 'http://127.0.0.1:5273', 'explicit assigned origin required');
+assert(['http://127.0.0.1:5273','http://127.0.0.1:5275'].includes(origin), 'explicit assigned origin required');
+// Interception reads must not leave Node fetch's pooled sockets/timers alive.
+const sourceText = url => new Promise((resolve, reject) => {
+  get(url, { agent: false }, response => {
+    let body = '';
+    response.setEncoding('utf8');
+    response.on('data', chunk => { body += chunk; });
+    response.on('end', () => response.statusCode === 200 ? resolve(body) : reject(Error(`HTTP ${response.statusCode}`)));
+    response.on('error', reject);
+  }).on('error', reject);
+});
 mkdirSync(out, { recursive: true });
 writeFileSync(resolve(out,'harness.mjs'),readFileSync(new URL(import.meta.url)));
 const hash = b => createHash('sha256').update(b).digest('hex');
 const report = { viewport: [1600,900], renderer: 'headless SwiftShader, trusted DOM keys/click; no GPU/FPS claim',
   sources: {}, captures: [], samples: [], inputs: [] };
 let lastProgress=Date.now();
-for (const p of ['src/world/collision.js','src/main.js','src/dragon/flight.js',
+for (const p of ['src/world/collision.js','src/main.js','src/dragon/flight.js','src/dragon/dragon.js',
   'src/dragon/input.js','src/assettrial/atrium36.js','src/assettrial/courtyard35.js',
   'src/world/coastal-boulders.js',
   'public/courtyard35/PROVENANCE.json','tools/atriumcontact37-game.mjs'])
@@ -23,9 +34,11 @@ assert(readFileSync(new URL('../src/assettrial/courtyard35.js',import.meta.url),
 report.unchangedLoadTimeouts={coast:5000,sponza:15000};
 const save = () => {lastProgress=Date.now();writeFileSync(resolve(out,'game.json'),JSON.stringify(report,null,2)+'\n');};
 const browser = await puppeteer.launch({ executablePath:'/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
+  userDataDir:resolve(out,'owned-browser-profile'),
   headless:true, protocolTimeout:180000,
   args:['--use-angle=swiftshader','--enable-unsafe-swiftshader','--mute-audio'] });
 const watchdog=setInterval(()=>{if(Date.now()-lastProgress>480000)void browser.close();},10000);
+watchdog.unref();
 try {
   const page = await browser.newPage();
   await page.setViewport({width:1600,height:900,deviceScaleFactor:1});
@@ -41,14 +54,15 @@ try {
     if(r.url().includes('/@vite/client')) return void r.respond({status:200,contentType:'application/javascript',
       body:'export const createHotContext=()=>({on(){},accept(){},dispose(){}});'});
     if(new URL(r.url()).pathname==='/src/main.js') {
-      void fetch(r.url()).then(r=>r.text()).then(body=>r.respond({status:200,contentType:'application/javascript',
+      void sourceText(r.url()).then(body=>r.respond({status:200,contentType:'application/javascript',
         // Standalone fixture sequencing: complete the real 5s coast load before
         // expensive software shader compilation. No load timeout is modified.
         body:body.replace('renderer.compile(scene, camera);','await map.coast.ready;\nrenderer.compile(scene, camera);')
+          .replace('window.__setTime = (t) => {','window.__contact37Time = () => simTime;\nwindow.__setTime = (t) => {')
       })).catch(()=>r.abort());return;
     }
     if(new URL(r.url()).pathname==='/src/world/collision.js') {
-      void fetch(r.url()).then(r=>r.text()).then(body=>{
+      void sourceText(r.url()).then(body=>{
         // Observation only: retain exact solver, thresholds and iteration budget.
         body=body.replace('world.saved = saved;', 'world.mesh = o.name; world.range = [s.start,s.end]; world.saved = saved;')
           .replaceAll('if (!(positive&&negative)) return false;',
@@ -189,18 +203,58 @@ try {
     for(let tick=0;tick<ticks;){
       const count=Math.min(process.env.BATCH==='1'?12:1,ticks-tick);
       const elapsed=await page.evaluate(count=>{
-        const before=__setTime(0);
+        const before=__contact37Time();
         if(count===1){__pause(false);__advanceFrame(1/120);__pause(true);}
         // Target between the last two ticks, avoiding floating-point equality
         // causing the existing while(time < target) hook to add a 13th tick.
         else __setTime(before+(count-.5)/120);
-        return __setTime(0)-before;
+        return __contact37Time()-before;
       },count);
       assert(Math.abs(elapsed-count/120)<1e-9,'exact requested fixed-step count');
       tick+=count;
       if(tick===1||tick%12===0||tick===ticks)await snapshot(stage+'-'+String(tick).padStart(3,'0'),tick===ticks);
     }
     for(const key of keys)if(key!=='e')await page.keyboard.up(key);
+  }
+  if (process.env.INTERFACE === '1') {
+    const step = seconds => page.evaluate(seconds => {
+      const before=__contact37Time(); __setTime(before+seconds-.5/120);
+    }, seconds);
+    await page.keyboard.press('e');
+    await step(8);
+    await snapshot('interface-natural-perch',true);
+    assert(report.samples.at(-1).perched,'E naturally perches before interface checks');
+    const before=report.samples.at(-1).position;
+    await page.keyboard.press('e');
+    const takeoff=await page.evaluate(()=>({perched:__dragon.instance.flight.perched,
+      position:__dragon.instance.flight.position.toArray()}));
+    assert(!takeoff.perched);
+    assert.deepEqual(takeoff.position,before,'E takeoff never teleports');
+    await page.keyboard.down('Shift'); await step(.4);
+    await snapshot('interface-takeoff-shift',true);
+    assert(report.samples.at(-1).input.sprint,'actual Shift reaches flight intent');
+    await page.keyboard.up('Shift');
+    await page.keyboard.press('v');
+    const count=await page.evaluate(()=>__world.eggs.collected);
+    await page.keyboard.press('g');
+    assert(await page.evaluate(()=>__world.tour.active&&__dragon.instance.flight.input===__world.tour.input),
+      'G preserves V tour input ownership');
+    assert.equal(await page.evaluate(()=>__world.eggs.collected),count,'no eligible atrium egg invented');
+    await page.keyboard.press('v');
+    const arrival=await page.evaluate(()=>{
+      const f=__dragon.instance.flight,revision=f.arrivalRevision;
+      __travel('scarlet');
+      return {revision:f.arrivalRevision,previous:revision,perched:f.perched,landing:f.landing,
+        blend:__dragon.instance._supportBlend,position:f.position.toArray()};
+    });
+    assert.equal(arrival.revision,arrival.previous+1);
+    assert(!arrival.perched&&!arrival.landing&&arrival.blend===0,'arrival clears old support');
+    report.interface={takeoff,arrival,passed:true};
+    // Arrival is a discontinuity, not an atrium sweep sample. Keep its exact
+    // reset witness and original image separately from the contact sequence.
+    const path=resolve(out,'interface-arrival.png');
+    await page.screenshot({path});
+    report.captures.push({name:'interface-arrival',path,sha256:hash(readFileSync(path)),state:arrival});
   }
   report.trustedEvents=await page.evaluate(()=>__trusted37);
   report.sourceWitnesses=await page.evaluate(()=>{
@@ -237,10 +291,12 @@ finally{
   clearInterval(watchdog);save();
   let timer;
   const closed=await Promise.race([browser.close().then(()=>true),
-    new Promise(r=>{timer=setTimeout(()=>r(false),15000);})]);
+    new Promise(r=>{timer=setTimeout(()=>r(false),15000);timer.unref();})]);
   clearTimeout(timer);
   report.teardown=closed?'closed':'owned headless browser close timed out';
+  report.activeResourcesAfterClose=process.getActiveResourcesInfo();
   if(!closed){await browser.disconnect();browser.process()?.kill('SIGTERM');process.exitCode=1;}
+  if(closed)rmSync(resolve(out,'owned-browser-profile'),{recursive:true,force:true});
   save();
 }
 console.log(JSON.stringify({status:report.status,error:report.error,samples:report.samples.length}));

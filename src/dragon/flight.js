@@ -148,6 +148,8 @@ export class FlightController {
   }
 
   _groundAt(x, z) {
+    const support = this.collision?.contactHeight?.(x, z, this.position.y);
+    if (Number.isFinite(support)) return support;
     return this.ground ? this.ground(x, z) : -40;
   }
 
@@ -271,7 +273,7 @@ export class FlightController {
     this.speed = damp(this.speed, clamp(dist * 0.45, 7, 15), 1.2, dt);
 
     const groundY = this._groundAt(this.position.x, this.position.z);
-    const targetY = Math.max(groundY, L.y) + 2.0;
+    const targetY = Math.max(groundY, L.y) + Math.max(2.0, this.collision?.radius ?? 0) + 0.002;
     this.pitch = damp(this.pitch, clamp((targetY - this.position.y) * 0.09, -0.78, 0.3), 2.4, dt);
     this.roll = damp(this.roll, 0, 2.2, dt);
     if (dist < 18) this.speed = damp(this.speed, 5.5, 1.8, dt);
@@ -323,7 +325,7 @@ export class FlightController {
     c.flapAmp = damp(c.flapAmp, 0.02, 4, dt);
     c.alertness = damp(c.alertness, 0.3, 2, dt);
 
-    const surface = this.collision?.contactHeight;
+    const surface = this.collision ? (x, z) => this._groundAt(x, z) : null;
     let pitch = 0.02, roll = 0;
     if (surface) {
       const x = this.position.x, z = this.position.z;
