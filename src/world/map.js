@@ -917,6 +917,11 @@ export function createMap({ quality = 'high' } = {}) {
       v3.set(148, heightAt(148, 354) - 0.30, 354);
       group.userData.gladeTrial = { original: [x, y - 0.30, z], rim: v3.toArray(),
         policy: 'existing procedural forest remains passable; no solid registration' };
+    } else if (glade && Math.abs(x - 130.54300) < 0.001 && Math.abs(z - 365.82312) < 0.001) {
+      // The remaining 25/50/75% departure rays all witness this one tree.
+      // Join the existing irregular eastern rim, without changing its shape.
+      v3.set(149, heightAt(149, 378) - 0.30, 378);
+      group.userData.gladeDeparture = { original: [x, y - 0.30, z], rim: v3.toArray() };
     } else v3.set(x, y - 0.30, z);
     treeEuler.set((rng() - 0.5) * 0.14, rng() * Math.PI * 2, (rng() - 0.5) * 0.14);
     q.setFromEuler(treeEuler);
