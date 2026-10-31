@@ -26,6 +26,14 @@ if (import.meta.env.DEV) {
   window.__world.map.group.userData.atrium36Ready = ready;
   await ready;
   await window.__world.collision.assetsReady;
+  if (trial?.userData.state.status === 'loaded' &&
+      new URLSearchParams(location.search).get('atriumLight') === 'trial') {
+    const { createAtriumLighting } = await import('./atriumlight37.js');
+    const lighting = createAtriumLighting({ ...window.__three, courtyard: trial,
+      dragon: window.__dragon.instance.group, map: window.__world.map });
+    window.__world.map.group.userData.atriumLight37 = lighting;
+    import.meta.hot?.dispose(() => lighting.dispose());
+  }
   window.__world.map.group.userData.atrium36State = trial?.userData.state ?? { status: 'off' };
   window.__world.map.group.userData.atrium36Enter = enter;
   if (!trial || trial.userData.state.status === 'loaded') enter();
