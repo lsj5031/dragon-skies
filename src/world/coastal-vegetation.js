@@ -45,6 +45,10 @@ const authorLodFiles = [
   new URL('./assets/jacaranda_tree_author_lod1/jacaranda_tree_author_lod1.bin', import.meta.url).href,
   ...broadleafFiles.slice(2),
 ];
+const authorMaterialFiles = [
+  ...authorLodFiles,
+  new URL('./assets/jacaranda_tree_author_material/jacaranda_tree_leaves_alpha_1k.png', import.meta.url).href,
+];
 
 function release(root) {
   const resources = new Set();
@@ -64,6 +68,7 @@ export function createCoastalVegetation({ heightAt, timeoutMs = 5000, useOrigina
   const broadleaf = import.meta.env.DEV && mature &&
     new URLSearchParams(location.search).get('canopy') === 'jacaranda';
   const authorLod = broadleaf && new URLSearchParams(location.search).get('jacarandaLOD') === 'author1';
+  const authorMaterial = broadleaf && new URLSearchParams(location.search).get('jacarandaLOD') === 'author-material';
   const files = mature ? matureFiles : useOriginal ? sourceFiles : lodFiles;
   const group = new THREE.Group();
   group.name = 'coastal-vegetation-trial';
@@ -71,6 +76,7 @@ export function createCoastalVegetation({ heightAt, timeoutMs = 5000, useOrigina
   const state = { status: 'loading', geometry: mature ? 'mature-simplified' : useOriginal ? 'source' : 'simplified', placements: [], collision: 'unchanged, trees excluded by existing collision policy' };
   if (broadleaf) state.geometry = 'one-native-jacaranda-three-control-firs';
   if (authorLod) state.geometry = 'one-author-lod1-jacaranda-three-control-firs';
+  if (authorMaterial) state.geometry = 'one-author-material-jacaranda-three-control-firs';
   const controller = new AbortController();
   let cancelled = false;
   const sourcesLoaded = [];
@@ -176,18 +182,32 @@ export function createCoastalVegetation({ heightAt, timeoutMs = 5000, useOrigina
           if (cancelled) throw new Error('Vegetation load cancelled');
           const json = JSON.parse(new TextDecoder().decode(buffers[0]));
           buffers.slice(1).forEach((buffer, i) => urls.push(URL.createObjectURL(
-            new Blob([buffer], { type: i === 0 ? 'application/octet-stream' : 'image/jpeg' }))));
+            new Blob([buffer], { type: i === 0 ? 'application/octet-stream' : files[i + 1].endsWith('.png') ? 'image/png' : 'image/jpeg' }))));
           json.buffers[0].uri = urls[0];
           json.images.forEach((image, i) => { image.uri = urls[i + 1]; });
           const gltf = await new GLTFLoader().parseAsync(JSON.stringify(json), '');
           if (cancelled) { release(gltf.scene); throw new Error('Vegetation decode cancelled'); }
           sourcesLoaded.push(gltf.scene);
+          if (files === authorMaterialFiles) {
+            const alpha = await new THREE.TextureLoader().loadAsync(urls.at(-1));
+            if (cancelled) { alpha.dispose(); throw new Error('Vegetation alpha decode cancelled'); }
+            alpha.flipY = false;
+            // The trusted Blender material is HASHED/DITHERED, not CLIP.
+            // Use its original linear mask and Three's maintained hash path.
+            gltf.scene.traverse(o => {
+              if (o.material?.name !== 'jacaranda_tree_leaves') return;
+              o.material.alphaMap = alpha;
+              o.material.alphaHash = true;
+              o.material.transparent = false;
+              o.material.needsUpdate = true;
+            });
+          }
           return gltf.scene;
         } finally {
           urls.forEach(url => URL.revokeObjectURL(url));
         }
       };
-      const loaded = await Promise.race([Promise.all((mature ? [files, lodFiles, ...(broadleaf ? [authorLod ? authorLodFiles : broadleafFiles] : [])] : [files]).map(load)), new Promise((_, reject) => {
+      const loaded = await Promise.race([Promise.all((mature ? [files, lodFiles, ...(broadleaf ? [authorMaterial ? authorMaterialFiles : authorLod ? authorLodFiles : broadleafFiles] : [])] : [files]).map(load)), new Promise((_, reject) => {
         timer = setTimeout(() => {
           cancelled = true;
           controller.abort();
