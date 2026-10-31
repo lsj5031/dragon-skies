@@ -93,6 +93,7 @@ export class FlightController {
     this.perched = false;
     this.perchY = 0;
     this.landing = null;
+    this.arrivalRevision = 0;
     this.controls = createControls();
     this._target = createControls();
     this.wingScale = 3.4 * scale;   // metres of half-span, used for beat frequency
@@ -100,6 +101,7 @@ export class FlightController {
 
   /** A direct arrival starts a neutral flight, not the old bank/perch/pose. */
   arrive(position, heading) {
+    this.arrivalRevision++;
     this.position.copy(position);
     this.heading = heading;
     this.speed = 16;
