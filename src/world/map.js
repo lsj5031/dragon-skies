@@ -1080,10 +1080,11 @@ export function createMap({ quality = 'high' } = {}) {
     terrain.userData.solidAssets = coast;
   }
   // Local-only asset trial. Never changes the release forest or collisions.
-  if (import.meta.env.DEV && ['trial', 'source'].includes(new URLSearchParams(location.search).get('vegetation'))) {
+  if (import.meta.env.DEV && ['trial', 'source', 'mature'].includes(new URLSearchParams(location.search).get('vegetation'))) {
     group.userData.vegetationReady = import('./coastal-vegetation.js').then(({ createCoastalVegetation }) => {
       const vegetation = createCoastalVegetation({ heightAt,
-        useOriginal: new URLSearchParams(location.search).get('vegetation') === 'source' });
+        useOriginal: new URLSearchParams(location.search).get('vegetation') === 'source',
+        mature: new URLSearchParams(location.search).get('vegetation') === 'mature' });
       group.add(vegetation);
       return vegetation.userData.ready;
     });

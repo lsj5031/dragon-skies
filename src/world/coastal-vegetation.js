@@ -16,6 +16,16 @@ const lodFiles = [
   new URL('./assets/pine_sapling_small/pine_sapling_small_lod.bin', import.meta.url).href,
   ...sourceFiles.slice(2),
 ];
+const matureFiles = [
+  new URL('./assets/fir_tree_01/fir_tree_01_c_lod.gltf', import.meta.url).href,
+  new URL('./assets/fir_tree_01/fir_tree_01_c_lod.bin', import.meta.url).href,
+  new URL('./assets/fir_tree_01/textures/fir_tree_01_bark_nor_gl_1k.jpg', import.meta.url).href,
+  new URL('./assets/fir_tree_01/textures/fir_tree_01_bark_diff_1k.jpg', import.meta.url).href,
+  new URL('./assets/fir_tree_01/textures/fir_tree_01_bark_arm_1k.jpg', import.meta.url).href,
+  new URL('./assets/fir_tree_01/textures/fir_tree_01_twig_nor_gl_1k.jpg', import.meta.url).href,
+  new URL('./assets/fir_tree_01/textures/fir_tree_01_twig_diff_1k.jpg', import.meta.url).href,
+  new URL('./assets/fir_tree_01/textures/fir_tree_01_twig_arm_1k.jpg', import.meta.url).href,
+];
 
 function release(root) {
   const resources = new Set();
@@ -31,11 +41,11 @@ function release(root) {
 
 // Deliberately opt-in: existing trees have no trunk collision either. New trunk
 // fit and sustained frame cost need independent acceptance before release.
-export function createCoastalVegetation({ heightAt, timeoutMs = 5000, useOriginal = false }) {
-  const files = useOriginal ? sourceFiles : lodFiles;
+export function createCoastalVegetation({ heightAt, timeoutMs = 5000, useOriginal = false, mature = false }) {
+  const files = mature ? matureFiles : useOriginal ? sourceFiles : lodFiles;
   const group = new THREE.Group();
   group.name = 'coastal-vegetation-trial';
-  const state = { status: 'loading', geometry: useOriginal ? 'source' : 'simplified', placements: [], collision: 'unchanged, trees excluded by existing collision policy' };
+  const state = { status: 'loading', geometry: mature ? 'mature-simplified' : useOriginal ? 'source' : 'simplified', placements: [], collision: 'unchanged, trees excluded by existing collision policy' };
   const controller = new AbortController();
   let cancelled = false, source;
   const dispose = () => {
@@ -79,8 +89,8 @@ export function createCoastalVegetation({ heightAt, timeoutMs = 5000, useOrigina
         }, timeoutMs);
       })]);
       // Y-up, meter-scale source. Remove only the supplier's display offsets.
-      // Young growth along the western scan/grass edge, not adult replacements.
-      const placements = [
+      // Separate native mature sample, or the unchanged earlier young growth.
+      const placements = mature ? [[26, 588, 1, 0.3]] : [
         [32.8, 598.8, 1.00, 0.3],
         [31.3, 597.3, 0.90, 1.7],
         [30.7, 595.7, 1.08, 3.4],

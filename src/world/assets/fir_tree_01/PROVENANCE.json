@@ -1,0 +1,184 @@
+{
+  "asset": "Fir Tree 01",
+  "source": "https://polyhaven.com/a/fir_tree_01",
+  "license": "CC0-1.0",
+  "licenseURL": "https://polyhaven.com/license",
+  "authors": {
+    "Rico Cilliers": "Modeling",
+    "Rob Tuytel": "Photography"
+  },
+  "selectedVariant": "Official glTF 1k, smallest complete texture tier",
+  "files": [
+    {
+      "file": "fir_tree_01_1k.gltf",
+      "url": "https://dl.polyhaven.org/file/ph-assets/Models/gltf/1k/fir_tree_01/fir_tree_01_1k.gltf",
+      "bytes": 30279,
+      "sha256": "72e49eefb4ed4db6a8ca5e17fb10980f8463dd300d94589ac774cde95ade7709",
+      "md5": "0a184431efdba9e4bf76900d8d56504d",
+      "officialMD5": "0a184431efdba9e4bf76900d8d56504d"
+    },
+    {
+      "file": "textures/fir_tree_01_bark_nor_gl_1k.jpg",
+      "url": "https://dl.polyhaven.org/file/ph-assets/Models/jpg/1k/fir_tree_01/fir_tree_01_bark_nor_gl_1k.jpg",
+      "bytes": 1137533,
+      "sha256": "6a570ab53ab2249ecdfa93e7d3b9a8a2cb1a8ad391400e5a64c708914779b2c3",
+      "md5": "978d32ec721696e45b38a72411c4edf4",
+      "officialMD5": "978d32ec721696e45b38a72411c4edf4"
+    },
+    {
+      "file": "textures/fir_tree_01_bark_diff_1k.jpg",
+      "url": "https://dl.polyhaven.org/file/ph-assets/Models/jpg/1k/fir_tree_01/fir_tree_01_bark_diff_1k.jpg",
+      "bytes": 776567,
+      "sha256": "a5d25150ba1bee10008c039f98aa3c73b4477a404d6715c511ca9b5b0f4a9077",
+      "md5": "93265c0d9fbd3cf17deabdb68aa8b5e9",
+      "officialMD5": "93265c0d9fbd3cf17deabdb68aa8b5e9"
+    },
+    {
+      "file": "textures/fir_tree_01_bark_arm_1k.jpg",
+      "url": "https://dl.polyhaven.org/file/ph-assets/Models/jpg/1k/fir_tree_01/fir_tree_01_bark_arm_1k.jpg",
+      "bytes": 789264,
+      "sha256": "95d4e9e62cd309fbc38a175e2306379c76c062425b09c0fb72c5b7356a719123",
+      "md5": "4e48a7fa876a1ad47401fe86277a4373",
+      "officialMD5": "4e48a7fa876a1ad47401fe86277a4373"
+    },
+    {
+      "file": "textures/fir_tree_01_trunk_a_nor_gl_1k.jpg",
+      "url": "https://dl.polyhaven.org/file/ph-assets/Models/jpg/1k/fir_tree_01/fir_tree_01_trunk_a_nor_gl_1k.jpg",
+      "bytes": 997355,
+      "sha256": "9d46c05be22de0dcc4af7e3703fde4c7397644b9faeff4914c0469a6bde99caf",
+      "md5": "41b92112b3b9a48eb2e1b4b3562dd937",
+      "officialMD5": "41b92112b3b9a48eb2e1b4b3562dd937"
+    },
+    {
+      "file": "textures/fir_tree_01_trunk_a_diff_1k.jpg",
+      "url": "https://dl.polyhaven.org/file/ph-assets/Models/jpg/1k/fir_tree_01/fir_tree_01_trunk_a_diff_1k.jpg",
+      "bytes": 789806,
+      "sha256": "cfb646cbc4b6cb2db410eb4342174ebe7812a4ae03520491e788722cf1867286",
+      "md5": "304f688bc8212f90a39a3b77f6065ee5",
+      "officialMD5": "304f688bc8212f90a39a3b77f6065ee5"
+    },
+    {
+      "file": "textures/fir_tree_01_trunk_a_arm_1k.jpg",
+      "url": "https://dl.polyhaven.org/file/ph-assets/Models/jpg/1k/fir_tree_01/fir_tree_01_trunk_a_arm_1k.jpg",
+      "bytes": 788967,
+      "sha256": "2e439391e98f427207a7fc180eb262f4c1ab3ca0ef570785ea7352826bac342b",
+      "md5": "e68adf3bf077b1552b5acff7f9d7bebf",
+      "officialMD5": "e68adf3bf077b1552b5acff7f9d7bebf"
+    },
+    {
+      "file": "textures/fir_tree_01_twig_nor_gl_1k.jpg",
+      "url": "https://dl.polyhaven.org/file/ph-assets/Models/jpg/1k/fir_tree_01/fir_tree_01_twig_nor_gl_1k.jpg",
+      "bytes": 472604,
+      "sha256": "d470dc39b1d02bbeba06feb0ad818680ef3c24623b4db597270301a5fb8c9369",
+      "md5": "1ef6c0d7c2dc74cc073a8c33f58f3795",
+      "officialMD5": "1ef6c0d7c2dc74cc073a8c33f58f3795"
+    },
+    {
+      "file": "textures/fir_tree_01_twig_diff_1k.jpg",
+      "url": "https://dl.polyhaven.org/file/ph-assets/Models/jpg/1k/fir_tree_01/fir_tree_01_twig_diff_1k.jpg",
+      "bytes": 371741,
+      "sha256": "8c0833a10e4fd44498d848cf9e659fe250a3813984cbd679f42430eb98c61fb8",
+      "md5": "d267b1117a5d6dbbbd620bd997fb498e",
+      "officialMD5": "d267b1117a5d6dbbbd620bd997fb498e"
+    },
+    {
+      "file": "textures/fir_tree_01_twig_arm_1k.jpg",
+      "url": "https://dl.polyhaven.org/file/ph-assets/Models/jpg/1k/fir_tree_01/fir_tree_01_twig_arm_1k.jpg",
+      "bytes": 407309,
+      "sha256": "d66c81fc073ee7ea97a76b6da2399769f16944e50ef0e007f09c95619f597c79",
+      "md5": "b0d09189350cb716533c1590fec8f8a4",
+      "officialMD5": "b0d09189350cb716533c1590fec8f8a4"
+    },
+    {
+      "file": "textures/fir_tree_01_trunk_b_nor_gl_1k.jpg",
+      "url": "https://dl.polyhaven.org/file/ph-assets/Models/jpg/1k/fir_tree_01/fir_tree_01_trunk_b_nor_gl_1k.jpg",
+      "bytes": 915273,
+      "sha256": "5e498ee6fee29437196085620c978346ba6731edad8bfc2a2642868f8bf64efe",
+      "md5": "310666823cba305dd25d1494fbe73877",
+      "officialMD5": "310666823cba305dd25d1494fbe73877"
+    },
+    {
+      "file": "textures/fir_tree_01_trunk_b_diff_1k.jpg",
+      "url": "https://dl.polyhaven.org/file/ph-assets/Models/jpg/1k/fir_tree_01/fir_tree_01_trunk_b_diff_1k.jpg",
+      "bytes": 687662,
+      "sha256": "9d39263a9243a4b6cd669de5e3a504eae32d52f5ab48e471cad5f7e52e052508",
+      "md5": "00ad0c0643a4e6b34914b8ac05cc28cb",
+      "officialMD5": "00ad0c0643a4e6b34914b8ac05cc28cb"
+    },
+    {
+      "file": "textures/fir_tree_01_trunk_b_arm_1k.jpg",
+      "url": "https://dl.polyhaven.org/file/ph-assets/Models/jpg/1k/fir_tree_01/fir_tree_01_trunk_b_arm_1k.jpg",
+      "bytes": 732269,
+      "sha256": "c9e0571b2067cad25a4553119204874e6a5ea3156043cacbd5171155d856cff4",
+      "md5": "2bd8df9326c28b68d8ace5d52adfd4f4",
+      "officialMD5": "2bd8df9326c28b68d8ace5d52adfd4f4"
+    },
+    {
+      "file": "fir_tree_01.bin",
+      "url": "https://dl.polyhaven.org/file/ph-assets/Models/gltf/8k/fir_tree_01/fir_tree_01.bin",
+      "bytes": 478462204,
+      "sha256": "ba2ef15a1061a84c73b0a74643e88c118f801ce1664ca7a25a6a79bcc2c63790",
+      "md5": "26d2bf6d4d2e32d3524e8fa3760f643f",
+      "officialMD5": "26d2bf6d4d2e32d3524e8fa3760f643f"
+    }
+  ],
+  "totalDownloadedBytes": 487358833,
+  "derivative": {
+    "tool": "meshoptimizer 1.0.1 (MIT)",
+    "selectedNode": "fir_tree_01_c_LOD0",
+    "removedDisplayTranslation": [
+      12,
+      0,
+      0
+    ],
+    "scale": 1,
+    "triangles": 83014,
+    "mainPassTriangles": 147846,
+    "binaryBytes": 7496296,
+    "binarySHA256": "d2e73028437f70840c14dac7fa66dff3b3334ccb87c24981bba18d508234b9ab",
+    "gltfSHA256": "8ad55308bcb9ce7bfd7cfbd59aae6fcd34f3d6f84dafb3c083a2d8af3ec335ce",
+    "records": [
+      {
+        "primitive": 0,
+        "material": "fir_tree_01_bark",
+        "beforeTriangles": 9536,
+        "afterTriangles": 4183,
+        "vertices": 2857,
+        "relativeError": 0.0010908178519457579,
+        "meshoptErrorMeters": 0.010147334898626958,
+        "milliseconds": 5.95066700000001
+      },
+      {
+        "primitive": 1,
+        "material": "fir_tree_01_twig",
+        "beforeTriangles": 446074,
+        "afterTriangles": 64832,
+        "vertices": 138121,
+        "relativeError": 0.0006103508058004081,
+        "meshoptErrorMeters": 0.00458878332646942,
+        "milliseconds": 149.131958
+      },
+      {
+        "primitive": 2,
+        "material": "fir_tree_01_dead_branches",
+        "beforeTriangles": 3616,
+        "afterTriangles": 1999,
+        "vertices": 1434,
+        "relativeError": 0.00043891576933674514,
+        "meshoptErrorMeters": 0.002416179874757063,
+        "milliseconds": 1.830459000000019
+      },
+      {
+        "primitive": 3,
+        "material": "fir_tree_01_trunk_c",
+        "beforeTriangles": 46268,
+        "afterTriangles": 12000,
+        "vertices": 6500,
+        "relativeError": 0.00005706532465410419,
+        "meshoptErrorMeters": 0.0007602431136967819,
+        "milliseconds": 11.535750000000007
+      }
+    ],
+    "policy": "Original attributes/materials retained at surviving vertices; extrema locked. No runtime external URLs. Dev only; non-solid trunks block release."
+  }
+}
