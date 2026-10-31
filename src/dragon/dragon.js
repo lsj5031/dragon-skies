@@ -35,7 +35,7 @@ export function setMembraneSun(dir) {
 const MAT = {
   skin: () => createCgSkinMaterial(),
   skinHead: () => createCgSkinHeadMaterial(),
-  membrane: () => createCgMembraneMaterial(_sunUniform),
+  membrane: (rootTissue = false) => createCgMembraneMaterial(_sunUniform, rootTissue),
   bone: () => createCgBoneMaterial(),
   horn: () => createCgKeratinMaterial({ vertexColors: false, color: PAL.dragon.horn }),
   crest: () => createCgCrestMaterial(),
@@ -325,7 +325,7 @@ export function buildHead(skinMat = MAT.skinHead(), hornMat = MAT.horn()) {
     return SKULL[a].map((v, j) => THREE.MathUtils.lerp(v, SKULL[a + 1][j], t));
   });
   const rings = stations.length;
-  const skull = new Tube({ rings, sides: 96, name: 'skull', capStart: true, capEnd: true });
+  const skull = new Tube({ rings, sides: 192, name: 'skull', capStart: true, capEnd: true });
   const path = [], radii = [], radiiY = [], square = [];
   for (const [z, top, h, w, sq] of stations) {
     path.push(new THREE.Vector3(0, top - h, z));
@@ -375,7 +375,11 @@ export function buildHead(skinMat = MAT.skinHead(), hornMat = MAT.horn()) {
     const tipFade = 1 - 0.78 * smoothstep(0.84, 0.925, z);
     for (let j = 0; j < skull.sides; j++) {
       const idx = i * skull.sides + j;
-      const p = skullSurf(z, j / skull.sides * Math.PI * 2).p;
+      const theta = j / skull.sides * Math.PI * 2;
+      // Spend the existing rings' samples on the socket's side plane, where
+      // the superellipse otherwise leaves a wide vertical face polygon.
+      const orbital = smoothstep(0.20, 0.27, z) * (1 - smoothstep(0.40, 0.47, z));
+      const p = skullSurf(z, theta - 0.18 * orbital * Math.sin(4 * theta)).p;
       skullPos.setXYZ(idx, p.x, p.y, p.z);
       if (skullSkin && z > 0.84) {
         skullSkin.setZ(idx, w * tipFade);
@@ -541,6 +545,34 @@ export function buildHead(skinMat = MAT.skinHead(), hornMat = MAT.horn()) {
     [0.004, 0.011, 0.011, 0.010, 0.007, 0.003],
     TOP, SIDE, SIDE, 'keel', 0.004);
 
+  // Recess the existing face, rather than assigning socket volume to a lid
+  // overlay. The same frame seats the cornea below the surrounding hide.
+  const eyeFrames = [-1, 1].map(side => {
+    const origin = skullSurf(0.330, 1.62).p;
+    origin.x *= side;
+    const normal = new THREE.Vector3(side * 0.94, -0.06, 0.34).normalize();
+    const x = new THREE.Vector3(0, 1, 0).cross(normal).normalize();
+    const y = new THREE.Vector3().crossVectors(normal, x).normalize();
+    return { side, origin, normal, x, y };
+  });
+  const socketPoint = new THREE.Vector3(), socketDelta = new THREE.Vector3();
+  for (const { side, origin, normal, x, y } of eyeFrames) {
+    for (let i = 0; i < skullPos.count; i++) {
+      socketPoint.fromBufferAttribute(skullPos, i);
+      if (socketPoint.x * side <= 0 || socketPoint.z < 0.22 || socketPoint.z > 0.44) continue;
+      socketDelta.copy(socketPoint).sub(origin);
+      const sx = socketDelta.dot(x) / 0.043, sy = socketDelta.dot(y) / 0.031;
+      const radius = Math.hypot(sx, sy);
+      if (radius >= 2) continue;
+      const recess = 1 - smoothstep(0.15, 0.90, radius);
+      const brow = Math.exp(-Math.pow((radius - 1.3) / 0.42, 2)) * smoothstep(0, 0.9, sy);
+      const depth = socketDelta.dot(normal);
+      const socketDepth = -0.014 * recess + 0.008 * brow;
+      const socketBlend = 1 - smoothstep(1.05, 2, radius);
+      socketPoint.addScaledVector(normal, (socketDepth - depth) * socketBlend);
+      skullPos.setXYZ(i, socketPoint.x, socketPoint.y, socketPoint.z);
+    }
+  }
   skull.geometry.computeVertexNormals();
   if (sculpt.length) {
     const sculptGeo = mergeGeometries(sculpt, false);
@@ -772,6 +804,11 @@ export function buildHead(skinMat = MAT.skinHead(), hornMat = MAT.horn()) {
         const v = c / (cheekCols - 1);
         tissuePoint.copy(upper).lerp(jawPoint, v);
         tissuePoint.x += side * 0.002 * Math.sin(v * Math.PI) * Math.sin(u * Math.PI);
+        // Round the free mouth corner back toward the hinge, without
+        // extending its attachment across the cheek or covering the jaw.
+        const corner = smoothstep(0.55, 1, u) * Math.sin(v * Math.PI);
+        tissuePoint.z -= 0.022 * corner;
+        tissuePoint.x -= side * 0.006 * corner;
         cheekPos.setXYZ(r * cheekCols + c, tissuePoint.x, tissuePoint.y, tissuePoint.z);
       }
     });
@@ -1097,11 +1134,8 @@ export function buildHead(skinMat = MAT.skinHead(), hornMat = MAT.horn()) {
   nostrilGeo.dispose();
 
   // ---- eyes -------------------------------------------------------------
-  // The eye is a shallow domed almond of iris (a sphere cap, not a disc, so it
-  // has a highlight to catch) sitting inside a tapered skin fold. The fold does the
-  // work: a heavier upper arc hoods the top of the iris, a lighter lower one
-  // closes the bottom, and between them the dark limbus in the texture reads
-  // as a socket. All of the anatomy that was missing from the sticker eye.
+  // A shallow cornea sits inside the sculpted skull socket. The existing lid
+  // is only the aperture margin, not a second mass laid on a smooth face.
   const iTex = irisTexture();
   const irisMat = createCgEyeMaterial(iTex);
   const glintMat = new THREE.MeshBasicMaterial({ color: C('#fffdf4') });
@@ -1169,11 +1203,10 @@ export function buildHead(skinMat = MAT.skinHead(), hornMat = MAT.horn()) {
     // `top` at 0 to `top - 2h` at PI. At 1.22 the socket sat at 8% of the
     // head's depth below the crown — inside the brow, not on the cheek. The
     // painting's eye is a little above mid-depth, which is ~1.6.
-    const surf = skullSurf(0.330, 1.62);
-    surf.p.x *= side;
-    const dir = new THREE.Vector3(side * 0.88, 0.34, 0.30).normalize();
+    const frame = eyeFrames[side < 0 ? 0 : 1];
+    const dir = frame.normal;
     // Seat the flattened cornea at the surface; its lid edge stays below it.
-    const pos = surf.p.clone().addScaledVector(dir, -0.014);
+    const pos = frame.origin.clone().addScaledVector(dir, -0.023);
     // orthonormal basis with +Z out of the socket, +Y up
     const zA = dir.clone();
     const xA = new THREE.Vector3(0, 1, 0).cross(zA).normalize();
@@ -1331,7 +1364,7 @@ export class Dragon {
         ribs: 2, spans: this.rig.WING_SPANS, cols: 12, name: `membraneArm${s}`,
       });
       attachMembraneUv(memArm);
-      const memArmMesh = new THREE.Mesh(memArm.geometry, MAT.membrane());
+      const memArmMesh = new THREE.Mesh(memArm.geometry, MAT.membrane(true));
       memArmMesh.name = `membraneArm${s}`;
       memArmMesh.frustumCulled = false;
       this.group.add(memArmMesh);
@@ -1484,7 +1517,7 @@ export class Dragon {
     // carpal wrist boss, then tapers along the outer leading digit to a fine tip.
     this._leadProfile9 = [0.170, 0.161, 0.156, 0.168, 0.140, 0.119, 0.101, 0.086, 0.072];
     this._leadProfile24 = [
-      0.025, 0.058, 0.090, 0.112, 0.132, 0.146, 0.152, 0.155,
+      0.025, 0.100, 0.155, 0.169, 0.159, 0.142, 0.126, 0.128,
       0.160, 0.168, 0.156, 0.144, 0.134, 0.125, 0.118, 0.122,
       0.104, 0.088, 0.074, 0.062, 0.050, 0.038, 0.027, 0.017,
     ];
@@ -1813,13 +1846,13 @@ export class Dragon {
         _leadStripe24.fill(stripeVal);
         const leadOpts = this._leadOpts24 ??= {
           radii: leadR,
-          radiiY: this._leadRY24 ??= leadR.map((r, k) => r * THREE.MathUtils.lerp(0.32, 0.82, smoothstep(1, 7, k))),
+          radiiY: this._leadRY24 ??= leadR.map((r, k) => r * THREE.MathUtils.lerp(0.38, 0.82, smoothstep(2, 9, k))),
           top: boneTop, side: boneSide, belly: boneDark,
           ramp: k => this._leadRootRamp24[k],
           stripe: _leadStripe24,
         };
         this._leadRootRamp24 ??= leadR.map((_, k) => {
-          const t = smoothstep(1, 7, k);
+          const t = smoothstep(2, 9, k);
           return [[1, C(PAL.dragon.top).lerp(boneTop, t)],
             [0, C(PAL.dragon.flank).lerp(boneSide, t)],
             [-1, C(PAL.dragon.flank).lerp(boneDark, t)]];
