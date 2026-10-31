@@ -1,4 +1,4 @@
-// Usage: node tools/vegetation-mature-optimize.mjs EVIDENCE_DIR MESHOPT_MODULE
+// Usage: node tools/vegetation-mature-optimize.mjs EVIDENCE_DIR MESHOPT_MODULE [VARIANT_INDEX OUTPUT_DIR ACQUIRED_DIR]
 import { readFileSync, writeFileSync, mkdirSync, copyFileSync, appendFileSync } from 'node:fs';
 import { resolve, dirname } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -8,8 +8,12 @@ import assert from 'node:assert/strict';
 const out = resolve(process.argv[2]);
 const { MeshoptSimplifier: simplifier } = await import(pathToFileURL(resolve(process.argv[3])));
 await simplifier.ready;
-const acquired = resolve(out, 'acquired');
-const target = new URL('../src/world/assets/fir_tree_01/', import.meta.url);
+const selected = Number(process.argv[4] ?? 2);
+assert([0, 1, 2].includes(selected), 'Expected official A/B/C variant index');
+const acquired = process.argv[6] ? resolve(process.argv[6]) : resolve(out, 'acquired');
+const target = process.argv[5] ? pathToFileURL(resolve(process.argv[5]) + '/') :
+  new URL('../src/world/assets/fir_tree_01/', import.meta.url);
+const stem = `fir_tree_01_${'abc'[selected]}_lod`;
 mkdirSync(target, { recursive: true });
 const json = JSON.parse(readFileSync(resolve(acquired, 'fir_tree_01_1k.gltf')));
 const binary = readFileSync(resolve(acquired, 'fir_tree_01.bin'));
@@ -30,11 +34,11 @@ function read(id) {
   return new Type(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength));
 }
 const result = structuredClone(json);
-result.nodes = [{ ...json.nodes[2], mesh: 0 }];
+result.nodes = [{ ...json.nodes[selected], mesh: 0 }];
 delete result.nodes[0].translation; // Supplier display offset only, never scale.
-result.scenes = [{ name: 'Mature native-scale fir C', nodes: [0] }];
+result.scenes = [{ name: `Mature native-scale fir ${'ABC'[selected]}`, nodes: [0] }];
 result.scene = 0;
-result.meshes = [structuredClone(json.meshes[2])];
+result.meshes = [structuredClone(json.meshes[selected])];
 result.accessors = []; result.bufferViews = [];
 let offset = 0;
 const chunks = [], records = [];
@@ -55,8 +59,8 @@ function append(array, original) {
   }
   return result.accessors.push(a) - 1;
 }
-log({ stage: 'optimization-start', tool: 'meshoptimizer 1.0.1', selected: json.nodes[2].name, sourceSHA256: hash(binary) });
-for (const [i, primitive] of json.meshes[2].primitives.entries()) {
+log({ stage: 'optimization-start', tool: 'meshoptimizer 1.0.1', selected: json.nodes[selected].name, sourceSHA256: hash(binary) });
+for (const [i, primitive] of json.meshes[selected].primitives.entries()) {
   const position = read(primitive.attributes.POSITION);
   const indices = new Uint32Array(read(primitive.indices));
   const normal = read(primitive.attributes.NORMAL);
@@ -78,7 +82,10 @@ for (const [i, primitive] of json.meshes[2].primitives.entries()) {
     if (extrema[indices[t]] || extrema[indices[t + 1]] || extrema[indices[t + 2]])
       for (let k = 0; k < 3; k++) locked[indices[t + k]] = 1;
   // Supplier double-sided BLEND needles draw twice in Three. Budget for both.
-  const budget = [5000, 65000, 2000, 12000][i];
+  const material = json.materials[primitive.material].name;
+  const budget = material === 'fir_tree_01_twig' ? 65000 :
+    material === 'fir_tree_01_bark' ? 5000 :
+    material === 'fir_tree_01_dead_branches' ? 2000 : 12000;
   const start = performance.now();
   const [reduced, error] = simplifier.simplifyWithAttributes(indices, position, 3, attrs, stride,
     Array(stride).fill(0.1), locked, budget * 3, 0.05, ['Permissive']);
@@ -122,21 +129,21 @@ const imageIds = [...new Set(result.textures.map(t => t.source))];
 result.images = imageIds.map(id => structuredClone(json.images[id]));
 result.textures.forEach(t => { t.source = imageIds.indexOf(t.source); });
 const buffer = Buffer.concat(chunks);
-result.buffers = [{ uri: 'fir_tree_01_c_lod.bin', byteLength: buffer.length }];
+result.buffers = [{ uri: `${stem}.bin`, byteLength: buffer.length }];
 const triangles = records.reduce((n, r) => n + r.afterTriangles, 0);
 const mainPassTriangles = records.reduce((n, r) => n + r.afterTriangles * (r.material === 'fir_tree_01_twig' ? 2 : 1), 0);
 assert(triangles <= 150000);
 assert(mainPassTriangles <= 150000);
-writeFileSync(new URL('fir_tree_01_c_lod.bin', target), buffer);
-writeFileSync(new URL('fir_tree_01_c_lod.gltf', target), JSON.stringify(result));
+writeFileSync(new URL(`${stem}.bin`, target), buffer);
+writeFileSync(new URL(`${stem}.gltf`, target), JSON.stringify(result));
 for (const image of result.images) {
   const path = new URL(image.uri, target);
   mkdirSync(dirname(path.pathname), { recursive: true });
   copyFileSync(resolve(acquired, image.uri), path);
 }
-const provenance = JSON.parse(readFileSync(resolve(out, 'acquisition.json')));
-provenance.derivative = { tool: 'meshoptimizer 1.0.1 (MIT)', selectedNode: json.nodes[2].name,
-  removedDisplayTranslation: json.nodes[2].translation, scale: 1, triangles, mainPassTriangles, binaryBytes: buffer.length,
+const provenance = JSON.parse(readFileSync(resolve(acquired, '../acquisition.json')));
+provenance.derivative = { tool: 'meshoptimizer 1.0.1 (MIT)', selectedNode: json.nodes[selected].name,
+  removedDisplayTranslation: json.nodes[selected].translation, scale: 1, triangles, mainPassTriangles, binaryBytes: buffer.length,
   binarySHA256: hash(buffer), gltfSHA256: hash(Buffer.from(JSON.stringify(result))), records,
   policy: 'Original attributes/materials retained at surviving vertices; extrema locked. No runtime external URLs. Dev only; non-solid trunks block release.' };
 writeFileSync(new URL('PROVENANCE.json', target), JSON.stringify(provenance, null, 2) + '\n');
