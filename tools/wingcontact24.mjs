@@ -6,13 +6,16 @@ import { resolve } from 'node:path';
 import { execFileSync } from 'node:child_process';
 
 const root = resolve(new URL('..', import.meta.url).pathname);
-const out = resolve(process.argv[2]), origin = 'http://127.0.0.1:5246';
+const out = resolve(process.argv[2]), origin = 'http://127.0.0.1:5250';
+const legacyAttribution = process.argv.includes('--legacy-attribution');
 mkdirSync(out, { recursive: true });
 const hash = x => createHash('sha256').update(x).digest('hex');
 const report = { mode: 'Headless Chrome / SwiftShader, no GPU or FPS claim', viewport: [1600, 900],
+  attribution: legacyAttribution ? 'legacy shared flag (superseded)' : 'player identity / synchronous body call',
   sha: execFileSync('git', ['-C', root, 'rev-parse', 'HEAD'], { encoding: 'utf8' }).trim(),
   sources: Object.fromEntries(['src/main.js', 'src/dragon/dragon.js', 'src/dragon/flight.js',
-    'src/world/collision.js', 'src/world/landform-trial.js', 'tools/wingcontact24.mjs']
+    'src/world/collision.js', 'src/world/landform-trial.js', 'tools/wingcontact24.mjs',
+    'tools/player-body-observer.mjs']
     .map(p => [p, hash(readFileSync(resolve(root, p)))])), cases: [], captures: [], errors: [] };
 const provenance = JSON.parse(readFileSync(resolve(root, 'public/asset-trial-env1/PROVENANCE.json')));
 const asset = provenance.candidates.find(a => a.id === 'coast_rocks_02');
@@ -62,7 +65,7 @@ try {
   });
   await page.goto(`${origin}/?q=high&sceneAsset=landform`, { waitUntil: 'domcontentloaded' });
   await page.waitForFunction('window.__ready', { polling: 100, timeout: 90000 });
-  report.fixture = await page.evaluate(async () => {
+  report.fixture = await page.evaluate(async legacyAttribution => {
     const { THREE, renderer, scene, camera } = __three;
     const draw = renderer.render.bind(renderer);
     window.__contactDraw = () => draw(scene, camera); renderer.render = () => {};
@@ -106,6 +109,8 @@ try {
       return { t: __setTime(0), flightTime: f.t, position: f.position.toArray(),
         bodyDistance: collision.nearest(f.position, 50), inside: collision.insideAbove(f.position) };
     };
+    const { observePlayerBody } = await import('/tools/player-body-observer.mjs');
+    const playerBody = observePlayerBody(collision, __dragon.instance.flight, __contactSample);
     window.__contactQuery = (group = __dragon.instance.group) => {
       const f = __dragon.instance.flight;
       const dummy = { position: f.position.clone(), targetAlt: f.targetAlt, pitch: f.pitch,
@@ -113,7 +118,11 @@ try {
       return original(group.clone(true), dummy);
     };
     collision.protectObject = (group, f) => {
+      if (f !== __dragon.instance.flight) return original(group, f);
+      const body = playerBody.take();
       const before = __contactSample();
+      if (body.after.flightTime !== before.flightTime)
+        throw Error('Player body observation does not belong to this posed step');
       group.updateMatrixWorld(true);
       const tip = window.__contactTip;
       let motion;
@@ -138,7 +147,9 @@ try {
         const mesh = group.getObjectByName(tip.mesh);
         tip.previous.fromBufferAttribute(mesh.geometry.attributes.position, tip.vertex).applyMatrix4(mesh.matrixWorld);
       }
-      const record = { before, after: __contactSample(), result, motion, bodyContact: !!window.__contactBodyContact };
+      const record = { before, after: __contactSample(), result, motion, body,
+        legacyBodyContact: !!window.__contactBodyContact,
+        bodyContact: legacyAttribution ? !!window.__contactBodyContact : body.contact };
       if (result.pushes && before.bodyDistance > 3.4) {
         for (const [name, pattern] of [['head', /^(skull|jaw|chin|horns|frill)$/],
           ['wing', /^(membrane|leading|finger|tendon|wingclaw)/]]) {
@@ -153,7 +164,7 @@ try {
       return result;
     };
     return { ...__contactFixture, state: __world.map.coast.state };
-  });
+  }, legacyAttribution);
   save('rendered-fixture-ready');
   for (const spec of [{ name: 'extended-left-wing', side: 1, part: 'wing', gap: 1 },
     { name: 'extended-right-wing', side: -1, part: 'wing', gap: 1 }]) {
@@ -218,7 +229,7 @@ try {
       }, i));
       const contact = await page.evaluate(() => __contactTrace.some(t =>
         !t.bodyContact && t.before.bodyDistance > 3.4 && (t.head?.pushes || t.wing?.pushes)));
-      if ([0, 15, 45].includes(i) || (contact && !item.firstContactFrame)) {
+      if ([0, 1, 2, 15, 45].includes(i) || (contact && !item.firstContactFrame)) {
         if (contact && !item.firstContactFrame) item.firstContactFrame = i;
         const state = await page.evaluate(() => {
           __contactDraw();
