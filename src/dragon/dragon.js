@@ -1729,6 +1729,78 @@ export class Dragon {
     return state;
   }
 
+  _supportPose(j, dt) {
+    const f = this.flight, height = f.collision?.contactHeight;
+    if (!height) return;
+    this._supportBlend = (this._supportBlend ?? 0) +
+      ((f.perched ? 1 : 0) - (this._supportBlend ?? 0)) * (1 - Math.exp(-8 * dt));
+    if (this._supportBlend < 1e-5) return;
+    // Load the forelimb sockets down the chest wall. In the airborne rig the
+    // tucked shoulder sits high inside the torso; retaining that socket while
+    // standing makes the short forelimb unable to clear the keel at full reach.
+    for (const leg of j.legs.slice(0, 2)) {
+      for (const joint of leg.joints) joint.y -= 0.12 * this._supportBlend;
+    }
+    this.group.updateMatrixWorld(true);
+    const world = new THREE.Vector3(), inverse = this.group.matrixWorld.clone().invert();
+    let settling = 0;
+    if (f.perched) {
+      // Forelimbs set the maximum standing height; hind knees flex to share
+      // the load. Include the real chest pivot, not a guessed root offset.
+      let support = Infinity;
+      for (const leg of j.legs.slice(0, 2)) {
+        const [hip, knee, ankle, paw] = leg.joints;
+        world.copy(hip).applyMatrix4(this.group.matrixWorld);
+        const ground = height(world.x, world.z);
+        const reach = (hip.distanceTo(knee) + knee.distanceTo(ankle)) * 0.99 + ankle.distanceTo(paw);
+        support = Math.min(support, ground + 0.03 + reach - (world.y - f.position.y));
+      }
+      if (Number.isFinite(support)) {
+        const dy = (support - f.position.y) * (1 - Math.exp(-4.5 * dt));
+        f.position.y += dy;
+        this.group.position.y += dy;
+        f.state.altitude = f.position.y;
+        settling = Math.max(0, f.position.y - support);
+        this.group.updateMatrixWorld(true);
+        inverse.copy(this.group.matrixWorld).invert();
+      }
+    }
+    for (const leg of j.legs) {
+      const [hip, knee, ankle, paw] = leg.joints;
+      const upper = hip.distanceTo(knee), lower = knee.distanceTo(ankle);
+      const foot = ankle.distanceTo(paw);
+      const target = hip.clone();
+      world.copy(target).applyMatrix4(this.group.matrixWorld);
+      const ground = height(world.x, world.z);
+      if (!Number.isFinite(ground)) continue;
+      // Fit the loaded stance before lowering the root into it. Otherwise a
+      // fully extended hindlimb becomes a collider strut that prevents the
+      // shorter forelimbs ever reaching the ground.
+      world.y = ground + 0.03 + settling;
+      target.copy(world).applyMatrix4(inverse);
+      const end = target.clone().add(new THREE.Vector3(0, foot, 0));
+      const axis = end.clone().sub(hip);
+      const distance = clamp(axis.length(), Math.abs(upper - lower) + 1e-4, upper + lower - 1e-4);
+      axis.normalize();
+      end.copy(hip).addScaledVector(axis, distance);
+      target.copy(end).add(new THREE.Vector3(0, -foot, 0));
+      const along = (upper * upper - lower * lower + distance * distance) / (2 * distance);
+      const bend = knee.clone().sub(hip);
+      bend.addScaledVector(axis, -bend.dot(axis));
+      if (bend.lengthSq() < 1e-8) bend.set(0, 0, 1);
+      bend.normalize();
+      const joint = hip.clone().addScaledVector(axis, along)
+        .addScaledVector(bend, Math.sqrt(Math.max(0, upper * upper - along * along)));
+      knee.lerp(joint, this._supportBlend);
+      ankle.lerp(end, this._supportBlend);
+      paw.lerp(target, this._supportBlend);
+      for (const claw of leg.claws) {
+        claw.pos.copy(paw);
+        claw.quat.slerp(new THREE.Quaternion(), this._supportBlend);
+      }
+    }
+  }
+
   _applyPose(dt) {
     const state = this.flight.state ?? { position: this.flight.position, quaternion: this.flight.quaternion, speed: this.flight.speed };
     const j = this.rig.pose(this.flight.controls, this.flight.t);
@@ -1737,6 +1809,7 @@ export class Dragon {
     const pivot = _posePivot.copy(this._chestOffset).applyQuaternion(state.quaternion);
     this.group.position.copy(state.position).sub(pivot);
     this.group.quaternion.copy(state.quaternion);
+    this._supportPose(j, dt);
 
     // ---------------------------------------------------------- body tube
     const R = this.rig.rings;

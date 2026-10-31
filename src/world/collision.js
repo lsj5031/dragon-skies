@@ -384,9 +384,9 @@ export function createCollision({
   // Refit centres/radii continuously and split oversized patches permanently:
   // folding cannot assign distant unfolded vertices to one giant sphere.
   const coverCache = new WeakMap();
-  const refitPatch = (node, p, idx, leaves) => {
+  const refitPatch = (node, p, idx, leaves, limit = 0.8) => {
     if (node.children) {
-      for (const child of node.children) refitPatch(child, p, idx, leaves);
+      for (const child of node.children) refitPatch(child, p, idx, leaves, limit);
       return;
     }
     const center = node.center.set(0, 0, 0);
@@ -402,11 +402,11 @@ export function createCollision({
       r2 = Math.max(r2, x * x + y * y + z * z);
     }
     node.r = Math.sqrt(r2) + 0.03;
-    if (node.r > 0.8 && node.end - node.start > 3) {
+    if (node.r > limit && node.end - node.start > 3) {
       const mid = node.start + Math.floor((node.end - node.start) / 6) * 3;
       node.children = [makePatch(node.start, mid), makePatch(mid, node.end)];
       for (const child of node.children) child.parent = node;
-      for (const child of node.children) refitPatch(child, p, idx, leaves);
+      for (const child of node.children) refitPatch(child, p, idx, leaves, limit);
     } else leaves.push(node);
   };
   const makePatch = (start, end) => ({ start, end, center: new THREE.Vector3(), r: 0 });
@@ -423,8 +423,9 @@ export function createCollision({
     group.traverseVisible(o => {
       if (!o.isMesh || !o.visible || !o.geometry?.attributes.position) return;
       const p = o.geometry.attributes.position, idx = o.geometry.index;
+      const contactLimb = /^(leg|toe|footclaw)\d/.test(o.name);
       let cached = coverCache.get(o.geometry);
-      if (p.usage === THREE.DynamicDrawUsage || cached?.patches) {
+      if (contactLimb || p.usage === THREE.DynamicDrawUsage || cached?.patches) {
         if (!cached?.patches) {
           const n = idx ? idx.count : p.count;
           cached = { version: -1, patches: [], spheres: [] };
@@ -433,7 +434,11 @@ export function createCollision({
         }
         if (cached.version !== p.version) {
           cached.spheres.length = 0;
-          for (const patch of cached.patches) refitPatch(patch, p, idx, cached.spheres);
+          // Tight support covers preserve complete-triangle containment and
+          // the existing padding, without a coarse belly sphere becoming an
+          // invisible landing pedestal above the posed feet.
+          const limit = contactLimb ? 0.08 : o.name === 'body' ? 0.12 : 0.8;
+          for (const patch of cached.patches) refitPatch(patch, p, idx, cached.spheres, limit);
           cached.version = p.version;
         }
       } else if (!cached || cached.version !== p.version) {
@@ -649,6 +654,7 @@ export function createCollision({
   };
 
   return {
+    contactHeight: (x, z) => ground ? ground.floor(new THREE.Vector3(x, -Infinity, z), 0) : -Infinity,
     handlesTerrain: f => !!ground && previous.has(f),
     beginStep: f => {
       if (histories.get(f)?.position.distanceToSquared(f.position) > 1e-8) histories.delete(f);

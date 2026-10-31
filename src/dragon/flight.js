@@ -186,13 +186,11 @@ export class FlightController {
   }
 
   takeOff() {
-    const g = this._groundAt(this.position.x, this.position.z);
     this.perched = false;
     this.landing = null;
     this.mode = MODE.CLIMB;
     this.burst = 3.0;
     this.speed = Math.max(this.speed, 13);
-    this.position.y = Math.max(this.position.y, g + 4.2);
     this.flapPhase = 0;
     this.nextModeIn = 5;
   }
@@ -209,7 +207,6 @@ export class FlightController {
     this.perchY = top;
     // Keep the approach continuous; only upward ground recovery is immediate.
     // The perched update settles height and pitch alongside the folding rig.
-    this.position.y = Math.max(this.position.y, this.perchY + 1.95);
     this.roll = 0;
     this.speed = 0;
     this.verticalSpeed = 0;
@@ -324,11 +321,24 @@ export class FlightController {
     c.flapAmp = damp(c.flapAmp, 0.02, 4, dt);
     c.alertness = damp(c.alertness, 0.3, 2, dt);
 
-    this.pitch = damp(this.pitch, 0.02, 4.5, dt);
-    this.roll = 0;
+    const surface = this.collision?.contactHeight;
+    let pitch = 0.02, roll = 0;
+    if (surface) {
+      const x = this.position.x, z = this.position.z;
+      const sx = Math.sin(this.heading), sz = Math.cos(this.heading);
+      const fore = surface(x + sx, z + sz), aft = surface(x - sx, z - sz);
+      const left = surface(x + sz, z - sx), right = surface(x - sz, z + sx);
+      if ([fore, aft, left, right].every(Number.isFinite)) {
+        pitch += Math.atan2(fore - aft, 2);
+        roll = -Math.atan2(left - right, 2);
+      }
+    }
+    this.pitch = damp(this.pitch, pitch, 4.5, dt);
+    this.roll = damp(this.roll, roll, 4.5, dt);
     this.speed = 0;
     this.verticalSpeed = 0;
-    this.position.y = damp(this.position.y, this.perchY + 1.95 + Math.sin(t * 0.9) * 0.015, 4.5, dt);
+    // The posed rig owns support height. A fixed root floor cannot account for
+    // different fore/hind reach, the chest pivot, or rendered terrain slopes.
     return this._snapshot();
   }
 
