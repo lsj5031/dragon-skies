@@ -4,6 +4,7 @@ import { mkdirSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 
 const out = resolve(process.argv[2]); mkdirSync(out, { recursive: true });
+const origin = process.env.ORIGIN || 'http://127.0.0.1:5268';
 const report = { renderer: 'headless SwiftShader; no performance claim', modes: {} };
 const browser = await puppeteer.launch({
   executablePath: '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
@@ -31,7 +32,7 @@ try {
       void r.continue();
     });
     await page.setCacheEnabled(true);
-    await page.goto('http://127.0.0.1:5268/courtyard35/ATTRIBUTION.md');
+    await page.goto(`${origin}/courtyard35/ATTRIBUTION.md`);
     await page.evaluate(async () => {
       const base = '/src/world/assets/namaqualand_boulder_02/';
       await Promise.all(['namaqualand_boulder_02_2k.gltf', 'namaqualand_boulder_02.bin',
@@ -41,7 +42,7 @@ try {
           if (path.endsWith('.jpg')) { const image = new Image(); image.src = base + path; await image.decode(); }
         }));
     });
-    await page.goto('http://127.0.0.1:5268/src/assettrial/courtyard35.html?q=high', { waitUntil: 'domcontentloaded' });
+    await page.goto(`${origin}/src/assettrial/courtyard35.html?q=high`, { waitUntil: 'domcontentloaded' });
     await page.waitForFunction('window.__ready', { polling: 100, timeout: 90000 });
     await page.waitForFunction('!!window.__world.map.group.userData.courtyard35Ready', { timeout: 30000 });
     const info = report.modes[mode] = await page.evaluate(async () => {
