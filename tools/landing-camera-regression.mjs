@@ -11,7 +11,8 @@ mkdirSync(out, { recursive: true });
 const root = resolve(import.meta.dirname, '..');
 const hash = x => createHash('sha256').update(x).digest('hex');
 const files = execFileSync('git', ['-C', root, 'ls-files', 'src', 'public', 'tools/artpass.mjs', 'tools/foldtest.mjs'], { encoding: 'utf8' }).trim().split('\n');
-const report = { head: execFileSync('git', ['-C', root, 'rev-parse', 'HEAD'], { encoding: 'utf8' }).trim(),
+const report = { camera13Baseline: process.argv.includes('--camera13'), executed: {},
+  head: execFileSync('git', ['-C', root, 'rev-parse', 'HEAD'], { encoding: 'utf8' }).trim(),
   source: Object.fromEntries(files.map(f => [f, hash(readFileSync(`${root}/${f}`))])), rows: [], errors: [],
   viewport: { width: 1600, height: 900, deviceScaleFactor: 1 } };
 const browser = await puppeteer.launch({
@@ -21,6 +22,29 @@ const browser = await puppeteer.launch({
 try {
   const page = await browser.newPage();
   await page.setViewport(report.viewport);
+  await page.setRequestInterception(true);
+  page.on('request', async req => {
+    const path = new URL(req.url()).pathname;
+    // Keep an in-progress capture on its original bytes during local edits.
+    if (path === '/@vite/client') return req.respond({ status: 200, contentType: 'application/javascript',
+      body: 'export const createHotContext = () => undefined;' });
+    if (!['/src/main.js', '/src/camera.js'].includes(path)) return req.continue();
+    let source = await (await fetch(req.url())).text();
+    if (process.argv.includes('--camera13')) {
+      const authored = execFileSync('git', ['-C', root, 'show',
+        `70db7817a69db49efe17991cd14fa74306a3fff5:${path.slice(1)}`], { encoding: 'utf8' });
+      const imports = [...source.matchAll(/import (.*?) from "(.*?)";/g)];
+      const env = source.match(/import\.meta\.env = .*?;/)?.[0] || '';
+      source = env + '\n' + authored.replace(/import (.*?) from '(.*?)';/g, (line, binding) => {
+        const served = imports.find(m => m[1] === binding);
+        assert(served, `missing Vite import ${binding}`);
+        return `import ${binding} from "${served[2]}";`;
+      });
+    }
+    writeFileSync(`${out}/executed-${path.split('/').at(-1)}`, source);
+    report.executed[path] = hash(source);
+    await req.respond({ status: 200, contentType: 'application/javascript', body: source });
+  });
   // Start before any uncontrolled RAF physics, identical before and after.
   await page.evaluateOnNewDocument(() => { window.requestAnimationFrame = () => 0; });
   page.on('pageerror', e => report.errors.push(e.message));

@@ -34,6 +34,8 @@ try {
   await page.setRequestInterception(true);
   page.on('request', async req => {
     const path = new URL(req.url()).pathname;
+    if (path === '/@vite/client') return req.respond({ status: 200, contentType: 'application/javascript',
+      body: 'export const createHotContext = () => undefined;' });
     if (path !== '/src/main.js') return req.continue();
     const transport = await (await fetch(req.url())).text();
     let source = transport;
