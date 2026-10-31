@@ -219,6 +219,7 @@ export function createCollision({
   // turn a trapped body into a multi-metre one-tick relocation.
   const embedded = new WeakMap(), recoveryLimit = 0.25;
   const recoveries = new WeakMap();
+  const recoveryMotion = new WeakMap();
   const boundRecovery = (f, position) => {
     const origin = embedded.get(f);
     if (!origin || origin.distanceToSquared(position) <= recoveryLimit ** 2) return false;
@@ -521,7 +522,8 @@ export function createCollision({
     group.updateMatrixWorld(true);
     let coverCount = 0, maxRadius = 0;
     let history = histories.get(f);
-    if (!history) histories.set(f, history = { meshes: new WeakMap(), position: f.position.clone() });
+    if (!history) histories.set(f, history = { meshes: new WeakMap(), position: f.position.clone(),
+      arrivalRevision: f.arrivalRevision });
     const a = new THREE.Vector3(), b = a.clone(), c = a.clone(), center = a.clone();
     group.traverseVisible(o => {
       if (!o.isMesh || !o.visible || !o.geometry?.attributes.position) return;
@@ -711,7 +713,12 @@ export function createCollision({
         // restarting the same alternating-projection cycle. No clearance is
         // claimed until the final exact body and complete covers agree.
         const escape = recoveries.get(f)?.direction ?? new THREE.Vector3(0, 1, 0);
-        proposal.copy(escape);
+        // Escape owns the separating component, not all player translation.
+        // resolve saved this tick's integrated, body-sliding motion before
+        // positional pushout. Retain its tangent within the same step ball.
+        proposal.copy(escape).multiplyScalar(recoveryLimit);
+        const motion = recoveryMotion.get(f);
+        if (motion) proposal.add(motion).addScaledVector(escape, -motion.dot(escape));
         recoveries.set(f, { direction: escape, escape: true });
       }
       if (proposal.lengthSq() > 0) {
@@ -815,6 +822,8 @@ export function createCollision({
     f.pitch += dt > 0 ? THREE.MathUtils.clamp(pitch - f.pitch, -0.9 * dt, 0.9 * dt) : pitch - f.pitch;
   };
   const resolve = (f, dt) => {
+    const origin = embedded.get(f);
+    const motion = origin ? f.position.clone().sub(origin) : null;
     let contact = null;
     for (let i = 0; i < iterations; i++) {
       const inside = insideAbove(f.position);
@@ -832,6 +841,10 @@ export function createCollision({
       }
       f.position.copy(_point).addScaledVector(_dir, radius + 0.002);
       contact = contact ?? { normal: _dir.clone(), depth: radius - d, inside };
+    }
+    if (motion) {
+      if (contact) motion.addScaledVector(contact.normal, -Math.min(0, motion.dot(contact.normal)));
+      recoveryMotion.set(f, motion);
     }
     if (boundRecovery(f, f.position) && contact) contact.recovering = true;
     if (!contact) return null;
@@ -869,9 +882,12 @@ export function createCollision({
     contactHeight: (x, z) => ground ? ground.floor(new THREE.Vector3(x, -Infinity, z), 0) : -Infinity,
     handlesTerrain: f => !!ground && previous.has(f),
     beginStep: f => {
-      if (histories.get(f)?.position.distanceToSquared(f.position) > 1e-8) {
+      const history = histories.get(f);
+      if (history && (history.position.distanceToSquared(f.position) > 1e-8 ||
+        history.arrivalRevision !== f.arrivalRevision)) {
         histories.delete(f); recoveries.delete(f);
       }
+      recoveryMotion.delete(f);
       previous.set(f, f.position.clone());
       if (recoveries.has(f) || insideAbove(f.position) || nearest(f.position, radius) >= 0)
         embedded.set(f, f.position.clone());
