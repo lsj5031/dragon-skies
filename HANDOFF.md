@@ -2,6 +2,49 @@
 
 _Last updated: 2026-10-30_
 
+## Scene31: acquired complete authored street scene, default-off trial
+
+- Verified trusted local continuation on `cg/scene31-20261101` from
+  `e2a62f9788579ad8b2eacfef7568b6e01a909fe0`. No remote exists or was used.
+  Existing `node_modules` symlink and all prior assets/evidence are preserved.
+- Acquired the actual 4.1 MB **Littlest Tokyo** GLB from the maintained
+  Three.js r180 example distribution. Embedded per-asset metadata identifies
+  **Glen Fox / glenatron, CC-BY-4.0**; the upstream example independently
+  credits him. All four embedded textures, material wiring, author/source/
+  license links, hashes and legal notices accompany the local asset.
+  Khronos Sponza was rejected because its exact model uses the CryEngine
+  Limited License Agreement, not an assumed repository-wide license.
+- `?q=high&sceneAsset=tokyo` opts into the **actual game**, not a preview board.
+  The complete diorama is normalized to 45m width at x=-425, z=400. Its eight
+  skinned primitives are frozen from actual posed vertices before exact
+  static registration; animation is deliberately stopped. A fitted
+  road-boundary foundation meets unchanged ground. No forest clearing,
+  lighting/camera/gameplay/collision-algorithm change or new dependency.
+- Visibility requires successful release-coast loading and exact registration.
+  Removal/context loss restores the original collision object descriptors,
+  disposes owned resources and removes attribution. The default and production
+  build exclude this trial and acquired bundle.
+- New `tools/scene31-trial.mjs` captures three original 1600×900 views plus
+  five ordered fixed-step flight/orbit frames per baseline/candidate, with
+  matching dragon/controls/camera/light hashes, lifecycle and failure checks.
+  `tools/scene31-safety.mjs` queries actual posed surfaces and tests missing
+  registration and unfrozen-skin negative controls. Headless SwiftShader only.
+  Existing controller and collision-bounds regressions and production build
+  passed; the existing large-chunk warning remains.
+- Cold software-rendered attempts reproduced the existing release-boulder
+  5s timeout and remain in evidence. Final checks explicitly prewarm unchanged
+  real release files before context creation; the timeout and success gate
+  are not weakened. This is not cold-load reliability or GPU/FPS evidence.
+- Full local handoff, reproduction and visual limitations:
+  `tools/scene31.md`. Originals/state/provenance/failures:
+  `/Users/liu/Code/.task-runs/wingsoffire-cg-20261031/A/scene31`.
+  Only port **5260** was used; its owned listener is stopped at handoff.
+- This proves complete coherent scene acquisition and integration only.
+  Modern signage, cat, tram, finite plinth and detail mismatch with the
+  procedural coast remain. **No forest, CG or release acceptance claim.**
+  Parent remains sole integrator/publisher. Collector and wrapper `exit.json`
+  ownership were not changed.
+
 ## Travel support history, 2026-10-31
 
 - Fixed the independent review's natural-perch → Scarlet atlas-travel

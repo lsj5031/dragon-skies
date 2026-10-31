@@ -1,0 +1,543 @@
+{
+  "asset": {
+    "extras": {
+      "author": "glenatron (https://sketchfab.com/glenatron)",
+      "license": "CC-BY-4.0 (http://creativecommons.org/licenses/by/4.0/)",
+      "source": "https://sketchfab.com/models/94b24a60dc1b48248de50bf087c0f042",
+      "title": "Littlest Tokyo"
+    },
+    "generator": "Sketchfab-3.24.2",
+    "version": "2.0"
+  },
+  "downloadURL": "https://raw.githubusercontent.com/mrdoob/three.js/r180/examples/models/gltf/LittlestTokyo.glb",
+  "upstreamCreditURL": "https://github.com/mrdoob/three.js/blob/r180/examples/webgl_animation_keyframes.html",
+  "author": "Glen Fox (glenatron)",
+  "license": "CC-BY-4.0",
+  "licenseURL": "https://creativecommons.org/licenses/by/4.0/",
+  "acquiredUTC": "2026-10-31T18:43:05.721336+00:00",
+  "format": "glTF 2.0 binary, KHR_draco_mesh_compression; embedded PNG/JPEG textures",
+  "images": [
+    {
+      "name": "alpha_baseColor.png",
+      "mimeType": "image/png",
+      "bufferView": 75,
+      "bytes": 191154,
+      "sha256": "8c8448b0ebadb9011687fde41c5cf7d5370642312990bcd84183723c16dee94a",
+      "dimensions": [
+        1024,
+        1024
+      ]
+    },
+    {
+      "name": "metallicRoughness.png",
+      "mimeType": "image/png",
+      "bufferView": 76,
+      "bytes": 503561,
+      "sha256": "9b927c4afecbec6c857b6705883a5dd334498fab4207be752de123bb4d18cbe3",
+      "dimensions": [
+        1024,
+        1024
+      ]
+    },
+    {
+      "name": "interiors_baseColor.jpg",
+      "mimeType": "image/jpeg",
+      "bufferView": 77,
+      "bytes": 31684,
+      "sha256": "68ed74b0e003974607ee06e11cdb3c25432aa862b16bb69a312274f1647cbd93",
+      "dimensions": [
+        512,
+        512
+      ]
+    },
+    {
+      "name": "baseColor.jpg",
+      "mimeType": "image/jpeg",
+      "bufferView": 78,
+      "bytes": 1478945,
+      "sha256": "134c405484c6b7e5f628ca547faf00ce47117ffc3ba4edf1827d1e873bb65480",
+      "dimensions": [
+        4096,
+        4096
+      ]
+    }
+  ],
+  "materials": [
+    {
+      "doubleSided": true,
+      "name": "normal",
+      "occlusionTexture": {
+        "index": 1,
+        "strength": 1,
+        "texCoord": 1
+      },
+      "pbrMetallicRoughness": {
+        "baseColorFactor": [
+          1,
+          1,
+          1,
+          1
+        ],
+        "baseColorTexture": {
+          "index": 3,
+          "texCoord": 0
+        },
+        "metallicFactor": 0,
+        "roughnessFactor": 0.8850104374
+      },
+      "emissiveFactor": [
+        0,
+        0,
+        0
+      ],
+      "alphaMode": "OPAQUE"
+    },
+    {
+      "doubleSided": true,
+      "emissiveFactor": [
+        0,
+        0,
+        0
+      ],
+      "name": "metalmat",
+      "occlusionTexture": {
+        "index": 1,
+        "strength": 1,
+        "texCoord": 1
+      },
+      "pbrMetallicRoughness": {
+        "baseColorFactor": [
+          1,
+          1,
+          1,
+          1
+        ],
+        "baseColorTexture": {
+          "index": 3,
+          "texCoord": 0
+        },
+        "metallicFactor": 1,
+        "roughnessFactor": 0.65
+      },
+      "alphaMode": "OPAQUE"
+    },
+    {
+      "doubleSided": true,
+      "emissiveFactor": [
+        0,
+        0,
+        0
+      ],
+      "name": "Plastic_Soft",
+      "occlusionTexture": {
+        "index": 1,
+        "strength": 1,
+        "texCoord": 1
+      },
+      "pbrMetallicRoughness": {
+        "baseColorFactor": [
+          1,
+          1,
+          1,
+          1
+        ],
+        "baseColorTexture": {
+          "index": 3,
+          "texCoord": 0
+        },
+        "metallicFactor": 0,
+        "roughnessFactor": 0.65
+      },
+      "alphaMode": "OPAQUE"
+    },
+    {
+      "doubleSided": true,
+      "emissiveFactor": [
+        0,
+        0,
+        0
+      ],
+      "name": "paintmat",
+      "occlusionTexture": {
+        "index": 1,
+        "strength": 1,
+        "texCoord": 1
+      },
+      "pbrMetallicRoughness": {
+        "baseColorFactor": [
+          1,
+          1,
+          1,
+          1
+        ],
+        "baseColorTexture": {
+          "index": 3,
+          "texCoord": 0
+        },
+        "metallicFactor": 0,
+        "roughnessFactor": 0.44999999999999996
+      },
+      "alphaMode": "OPAQUE"
+    },
+    {
+      "alphaMode": "BLEND",
+      "doubleSided": true,
+      "emissiveFactor": [
+        0,
+        0,
+        0
+      ],
+      "name": "alpha_glass",
+      "occlusionTexture": {
+        "index": 1,
+        "strength": 1,
+        "texCoord": 1
+      },
+      "pbrMetallicRoughness": {
+        "baseColorFactor": [
+          1,
+          1,
+          1,
+          1
+        ],
+        "baseColorTexture": {
+          "index": 0,
+          "texCoord": 0
+        },
+        "metallicFactor": 0,
+        "roughnessFactor": 0
+      }
+    },
+    {
+      "doubleSided": true,
+      "emissiveFactor": [
+        0,
+        0,
+        0
+      ],
+      "name": "glassmat",
+      "occlusionTexture": {
+        "index": 1,
+        "strength": 1,
+        "texCoord": 1
+      },
+      "pbrMetallicRoughness": {
+        "baseColorFactor": [
+          1,
+          1,
+          1,
+          1
+        ],
+        "baseColorTexture": {
+          "index": 3,
+          "texCoord": 0
+        },
+        "metallicFactor": 0,
+        "roughnessFactor": 0
+      },
+      "alphaMode": "OPAQUE"
+    },
+    {
+      "doubleSided": true,
+      "emissiveFactor": [
+        0,
+        0,
+        0
+      ],
+      "name": "Material_5511",
+      "pbrMetallicRoughness": {
+        "baseColorFactor": [
+          1,
+          1,
+          1,
+          1
+        ],
+        "baseColorTexture": {
+          "index": 3,
+          "texCoord": 0
+        },
+        "metallicFactor": 0,
+        "roughnessFactor": 0.8929713596
+      },
+      "alphaMode": "OPAQUE"
+    },
+    {
+      "alphaMode": "BLEND",
+      "doubleSided": true,
+      "emissiveFactor": [
+        0,
+        0,
+        0
+      ],
+      "name": "Material_5512",
+      "occlusionTexture": {
+        "index": 1,
+        "strength": 1,
+        "texCoord": 1
+      },
+      "pbrMetallicRoughness": {
+        "baseColorFactor": [
+          1,
+          1,
+          1,
+          1
+        ],
+        "baseColorTexture": {
+          "index": 0,
+          "texCoord": 0
+        },
+        "metallicFactor": 0,
+        "roughnessFactor": 0.8929713596
+      }
+    },
+    {
+      "alphaMode": "BLEND",
+      "doubleSided": true,
+      "emissiveFactor": [
+        0,
+        0,
+        0
+      ],
+      "name": "glass_transp",
+      "occlusionTexture": {
+        "index": 1,
+        "strength": 1,
+        "texCoord": 0
+      },
+      "pbrMetallicRoughness": {
+        "baseColorFactor": [
+          0.0134834513,
+          0.0301523768,
+          0.0170321528,
+          0.6663490854
+        ],
+        "metallicFactor": 0,
+        "roughnessFactor": 0
+      }
+    },
+    {
+      "doubleSided": true,
+      "emissiveFactor": [
+        0.1,
+        0.1,
+        0.1
+      ],
+      "emissiveTexture": {
+        "index": 2,
+        "texCoord": 0
+      },
+      "name": "interiors",
+      "pbrMetallicRoughness": {
+        "baseColorFactor": [
+          1,
+          1,
+          1,
+          1
+        ],
+        "baseColorTexture": {
+          "index": 2,
+          "texCoord": 0
+        },
+        "metallicFactor": 0,
+        "roughnessFactor": 0.8929713596
+      },
+      "alphaMode": "OPAQUE"
+    },
+    {
+      "alphaCutoff": 0.369287167,
+      "alphaMode": "MASK",
+      "doubleSided": true,
+      "name": "alpha",
+      "occlusionTexture": {
+        "index": 1,
+        "strength": 1,
+        "texCoord": 1
+      },
+      "pbrMetallicRoughness": {
+        "baseColorFactor": [
+          1,
+          1,
+          1,
+          1
+        ],
+        "baseColorTexture": {
+          "index": 0,
+          "texCoord": 0
+        },
+        "metallicFactor": 1,
+        "roughnessFactor": 0.2909679878
+      },
+      "emissiveFactor": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "doubleSided": false,
+      "name": "outline",
+      "pbrMetallicRoughness": {
+        "baseColorFactor": [
+          0.01361838816699617,
+          0.00878884434078112,
+          0.006248988312423997,
+          1
+        ],
+        "metallicFactor": 0,
+        "roughnessFactor": 1
+      },
+      "emissiveFactor": [
+        0,
+        0,
+        0
+      ],
+      "alphaMode": "OPAQUE"
+    },
+    {
+      "alphaCutoff": 0.4133123242,
+      "alphaMode": "MASK",
+      "doubleSided": true,
+      "emissiveFactor": [
+        0,
+        0,
+        0
+      ],
+      "name": "Material_5516",
+      "occlusionTexture": {
+        "index": 1,
+        "strength": 1,
+        "texCoord": 1
+      },
+      "pbrMetallicRoughness": {
+        "baseColorFactor": [
+          1,
+          1,
+          1,
+          1
+        ],
+        "baseColorTexture": {
+          "index": 0,
+          "texCoord": 0
+        },
+        "metallicFactor": 0,
+        "roughnessFactor": 0.8929713596
+      }
+    },
+    {
+      "alphaCutoff": 0.513941255,
+      "alphaMode": "MASK",
+      "doubleSided": true,
+      "emissiveFactor": [
+        0,
+        0,
+        0
+      ],
+      "name": "alpha_0",
+      "pbrMetallicRoughness": {
+        "baseColorFactor": [
+          1,
+          1,
+          1,
+          1
+        ],
+        "baseColorTexture": {
+          "index": 0,
+          "texCoord": 0
+        },
+        "metallicFactor": 0,
+        "roughnessFactor": 1
+      }
+    },
+    {
+      "alphaMode": "BLEND",
+      "doubleSided": true,
+      "emissiveFactor": [
+        0.5132229415611377,
+        0.3507162538211367,
+        0.3069899931933349
+      ],
+      "name": "Material_5518",
+      "pbrMetallicRoughness": {
+        "baseColorFactor": [
+          1,
+          1,
+          1,
+          0.0458071727
+        ],
+        "baseColorTexture": {
+          "index": 0,
+          "texCoord": 0
+        },
+        "metallicFactor": 0,
+        "roughnessFactor": 1
+      }
+    }
+  ],
+  "meshes": 71,
+  "animations": 1,
+  "changes": "Downloaded GLB and embedded textures unchanged. Runtime: uniform scale to 45m maximum horizontal extent; translation to a naturally level inland coastal shelf at x=-425,z=400; freeze eight skinned primitives using actual authored vertex positions, recompute their normals, do not play the animation; add an original fitted road-boundary foundation, registered with the same exact triangle index. Other author materials and release world/lighting/camera/gameplay unchanged.",
+  "files": [
+    {
+      "file": "ATTRIBUTION.md",
+      "bytes": 1300,
+      "sha256": "6a05413dab9d371147936e613630772722c59d346eba6d661e1396671c2b988a",
+      "source": "Local attribution or CC BY 4.0 legal code"
+    },
+    {
+      "file": "CC-BY-4.0.txt",
+      "bytes": 18656,
+      "sha256": "9e5f1b3c610b9c2da5c313bf81d577a7d1acec686bdb0384edefa6df0f90cd94",
+      "source": "Local attribution or CC BY 4.0 legal code"
+    },
+    {
+      "file": "LittlestTokyo.glb",
+      "bytes": 4133072,
+      "sha256": "8375c2aa6808e28ad1cb9c0d43e1513f57ffd7865244bf66bbbd5bb0e907e06d",
+      "source": "https://raw.githubusercontent.com/mrdoob/three.js/r180/examples/models/gltf/LittlestTokyo.glb"
+    },
+    {
+      "file": "draco/LICENSE",
+      "bytes": 13898,
+      "sha256": "d3709b0fb4b8a94bbb1d02b8a2e484f258b0d9c5c5a01f940391f3fe662cd1a4",
+      "source": "Existing Three.js 0.180.0 Draco glTF decoder, Apache-2.0 (license retrieved from google/draco 1.5.7)"
+    },
+    {
+      "file": "draco/README.md",
+      "bytes": 1489,
+      "sha256": "8b9d277bf5743f4ce8d85d63c16690071b53f81796e877d4d395af943bde02a0",
+      "source": "Existing Three.js 0.180.0 Draco glTF decoder, Apache-2.0 (license retrieved from google/draco 1.5.7)"
+    },
+    {
+      "file": "draco/draco_decoder.wasm",
+      "bytes": 192420,
+      "sha256": "a680d927bed9cb864ddbd63521868891af2bfbe755092761b4837487618df8ac",
+      "source": "Existing Three.js 0.180.0 Draco glTF decoder, Apache-2.0 (license retrieved from google/draco 1.5.7)"
+    },
+    {
+      "file": "draco/draco_wasm_wrapper.js",
+      "bytes": 58456,
+      "sha256": "8bb2952d2ba7d67e1414f8df819410cb0434a666be53f671fff75f68843d76f6",
+      "source": "Existing Three.js 0.180.0 Draco glTF decoder, Apache-2.0 (license retrieved from google/draco 1.5.7)"
+    }
+  ],
+  "sourceTriangles": 141802,
+  "sourceSkins": 1,
+  "sourceNodes": 214,
+  "integration": {
+    "flag": "sceneAsset=tokyo",
+    "default": "off; development only",
+    "origin": [
+      -425,
+      16.219166136174337,
+      400
+    ],
+    "scale": 0.08151545561431423,
+    "originalTriangles": 141802,
+    "frozenSkinnedPrimitives": 8,
+    "foundationTriangles": 4574,
+    "additionalRegisteredTriangles": 146373,
+    "animation": "static authored pose, not played",
+    "releaseWorld": "unchanged",
+    "acceptance": "complete scene proof only; not forest, CG or release accepted"
+  }
+}

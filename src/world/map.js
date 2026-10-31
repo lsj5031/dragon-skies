@@ -1095,7 +1095,13 @@ export function createMap({ quality = 'high' } = {}) {
   }
   // Local-only studies own their temporary visibility, materials and solids.
   // The default and production world never import these trials.
-  if (import.meta.env.DEV && new URLSearchParams(location.search).get('sceneAsset') === 'coherent-family') {
+  if (import.meta.env.DEV && new URLSearchParams(location.search).get('sceneAsset') === 'tokyo') {
+    group.userData.scene31Ready = import('./tokyo-scene-trial.js').then(({ createTokyoSceneTrial }) => {
+      const trial = createTokyoSceneTrial({ heightAt });
+      group.add(trial);
+      return trial.userData.ready;
+    });
+  } else if (import.meta.env.DEV && new URLSearchParams(location.search).get('sceneAsset') === 'coherent-family') {
     group.userData.coherentFamilyReady = import('./coherent-family.js').then(({ createCoherentFamily }) => {
       const family = createCoherentFamily({ terrain });
       group.add(family);
