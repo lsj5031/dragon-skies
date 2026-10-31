@@ -1079,6 +1079,14 @@ export function createMap({ quality = 'high' } = {}) {
     group.add(coast.group);
     terrain.userData.solidAssets = coast;
   }
+  // Local-only asset trial. Never changes the release forest or collisions.
+  if (import.meta.env.DEV && new URLSearchParams(location.search).get('vegetation') === 'trial') {
+    group.userData.vegetationReady = import('./coastal-vegetation.js').then(({ createCoastalVegetation }) => {
+      const vegetation = createCoastalVegetation({ trees });
+      group.add(vegetation);
+      return vegetation.userData.ready;
+    });
+  }
   return {
     group,
     terrain,
