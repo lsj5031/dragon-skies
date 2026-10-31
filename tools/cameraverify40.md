@@ -85,6 +85,27 @@ Entry's blue banner still competes; approach's wing hides the head; perch/
 takeoff feet remain small and overlapping. **Full-CG promotion remains
 REJECTED**, regardless of numeric camera/interaction checks.
 
+## Final exact release result and handoff
+
+The corrected-warmup exact release run exits0 with **source parity PASS**:
+**2884 ticks**, position error **0m**, FOV error **0°**, quaternion error
+**5.551115123125783e-16**. The original strict visibility contract remains
+**EXPECTED FAIL**, with **75/244 blocked frames**, maximum **284/284 crown**
+and **124/124 membrane** samples blocked. This result does not close any
+historical visibility negative.
+
+The new evidence verifier passes: **22 original1600×900 PNGs**, all hashes,
+paired actor-state hashes and unchanged product source. Its candidate
+maximum world lens step is **0.5000000000000168m**, within the unchanged
+0.500001m gate; relative maximum is **0.4249977113521654m**. All16 paired
+originals also match the parent's bounded pair byte-for-byte.
+
+Only owned listener child **53652**, parent53649, was signalled after fresh
+PID/cwd/command/listener assertions. Its expected SIGTERM server exit143 is
+not a test failure. A separate lsof check finds no5279 listener and ps finds
+no53652 process. `ownership.json` records closure. First tools/handoff commit
+is `88d516a`; final results are recorded in this follow-up documentation.
+
 ## Scope and exclusions
 
 Existing parent bounded pair evidence under `A/framing39/bounded/` was read
