@@ -1,0 +1,46 @@
+{
+  "asset": "forest_floor",
+  "author": "eye-candy.xyz",
+  "page": "https://polyhaven.com/a/forest_floor",
+  "license": "CC0-1.0",
+  "licenseURL": "https://polyhaven.com/license",
+  "cost": 0,
+  "resolution": "1024x1024",
+  "tileMeters": 2.1,
+  "channels": {
+    "diff": "sRGB diffuse",
+    "nor_gl": "linear tangent-space OpenGL normal",
+    "arm": "linear R=AO G=roughness B=metalness"
+  },
+  "unusedChannels": [
+    "displacement (intentionally no geometry displacement)",
+    "DX normal (GL used)",
+    "separate AO/roughness (packed ARM used)"
+  ],
+  "downloads": [
+    {
+      "channel": "diff",
+      "file": "forest_floor_diff_1k.jpg",
+      "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/1k/forest_floor/forest_floor_diff_1k.jpg",
+      "bytes": 1329853,
+      "md5": "d67f308e4b8be6a65989e8dc76ec40fe",
+      "sha256": "f12e5adea1741f9eb7a528bfc621f8267885b9530b74c3a8afdb823899bdbf0b"
+    },
+    {
+      "channel": "nor_gl",
+      "file": "forest_floor_nor_gl_1k.jpg",
+      "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/1k/forest_floor/forest_floor_nor_gl_1k.jpg",
+      "bytes": 1380104,
+      "md5": "7cb480d082527766acdf3b6c8cba50f4",
+      "sha256": "681f3de8c756c4d19bcda33039f953295498f38b1425ce9d56b37d6f97f6e518"
+    },
+    {
+      "channel": "arm",
+      "file": "forest_floor_arm_1k.jpg",
+      "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/1k/forest_floor/forest_floor_arm_1k.jpg",
+      "bytes": 931479,
+      "md5": "85b0c5f36a11f981dc7e6256bc23161a",
+      "sha256": "b9443866b317194651550d6d961413f529a17e85a87e3e0a8289ec022cc39090"
+    }
+  ]
+}
