@@ -23,14 +23,16 @@ for (let i = 0; i < 500; i++) points.push(new THREE.Vector3(
 // Exact bucket boundaries, surfaces, and just inside/outside those boundaries.
 for (const x of [-6, -1, 0, 1, 4, 6]) for (const e of [-1e-8, 0, 1e-8])
   points.push(new THREE.Vector3(x + e, 0, 0));
-const compare = (a, b) => {
+const compare = (a, b, closed = true) => {
   for (const p of points) {
-    assert.equal(b.insideAbove(p), a.insideAbove(p));
+    if (closed) assert.equal(b.insideAbove(p), a.insideAbove(p));
     for (const r of [.08, .8, 3.4, 4, 4.001, 24, 256]) {
       assert.equal(b.nearest(p, r), a.nearest(p, r));
-      const x = p.clone(), y = p.clone();
-      assert.deepEqual(b.projectSphere(y, r)?.toArray(), a.projectSphere(x, r)?.toArray());
-      assert.deepEqual(y.toArray(), x.toArray());
+      if (closed) {
+        const x = p.clone(), y = p.clone();
+        assert.deepEqual(b.projectSphere(y, r)?.toArray(), a.projectSphere(x, r)?.toArray());
+        assert.deepEqual(y.toArray(), x.toArray());
+      }
       comparisons++;
     }
   }
@@ -56,11 +58,27 @@ compare(old.createCollision({ sources: [sparse, dense] }), asyncIndex);
 compare(originalSparse, sibling);
 // Versioned geometry/transform changes must never reuse the old bounds.
 dense.position.y += 12;
+// Keep this transform-only case closed, with full historic projection equality.
+compare(old.createCollision({ sources: [sparse, dense, overlap] }),
+  current.createCollision({ sources: [sparse, dense, overlap] }));
+// A coherent versioned vertex edit also preserves the welded closed shell.
+const positions = dense.geometry.attributes.position;
+for (let i = 0; i < positions.count; i++) positions.setX(i, positions.getX(i) * 1.1);
+positions.needsUpdate = true;
+compare(old.createCollision({ sources: [sparse, dense, overlap] }),
+  current.createCollision({ sources: [sparse, dense, overlap] }));
 dense.geometry.attributes.position.setX(0, 9);
 dense.geometry.attributes.position.needsUpdate = true;
 a = old.createCollision({ sources: [sparse, dense, overlap] });
 b = current.createCollision({ sources: [sparse, dense, overlap] });
-compare(a, b);
+// Moving only the sphere's seam vertex opens its welded shell. The old oracle
+// infers an infinite volume from that open surface; only distance is comparable.
+// Retain every closed-solid containment/projection comparison independently.
+compare(a, b, false);
+compare(old.createCollision({ sources: [sparse, overlap] }),
+  current.createCollision({ sources: [sparse, overlap] }));
+const openSphere = current.createCollision({ sources: [dense] });
+for (const p of points) assert.equal(openSphere.insideAbove(p), false);
 console.log(JSON.stringify({ passed: true, comparisons, coldAndWarm: true,
   exactBoundaryQueries: true, denseAndSparse: true, asyncAndSiblingOwnership: true,
   geometryAndTransformInvalidation: true }));
