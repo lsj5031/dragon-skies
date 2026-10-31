@@ -238,11 +238,32 @@ function updateCamera(dt, dragon) {
     if (horizontal.lengthSq() < 0.001) horizontal.set(0, 0, -1);
     const tanY = Math.tan(THREE.MathUtils.degToRad(camera.fov * 0.5)) * 0.88;
     const tanX = tanY * camera.aspect;
-    // If a hillside clips away the distance needed to frame the animal, raise
-    // the viewing direction instead of accepting a lens inside its wings.
-    for (const elevation of [null, 0.5, 1, 2, 4, 16]) {
-      camera.position.copy(elevation === null ? start :
-        center.clone().add(horizontal).addScaledVector(Y_AXIS, horizontal.length() * elevation));
+    const landingDistance = dragon?.instance.flight.landing ? 22 : 0;
+    // A projected fit can still put a passable tree between lens and animal.
+    // Test actual world meshes without making foliage solid or hiding it.
+    const inst = dragon.instance, joints = inst.rig.j;
+    const subjects = [center, inst.headGroup.getWorldPosition(new THREE.Vector3()),
+      ...[joints.body[0], ...joints.wings.map(w => w.fingers[0][3])]
+        .map(p => p.clone().applyMatrix4(inst.group.matrixWorld))];
+    const sight = new THREE.Raycaster();
+    // Terrain and solid clearance already use the indexed collision query.
+    // Only the remaining passable scenery needs an additional visibility ray.
+    const scenery = map.group.children.filter(o =>
+      o !== map.terrain && o !== map.river && o.name !== 'dragonShadow');
+    const visible = () => subjects.every(p => {
+      const direction = p.clone().sub(camera.position);
+      sight.far = direction.length() - 0.02;
+      sight.set(camera.position, direction.normalize());
+      return !sight.intersectObjects(scenery, true).length;
+    });
+    // Try other sightlines when scenery blocks the chase. Elevation changes
+    // direction, not zoom: each candidate starts at the normal chase distance,
+    // then retreats only as far as actual framing/landing clearance requires.
+    for (const angle of [null, [0, 0.5], [Math.PI / 2, 0.5], [-Math.PI / 2, 0.5],
+      [Math.PI, 0.5], [0, 1], [0, 2], [0, 4], [0, 16]]) {
+      camera.position.copy(angle === null ? start : center.clone().add(
+        horizontal.clone().normalize().applyAxisAngle(Y_AXIS, angle[0])
+          .addScaledVector(Y_AXIS, angle[1]).normalize().multiplyScalar(offset.length())));
       camera.lookAt(cam.look);
       camera.rotateZ(roll + Math.sin(cam.t * 0.19) * 0.012);
       camera.updateMatrixWorld(true);
@@ -252,13 +273,22 @@ function updateCamera(dt, dragon) {
         retreat = Math.max(retreat, Math.abs(p.x) / tanX + p.z,
           Math.abs(p.y) / tanY + p.z, p.z + camera.near + 0.8);
       }
-      camera.position.add(new THREE.Vector3(0, 0, retreat).applyQuaternion(camera.quaternion));
+      // Landing clearance is a lens constraint, not just a spring target:
+      // spring lag and world clipping can both shorten the desired offset.
+      const back = new THREE.Vector3(0, 0, 1).applyQuaternion(camera.quaternion);
+      const relative = camera.position.clone().sub(focus);
+      if (relative.lengthSq() < landingDistance * landingDistance) {
+        const along = relative.dot(back);
+        retreat = Math.max(retreat, -along + Math.sqrt(along * along +
+          landingDistance * landingDistance - relative.lengthSq()));
+      }
+      camera.position.addScaledVector(back, retreat);
       collision.clipCamera(focus, camera.position);
       camera.updateMatrixWorld(true);
-      if (corners.every(corner => {
+      if (camera.position.distanceTo(focus) >= landingDistance - 1e-6 && corners.every(corner => {
         const p = corner.clone().project(camera);
         return Math.abs(p.x) <= 0.9 && Math.abs(p.y) <= 0.9 && p.z > -1 && p.z < 1;
-      })) break;
+      }) && visible()) break;
     }
     cam.pos.copy(camera.position);
   }
