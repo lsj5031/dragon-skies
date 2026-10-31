@@ -49,7 +49,9 @@ export function createCoastalVegetation({ heightAt, timeoutMs = 5000, useOrigina
   group.visible = !mature;
   const state = { status: 'loading', geometry: mature ? 'mature-simplified' : useOriginal ? 'source' : 'simplified', placements: [], collision: 'unchanged, trees excluded by existing collision policy' };
   const controller = new AbortController();
-  let cancelled = false, source;
+  let cancelled = false;
+  const sourcesLoaded = [];
+  let restoreForest;
   let unregister;
   const register = async ({ collision, marks, rocks, map }) => {
     await collision.assetsReady;
@@ -59,7 +61,7 @@ export function createCoastalVegetation({ heightAt, timeoutMs = 5000, useOrigina
     group.traverse(o => {
       if (o.isMesh && o.material?.name === 'fir_tree_01_trunk_c') trunks.push(o);
     });
-    if (trunks.length !== 1) throw new Error('Expected exactly one authored mature trunk');
+    if (trunks.length !== 4) throw new Error('Expected four authored mature trunks');
     // The existing index is immutable. Rebuild via its public factory rather
     // than patching private buckets or introducing a second resolver. Keep the
     // shared object identity held by flight/camera; only lifecycle resets its
@@ -78,7 +80,51 @@ export function createCoastalVegetation({ heightAt, timeoutMs = 5000, useOrigina
       triangles: collision.triCount - before, recordBytes: (collision.triCount - before) * 16 * 8,
       indexBuildMs: performance.now() - start, totalTriangles: collision.triCount,
       cells: collision.cellCount, components: collision.componentCount };
-    unregister = () => { rebuild([]); unregister = null; };
+    unregister = () => {
+      const start = performance.now();
+      rebuild([]);
+      state.collision.removeMs = performance.now() - start;
+      unregister = null;
+    };
+    // Both normal forest and the already-created dev CSM batches own instance
+    // buffers. Compact only this patch, preserving every retained matrix/color.
+    const snapshots = [];
+    restoreForest = () => {
+      for (const { mesh, count, matrices, colors, sphere, box } of snapshots) {
+        mesh.instanceMatrix.array.set(matrices);
+        if (colors) { mesh.instanceColor.array.set(colors); mesh.instanceColor.needsUpdate = true; }
+        mesh.count = count; mesh.instanceMatrix.needsUpdate = true;
+        mesh.boundingSphere = sphere; mesh.boundingBox = box;
+      }
+      restoreForest = null;
+    };
+    map.group.traverse(mesh => {
+      if (!mesh.isInstancedMesh || !['forest', 'csmForestBatch'].includes(mesh.name)) return;
+      const matrix = new THREE.Matrix4(), color = new THREE.Color();
+      const removed = [];
+      for (let i = 0; i < mesh.count; i++) {
+        mesh.getMatrixAt(i, matrix);
+        if (Math.hypot(matrix.elements[12] - 22, matrix.elements[14] - 584) < 18) removed.push(i);
+      }
+      if (!removed.length) return;
+      snapshots.push({ mesh, count: mesh.count, matrices: mesh.instanceMatrix.array.slice(),
+        colors: mesh.instanceColor?.array.slice(), sphere: mesh.boundingSphere, box: mesh.boundingBox });
+      const excluded = new Set(removed);
+      let kept = 0;
+      for (let i = 0; i < mesh.count; i++) {
+        if (excluded.has(i)) continue;
+        mesh.getMatrixAt(i, matrix); mesh.setMatrixAt(kept, matrix);
+        if (mesh.instanceColor) { mesh.getColorAt(i, color); mesh.setColorAt(kept, color); }
+        kept++;
+      }
+      mesh.count = kept;
+      mesh.instanceMatrix.needsUpdate = true;
+      if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
+      mesh.boundingSphere = null; mesh.boundingBox = null;
+      mesh.computeBoundingSphere();
+      state.exclusions ??= [];
+      state.exclusions.push({ mesh: mesh.name, removed: removed.length });
+    });
     group.visible = true;
   };
   const dispose = () => {
@@ -86,16 +132,18 @@ export function createCoastalVegetation({ heightAt, timeoutMs = 5000, useOrigina
     cancelled = true;
     controller.abort();
     unregister?.();
-    if (source) release(source);
-    source = null;
+    restoreForest?.();
+    for (const root of sourcesLoaded) release(root);
+    sourcesLoaded.length = 0;
     group.clear();
     state.status = 'disposed';
   };
   const ready = (async () => {
-    const urls = [];
+    const start = performance.now();
     let timer;
     try {
-      const load = async () => {
+      const load = async files => {
+        const urls = [];
         try {
           const buffers = await Promise.all(files.map(async url => {
             const response = await fetch(url, { signal: controller.signal });
@@ -110,51 +158,64 @@ export function createCoastalVegetation({ heightAt, timeoutMs = 5000, useOrigina
           json.images.forEach((image, i) => { image.uri = urls[i + 1]; });
           const gltf = await new GLTFLoader().parseAsync(JSON.stringify(json), '');
           if (cancelled) { release(gltf.scene); throw new Error('Vegetation decode cancelled'); }
+          sourcesLoaded.push(gltf.scene);
           return gltf.scene;
         } finally {
           urls.forEach(url => URL.revokeObjectURL(url));
         }
       };
-      source = await Promise.race([load(), new Promise((_, reject) => {
+      const loaded = await Promise.race([Promise.all((mature ? [files, lodFiles] : [files]).map(load)), new Promise((_, reject) => {
         timer = setTimeout(() => {
           cancelled = true;
           controller.abort();
           reject(new Error(`Vegetation load timed out after ${timeoutMs}ms`));
         }, timeoutMs);
       })]);
+      const source = loaded[0];
       // Y-up, meter-scale source. Remove only the supplier's display offsets.
       // Separate native mature sample, or the unchanged earlier young growth.
-      const placements = mature ? [[26, 588, 1, 0.3]] : [
+      const placements = mature ? [
+        [26, 588, 1, 0.3], [15, 584, 1, 1.9],
+        [27, 576, 1, 3.6], [9, 575, 1, 5.0],
+      ] : [
         [32.8, 598.8, 1.00, 0.3],
         [31.3, 597.3, 0.90, 1.7],
         [30.7, 595.7, 1.08, 3.4],
         [29.2, 596.5, 0.85, 5.0],
       ];
-      const variants = source.children;
-      for (const [i, [x, z, scale, yaw]] of placements.entries()) {
-        const tree = variants[i % variants.length].clone(true);
-        tree.position.set(0, 0, 0);
-        tree.updateMatrixWorld(true);
-        const bounds = new THREE.Box3().setFromObject(tree);
-        const height = bounds.max.y - bounds.min.y;
-        const wrapper = new THREE.Group();
-        // Bury 2 cm of trunk below the sampled surface, no disk or added ground.
-        wrapper.position.set(x, heightAt(x, z) - 0.02, z);
-        wrapper.rotation.y = yaw;
-        wrapper.scale.setScalar(scale);
-        tree.position.y = -bounds.min.y;
-        wrapper.add(tree);
-        tree.traverse(o => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } });
-        group.add(wrapper);
-        state.placements.push({ variant: tree.name, position: wrapper.position.toArray(), nativeHeight: height, scale, yaw, height: height * scale, baseInset: 0.02 });
-      }
+      const place = (root, placements, kind) => {
+        const variants = root.children;
+        for (const [i, [x, z, scale, yaw]] of placements.entries()) {
+          const tree = variants[i % variants.length].clone(true);
+          tree.position.set(0, 0, 0);
+          tree.updateMatrixWorld(true);
+          const bounds = new THREE.Box3().setFromObject(tree);
+          const height = bounds.max.y - bounds.min.y;
+          const wrapper = new THREE.Group();
+          // Bury 2 cm of trunk below the sampled surface, no disk or added ground.
+          wrapper.position.set(x, heightAt(x, z) - 0.02, z);
+          wrapper.rotation.y = yaw;
+          wrapper.scale.setScalar(scale);
+          tree.position.y = -bounds.min.y;
+          wrapper.add(tree);
+          tree.traverse(o => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } });
+          group.add(wrapper);
+          state.placements.push({ kind, variant: tree.name, position: wrapper.position.toArray(), nativeHeight: height, scale, yaw, height: height * scale, baseInset: 0.02 });
+        }
+      };
+      place(source, placements, mature ? 'fir' : 'sapling');
+      if (mature) place(loaded[1], [
+        [22, 593, 1, 0.6], [15, 591, 1, 2.2],
+        [31, 585, 1, 4.0], [12, 581, 1, 5.4],
+      ], 'sapling');
+      state.loadMs = performance.now() - start;
       state.status = 'loaded';
     } catch (error) {
       cancelled = true;
       controller.abort();
       if (state.status !== 'disposed') {
-        if (source) release(source);
-        source = null;
+        for (const root of sourcesLoaded) release(root);
+        sourcesLoaded.length = 0;
         group.clear();
         state.status = 'fallback';
         state.error = error.message;
