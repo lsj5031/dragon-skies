@@ -481,13 +481,13 @@
         "uri": "original/textures/sponza_roof_diff.png"
       }
     ],
-    "changes": "OBJLoader preserves positions/normals/UV; MTL Kd/map_Kd to PBR base color; original map_d explicitly packed into derived RGBA base-color PNGs; metallic 0 roughness 0.9; source bump/specular maps retained but not wired (no direct core glTF equivalence)."
+    "changes": "OBJLoader preserves positions/normals; OBJ UV converted to glTF top-left image origin with (u, 1-v); MTL Kd/map_Kd to PBR base color; original map_d explicitly packed into derived RGBA base-color PNGs; metallic 0 roughness 0.9; source bump/specular maps retained but not wired (no direct core glTF equivalence)."
   },
   "derived": [
     {
       "path": "sponza.bin",
       "bytes": 25177632,
-      "sha256": "ac546d13edc52d6a300f3d6cffaffd5900fb78d92f72a00222b7e381bab1bb7f"
+      "sha256": "374adf33fe976b7a23bbdf0897226193620c6d756e4d5c4f217fe27e880c535c"
     },
     {
       "path": "sponza.gltf",
