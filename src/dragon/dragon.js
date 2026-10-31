@@ -1730,7 +1730,8 @@ export class Dragon {
   }
 
   _supportPose(j, dt) {
-    const f = this.flight, height = f.collision?.contactHeight;
+    const f = this.flight;
+    const height = f.collision?.contactHeight ? (x, z) => f._groundAt(x, z) : null;
     // Arrival breaks pose continuity; ordinary takeoff keeps its smooth release.
     if (this._supportArrivalRevision !== f.arrivalRevision) {
       this._supportBlend = 0;
@@ -1762,8 +1763,11 @@ export class Dragon {
       }
       if (Number.isFinite(support)) {
         const dy = (support - f.position.y) * (1 - Math.exp(-4.5 * dt));
+        const before = f.position.clone();
         f.position.y += dy;
-        this.group.position.y += dy;
+        // Posed settling must obey the same unchanged body sphere as flight.
+        f.collision.projectSphere?.(f.position);
+        this.group.position.add(f.position.clone().sub(before));
         f.state.altitude = f.position.y;
         settling = Math.max(0, f.position.y - support);
         this.group.updateMatrixWorld(true);
