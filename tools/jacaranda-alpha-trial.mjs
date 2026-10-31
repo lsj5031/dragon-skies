@@ -7,7 +7,9 @@ import assert from 'node:assert/strict';
 const out = resolve(process.argv[2]);
 mkdirSync(out, { recursive: true });
 // Native0 and author1 remain unmodified references. This reruns their real game evidence.
-const origin = 'http://127.0.0.1:5224';
+const coverageTrial = process.env.ALPHA_COVERAGE_TRIAL === '1';
+const origin = coverageTrial ? 'http://127.0.0.1:5226' : 'http://127.0.0.1:5224';
+const reference = coverageTrial ? 'author-material' : 'author1';
 const report = { viewport: [1600, 900], checks: [], captures: [], modes: {}, timing: 'gpu fields: actual EXT_disjoint_timer_query_webgl2 elapsed time. submission fields: CPU + GL submission only. Neither is display FPS or sustained performance.' };
 report.sourceSHA256 = Object.fromEntries([
   'src/world/coastal-vegetation.js', 'src/main.js',
@@ -50,14 +52,15 @@ async function open(mode, failure) {
     return r.continue();
   });
   // Negative control reproduces the missing replacement in the real game.
-  const lod = mode.startsWith('author-material') ? (process.env.ALPHA_MISSING_CONTROL === '1' ? 'author1' : 'author-material') : mode.startsWith('author1') ? 'author1' : 'native0';
-  await page.goto(`${origin}/?q=high&vegetation=mature&canopy=jacaranda&jacarandaLOD=${lod}`, { waitUntil: 'domcontentloaded' });
+  const lod = mode.startsWith('coverage') || mode.startsWith('author-material') ? (process.env.ALPHA_MISSING_CONTROL === '1' ? 'author1' : 'author-material') : mode.startsWith('author1') ? 'author1' : 'native0';
+  const aa = mode.startsWith('coverage') && process.env.COVERAGE_MISSING_CONTROL !== '1' ? '&jacarandaAA=coverage' : '';
+  await page.goto(`${origin}/?q=high&vegetation=mature&canopy=jacaranda&jacarandaLOD=${lod}${aa}`, { waitUntil: 'domcontentloaded' });
   await page.waitForFunction('window.__ready', { timeout: 90000, polling: 100 });
   return page;
 }
 try {
-  for (const mode of (process.env.ALPHA_MISSING_CONTROL === '1' ? ['author1', 'author-material'] : ['native0', 'author1', 'author-material', 'author1-repeat', 'author-material-repeat', 'author1-final'])) {
-    const candidate = mode.startsWith('author-material');
+  for (const mode of (coverageTrial ? ['author-material', 'coverage', 'author-material-repeat', 'coverage-repeat', 'author-material-final', 'coverage-final'] : process.env.ALPHA_MISSING_CONTROL === '1' ? ['author1', 'author-material'] : ['native0', 'author1', 'author-material', 'author1-repeat', 'author-material-repeat', 'author1-final'])) {
+    const candidate = coverageTrial ? mode.startsWith('coverage') : mode.startsWith('author-material');
     const page = await open(mode);
     const errors = [];
     page.on('pageerror', e => errors.push(e.message));
@@ -96,7 +99,10 @@ try {
       const gl = renderer.getContext();
       return { state, specimens, exact, collision: __world.collision.triCount,
         gpuTimerAvailable: !!gl.getExtension('EXT_disjoint_timer_query_webgl2'),
-        gpuRenderer: gl.getParameter(gl.RENDERER), textureMemory: renderer.info.memory };
+        gpuRenderer: gl.getParameter(gl.RENDERER), textureMemory: renderer.info.memory,
+        rendererAA: { revision: THREE.REVISION, attributes: gl.getContextAttributes(),
+          samples: gl.getParameter(gl.SAMPLES), sampleBuffers: gl.getParameter(gl.SAMPLE_BUFFERS),
+          maxSamples: gl.getParameter(gl.MAX_SAMPLES) } };
     });
     assert.equal(report.modes[mode].state.status, 'loaded');
     assert.equal(report.modes[mode].specimens.length, 8);
@@ -120,20 +126,22 @@ try {
           mask = { width: canvas.width, height: canvas.height, zero, full, partial,
             flipY: m.alphaMap.flipY, colorSpace: m.alphaMap.colorSpace };
         }
-        leaves.push({ alphaHash: m.alphaHash, alphaTest: m.alphaTest, transparent: m.transparent, mask });
+        leaves.push({ alphaHash: m.alphaHash, alphaToCoverage: m.alphaToCoverage, alphaTest: m.alphaTest, transparent: m.transparent, mask });
       });
       return leaves;
     });
     report.modes[mode].materials = materialEvidence;
     if (candidate) {
-      assert(materialEvidence.every(m => m.alphaHash && !m.transparent && m.alphaTest === 0 &&
+      assert(materialEvidence.every(m => (coverageTrial ? !m.alphaHash && m.alphaToCoverage : m.alphaHash) && !m.transparent && m.alphaTest === 0 &&
         m.mask?.zero > 0 && m.mask.full > 0 && m.mask.partial > 0 && m.mask.flipY === false && m.mask.colorSpace === ''));
-      assert.equal(report.modes[mode].collision, report.modes.author1.collision);
-      assert.deepEqual(report.modes[mode].state.placements, report.modes.author1.state.placements);
+      if (coverageTrial) assert(report.modes[mode].rendererAA.samples > 1, 'Coverage needs actual multisampling');
+      assert.equal(report.modes[mode].collision, report.modes[reference].collision);
+      assert.deepEqual(report.modes[mode].state.placements, report.modes[reference].state.placements);
       const geometryOnly = specimens => specimens.map(s => ({...s, meshes: s.meshes.map(({alphaTest, transparent, ...m}) => m)}));
-      assert.deepEqual(geometryOnly(report.modes[mode].specimens), geometryOnly(report.modes.author1.specimens));
-      report.checks.push(`${mode}: original nonuniform alpha decoded, HASHED not guessed CLIP, full geometry/placements/collider parity`);
-    } else assert(materialEvidence.every(m => !m.mask && !m.alphaHash && m.transparent));
+      assert.deepEqual(geometryOnly(report.modes[mode].specimens), geometryOnly(report.modes[reference].specimens));
+      report.checks.push(`${mode}: original nonuniform alpha decoded, maintained ${coverageTrial ? 'coverage' : 'hash'} without CLIP, full geometry/placements/collider parity`);
+    } else if (coverageTrial) assert(materialEvidence.every(m => m.mask && m.alphaHash && !m.alphaToCoverage && !m.transparent));
+    else assert(materialEvidence.every(m => !m.mask && !m.alphaHash && m.transparent));
     report.modes[mode].foliage = await page.evaluate(async () => {
       const { createCollision } = await import('/src/world/collision.js');
       const trunks = [];
@@ -166,6 +174,10 @@ try {
       ['coast', [0, 41, 654], [30, 17, 584]],
       ['backlit', [40, 29, 544], [26, 18.97741248135747, 588]],
       ['wide', [2, 31, 632], [26, 19, 588]],
+      ...(coverageTrial ? [
+        ['whole-held', [13, 29, 632], [26, 18.97741248135747, 588]],
+        ...Array.from({ length: 4 }, (_, i) => [`crown-motion-${i}`, [13 + i * .25, 29, 632], [26, 18.97741248135747, 588]]),
+      ] : []),
       ...Array.from({ length: 4 }, (_, i) => [`flight-${i}`, [70, 44, 657], [40, 20, 602]]),
     ]) {
       const metadata = await page.evaluate(({ name, pos, target }) => {
@@ -218,7 +230,7 @@ try {
         const ms = gl.getQueryParameter(query, gl.QUERY_RESULT) / 1e6;
         gl.deleteQuery(query);
         if (disjoint) { attempts.push({ ms, disjoint, cpuMs }); continue; }
-        attempts.push({ ms, disjoint, cpuMs });
+        attempts.push({ ms, disjoint, cpuMs, intervalStartMs: cpuStart, intervalEndMs: performance.now() });
         if (warmups.length >= 5) { samples.push(ms); cpuSubmissionMs.push(cpuMs); } else warmups.push(ms);
       }
       const raw = [...samples]; samples.sort((a, b) => a - b);
@@ -250,13 +262,13 @@ try {
     report.checks.push(`${mode}: loaded, eight specimens, four exact trunks, double-disposal clean`);
     await page.close();
   }
-  for (const capture of report.captures.filter(c => c.mode === 'author-material')) {
-    const before = report.captures.find(c => c.mode === 'author1' && c.name === capture.name);
+  for (const capture of report.captures.filter(c => c.mode === (coverageTrial ? 'coverage' : 'author-material'))) {
+    const before = report.captures.find(c => c.mode === reference && c.name === capture.name);
     for (const key of ['time', 'dragon', 'quaternion', 'camera', 'lights']) assert.deepEqual(capture.metadata[key], before.metadata[key]);
   }
-  report.checks.push('All eight real-game cameras, simulation times, dragon poses and lights match');
+  report.checks.push('All real-game cameras, simulation times, dragon poses and lights match');
   for (const failure of ['abort', 'timeout', 'cancel']) {
-    const page = await open('author-material', failure);
+    const page = await open(coverageTrial ? 'coverage' : 'author-material', failure);
     const data = await page.evaluate(async failure => {
       __pause(true);
       while (!__world.map.group.getObjectByName('coastal-vegetation-trial')) await new Promise(r => setTimeout(r, 10));

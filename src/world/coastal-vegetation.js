@@ -69,6 +69,7 @@ export function createCoastalVegetation({ heightAt, timeoutMs = 5000, useOrigina
     new URLSearchParams(location.search).get('canopy') === 'jacaranda';
   const authorLod = broadleaf && new URLSearchParams(location.search).get('jacarandaLOD') === 'author1';
   const authorMaterial = broadleaf && new URLSearchParams(location.search).get('jacarandaLOD') === 'author-material';
+  const alphaCoverage = authorMaterial && new URLSearchParams(location.search).get('jacarandaAA') === 'coverage';
   const files = mature ? matureFiles : useOriginal ? sourceFiles : lodFiles;
   const group = new THREE.Group();
   group.name = 'coastal-vegetation-trial';
@@ -197,7 +198,9 @@ export function createCoastalVegetation({ heightAt, timeoutMs = 5000, useOrigina
             gltf.scene.traverse(o => {
               if (o.material?.name !== 'jacaranda_tree_leaves') return;
               o.material.alphaMap = alpha;
-              o.material.alphaHash = true;
+              // Optional MSAA trial: preserve original continuous alpha, no clip cutoff.
+              o.material.alphaHash = !alphaCoverage;
+              o.material.alphaToCoverage = alphaCoverage;
               o.material.transparent = false;
               o.material.needsUpdate = true;
             });
