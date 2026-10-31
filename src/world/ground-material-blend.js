@@ -2,13 +2,13 @@ import * as THREE from 'three';
 
 // Dev-only adapter for the maintained terrain shader. No geometry/UV/groups change.
 export function createGroundMaterialBlend(terrain, asset = 'forest_floor') {
-  if (!['forest_floor', 'grass_path_2'].includes(asset)) throw new Error('Unknown ground trial asset');
+  if (!['forest_floor', 'grass_path_2', 'grass001'].includes(asset)) throw new Error('Unknown ground trial asset');
   const original = terrain.material;
   const textures = new Set();
   const controller = new AbortController();
   let cancelReady, disposed = false, settled = false, material, timer, canvas;
   const cancellation = new Promise(resolve => { cancelReady = resolve; });
-  const state = { status: 'loading', asset, tileMeters: asset === 'grass_path_2' ? 1 : 2.1,
+  const state = { status: 'loading', asset, tileMeters: asset === 'grass001' ? 1.4 : asset === 'grass_path_2' ? 1 : 2.1,
     bases: [[26, 588], [15, 584], [27, 576], [9, 575]], innerMeters: 4, outerMeters: 12 };
   const release = () => {
     for (const texture of textures) texture.dispose();
@@ -30,7 +30,8 @@ export function createGroundMaterialBlend(terrain, asset = 'forest_floor') {
   terrain.addEventListener('removed', dispose);
   const loader = new THREE.TextureLoader();
   const load = async channel => {
-    const response = await fetch(`/ground-trial/${asset}/${asset}_${channel}_1k.jpg`, { signal: controller.signal });
+    const extension = asset === 'grass001' && channel === 'arm' ? 'png' : 'jpg';
+    const response = await fetch(`/ground-trial/${asset}/${asset}_${channel}_1k.${extension}`, { signal: controller.signal });
     if (!response.ok) throw new Error(`Ground material HTTP ${response.status}`);
     const url = URL.createObjectURL(await response.blob());
     try {
@@ -67,7 +68,7 @@ export function createGroundMaterialBlend(terrain, asset = 'forest_floor') {
       uGroundTile: { value: state.tileMeters },
     };
     material.userData.groundBlend = uniforms;
-    material.customProgramCacheKey = () => `${original.customProgramCacheKey()}:${asset === 'forest_floor' ? 'forest-floor' : 'grass-path-2'}-world-blend-v1`;
+    material.customProgramCacheKey = () => `${original.customProgramCacheKey()}:${asset === 'grass001' ? 'grass001' : asset === 'forest_floor' ? 'forest-floor' : 'grass-path-2'}-world-blend-v1`;
     material.onBeforeCompile = (shader, renderer) => {
       // Release this optional trial while the old context still owns resources.
       // Context restoration renders the original terrain; an explicit reload
