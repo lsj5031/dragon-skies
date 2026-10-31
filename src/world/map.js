@@ -1074,7 +1074,7 @@ export function createMap({ quality = 'high' } = {}) {
   }
 
   const coast = import.meta.env?.DEV && new URLSearchParams(location.search).get('coast') === '0'
-    ? null : createCoastalBoulders({ heightAt, trees });
+    ? null : createCoastalBoulders({ heightAt, trees, terrain });
   if (coast) {
     group.add(coast.group);
     terrain.userData.solidAssets = coast;
