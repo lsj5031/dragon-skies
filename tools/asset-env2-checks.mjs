@@ -53,7 +53,7 @@ const browser = await puppeteer.launch({ executablePath: '/Applications/Google C
 try {
   const page = await browser.newPage();
   await page.evaluateOnNewDocument(() => { window.requestAnimationFrame = () => 0; });
-  await page.goto('http://127.0.0.1:5195/', { waitUntil: 'networkidle0' });
+  await page.goto(`${process.env.ORIGIN ?? 'http://127.0.0.1:5195'}/`, { waitUntil: 'networkidle0' });
   await page.waitForFunction('window.__ready', { polling: 100 });
   report.rim = await page.evaluate(async boundary => {
     __pause(true);

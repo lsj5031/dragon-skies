@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { makeSpire } from './rocks.js';
+import { createCoastalMaterial } from './coastal-material.js';
 
 const files = [
   new URL('./assets/namaqualand_boulder_02/namaqualand_boulder_02_2k.gltf', import.meta.url).href,
@@ -24,10 +25,11 @@ export function disposeBoulders(root) {
 
 // One settled group, registered by createCollision before it becomes visible.
 // No temporary collision remains after a successful load or a failed attempt.
-export function createCoastalBoulders({ heightAt, trees, timeoutMs = 5000 } = {}) {
+export function createCoastalBoulders({ heightAt, trees, terrain, timeoutMs = 5000 } = {}) {
   const group = new THREE.Group();
   group.name = 'Namaqualand coast';
   group.visible = false;
+  const contact = terrain ? createCoastalMaterial(terrain) : null;
   const state = { status: 'loading', error: null, placements: [], clearedTrees: 0 };
   const ready = (async () => {
     const controller = new AbortController(), urls = [];
@@ -65,7 +67,8 @@ export function createCoastalBoulders({ heightAt, trees, timeoutMs = 5000 } = {}
       source = await Promise.race([load, timeout]);
       source.traverse(o => {
         if (!o.isMesh) return;
-        o.material.color.multiply(new THREE.Color('#fff0d9'));
+        if (contact) contact.rockMaterial(o.material);
+        else o.material.color.multiply(new THREE.Color('#fff0d9'));
         o.material.normalScale.multiplyScalar(0.85);
         o.material.roughness = Math.max(0.85, o.material.roughness);
       });
@@ -99,6 +102,7 @@ export function createCoastalBoulders({ heightAt, trees, timeoutMs = 5000 } = {}
       group.add(rock);
       state.placements.push({ x, z, scale, yaw, baseY: rock.position.y });
     }
+    contact?.settle(group, heightAt);
     if (trees) {
       const footprints = group.children.map(rock => new THREE.Box3().setFromObject(rock).expandByScalar(6));
       const matrix = new THREE.Matrix4(), tint = new THREE.Color(), position = new THREE.Vector3();
@@ -120,5 +124,5 @@ export function createCoastalBoulders({ heightAt, trees, timeoutMs = 5000 } = {}
     }
     return group;
   })();
-  return { group, ready, state, dispose: () => disposeBoulders(group) };
+  return { group, ready, state, dispose: () => { disposeBoulders(group); contact?.dispose(); } };
 }
