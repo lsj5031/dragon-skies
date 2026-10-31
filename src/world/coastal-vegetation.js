@@ -27,6 +27,19 @@ const matureFiles = [
   new URL('./assets/fir_tree_01/textures/fir_tree_01_twig_diff_1k.jpg', import.meta.url).href,
   new URL('./assets/fir_tree_01/textures/fir_tree_01_twig_arm_1k.jpg', import.meta.url).href,
 ];
+const broadleafFiles = [
+  new URL('./assets/jacaranda_tree/jacaranda_tree_1k.gltf', import.meta.url).href,
+  new URL('./assets/jacaranda_tree/jacaranda_tree.bin', import.meta.url).href,
+  new URL('./assets/jacaranda_tree/textures/jacaranda_tree_branches_nor_gl_1k.jpg', import.meta.url).href,
+  new URL('./assets/jacaranda_tree/textures/jacaranda_tree_branches_diff_1k.jpg', import.meta.url).href,
+  new URL('./assets/jacaranda_tree/textures/jacaranda_tree_branches_arm_1k.jpg', import.meta.url).href,
+  new URL('./assets/jacaranda_tree/textures/jacaranda_tree_trunk_nor_gl_1k.jpg', import.meta.url).href,
+  new URL('./assets/jacaranda_tree/textures/jacaranda_tree_trunk_diff_1k.jpg', import.meta.url).href,
+  new URL('./assets/jacaranda_tree/textures/jacaranda_tree_trunk_arm_1k.jpg', import.meta.url).href,
+  new URL('./assets/jacaranda_tree/textures/jacaranda_tree_leaves_nor_gl_1k.jpg', import.meta.url).href,
+  new URL('./assets/jacaranda_tree/textures/jacaranda_tree_leaves_diff_1k.jpg', import.meta.url).href,
+  new URL('./assets/jacaranda_tree/textures/jacaranda_tree_leaves_arm_1k.jpg', import.meta.url).href,
+];
 
 function release(root) {
   const resources = new Set();
@@ -43,11 +56,14 @@ function release(root) {
 // Dev-only sample. Only the exact mature trunk is solid, never branch cards,
 // foliage or a crown/footprint proxy. Saplings retain their original policy.
 export function createCoastalVegetation({ heightAt, timeoutMs = 5000, useOriginal = false, mature = false }) {
+  const broadleaf = import.meta.env.DEV && mature &&
+    new URLSearchParams(location.search).get('canopy') === 'jacaranda';
   const files = mature ? matureFiles : useOriginal ? sourceFiles : lodFiles;
   const group = new THREE.Group();
   group.name = 'coastal-vegetation-trial';
   group.visible = !mature;
   const state = { status: 'loading', geometry: mature ? 'mature-simplified' : useOriginal ? 'source' : 'simplified', placements: [], collision: 'unchanged, trees excluded by existing collision policy' };
+  if (broadleaf) state.geometry = 'one-native-jacaranda-three-control-firs';
   const controller = new AbortController();
   let cancelled = false;
   const sourcesLoaded = [];
@@ -59,7 +75,7 @@ export function createCoastalVegetation({ heightAt, timeoutMs = 5000, useOrigina
     const trunks = [];
     group.updateMatrixWorld(true);
     group.traverse(o => {
-      if (o.isMesh && o.material?.name === 'fir_tree_01_trunk_c') trunks.push(o);
+      if (o.isMesh && ['fir_tree_01_trunk_c', 'jacaranda_tree_trunk'].includes(o.material?.name)) trunks.push(o);
     });
     if (trunks.length !== 4) throw new Error('Expected four authored mature trunks');
     // The existing index is immutable. Rebuild via its public factory rather
@@ -164,7 +180,7 @@ export function createCoastalVegetation({ heightAt, timeoutMs = 5000, useOrigina
           urls.forEach(url => URL.revokeObjectURL(url));
         }
       };
-      const loaded = await Promise.race([Promise.all((mature ? [files, lodFiles] : [files]).map(load)), new Promise((_, reject) => {
+      const loaded = await Promise.race([Promise.all((mature ? [files, lodFiles, ...(broadleaf ? [broadleafFiles] : [])] : [files]).map(load)), new Promise((_, reject) => {
         timer = setTimeout(() => {
           cancelled = true;
           controller.abort();
@@ -203,7 +219,10 @@ export function createCoastalVegetation({ heightAt, timeoutMs = 5000, useOrigina
           state.placements.push({ kind, variant: tree.name, position: wrapper.position.toArray(), nativeHeight: height, scale, yaw, height: height * scale, baseInset: 0.02 });
         }
       };
-      place(source, placements, mature ? 'fir' : 'sapling');
+      if (broadleaf) {
+        place(loaded[2], placements.slice(0, 1), 'jacaranda');
+        place(source, placements.slice(1), 'fir');
+      } else place(source, placements, mature ? 'fir' : 'sapling');
       if (mature) place(loaded[1], [
         [22, 593, 1, 0.6], [15, 591, 1, 2.2],
         [31, 585, 1, 4.0], [12, 581, 1, 5.4],
