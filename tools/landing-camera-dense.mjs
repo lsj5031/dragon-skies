@@ -50,7 +50,7 @@ updateCamera = function(dt, subject) {
     writeFileSync(`${out}/instrumentation.js`, instrumentation);
     await req.respond({ status: 200, contentType: 'application/javascript', body: source + instrumentation });
   });
-  await page.goto('http://127.0.0.1:5218/?q=high', { waitUntil: 'domcontentloaded' });
+  await page.goto(`http://127.0.0.1:${process.env.PORT || '5218'}/?q=high`, { waitUntil: 'domcontentloaded' });
   await page.waitForFunction('window.__ready', { polling: 100, timeout: 120000 });
   await page.evaluate(() => {
     __pause(true); __key('h'); __setTime(11); __teleport(120, 70, 400, Math.PI);

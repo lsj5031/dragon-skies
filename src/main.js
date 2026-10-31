@@ -15,6 +15,7 @@ import { REGIONS, PLACES } from './world/places.js';
 import { createInput } from './dragon/input.js';
 import { createTour } from './tour.js';
 import { createAudio } from './audio.js';
+import { createCameraReadability, fitCamera } from './camera.js';
 
 const params = new URLSearchParams(location.search);
 const QUALITY = params.get('q') ?? 'high';
@@ -85,6 +86,7 @@ orbit.maxDistance = 400;
 orbit.enabled = false;
 
 const Y_AXIS = new THREE.Vector3(0, 1, 0);
+const readability = createCameraReadability();
 const camRig = {
   mode: params.get('cam') ?? 'cinematic',
   pos: new THREE.Vector3(0, 26, -44),
@@ -98,6 +100,7 @@ const camRig = {
 /** put the cinematic rig straight behind the dragon, no spring travel */
 function snapCamera() {
   if (!dragon) return;
+  readability.reset();
   const st = dragon.state;
   const q = new THREE.Quaternion().setFromAxisAngle(Y_AXIS, st.heading ?? 0);
   const back = 9.0 + (st.speed ?? 0) * 0.28;
@@ -190,6 +193,32 @@ function updateCamera(dt, dragon) {
     -Math.max(9.0 + speed * 0.28, dragon?.instance.flight.landing ? 21 : 0)
   );
   offset.applyQuaternion(q);
+  const bounds = dragon ? new THREE.Box3().setFromObject(dragon.instance.group, true) : null;
+  const center = bounds ? bounds.getCenter(new THREE.Vector3()) : focus;
+  const corners = [];
+  if (bounds && !bounds.isEmpty()) {
+    for (const x of [bounds.min.x, bounds.max.x])
+      for (const y of [bounds.min.y, bounds.max.y])
+        for (const z of [bounds.min.z, bounds.max.z]) corners.push(new THREE.Vector3(x, y, z));
+    const inst = dragon.instance, joints = inst.rig.j;
+    const subjects = [inst.headGroup.getWorldPosition(new THREE.Vector3()), center,
+      joints.body[0].clone().applyMatrix4(inst.group.matrixWorld),
+      ...joints.wings.map(w => w.fingers[0][3].clone().applyMatrix4(inst.group.matrixWorld))];
+    inst.group.traverseVisible(o => {
+      if (o.name !== 'horns' && o.name !== 'crest') return;
+      const a = o.geometry.attributes.position;
+      for (let i = 0; i < a.count; i += 400) {
+        subjects.push(new THREE.Vector3().fromBufferAttribute(a, i).applyMatrix4(o.matrixWorld));
+      }
+    });
+    // Terrain and solids already use the indexed lens sweep. Only passable
+    // scenery needs triangle rays here, not the complete terrain every probe.
+    const scenery = map.group.children.filter(o =>
+      o !== map.terrain && o !== map.river && o.name !== 'dragonShadow');
+    offset.copy(readability.offset(dt, { camera, focus, center, corners, subjects, scenery,
+      collision, offset,
+      landingDistance: inst.flight.landing ? 22 : 0 }));
+  }
   const desired = focus.clone().add(offset);
 
   // critically damped spring so the camera never snaps
@@ -207,8 +236,6 @@ function updateCamera(dt, dragon) {
   cam.lookVel.addScaledVector(acc2, dt);
   cam.look.addScaledVector(cam.lookVel, dt);
   // The current posed meshes, not the root or a nominal wingspan, own framing.
-  const bounds = dragon ? new THREE.Box3().setFromObject(dragon.instance.group, true) : null;
-  const center = bounds ? bounds.getCenter(new THREE.Vector3()) : focus;
   cam.look.sub(center).clampLength(0, 0.45).add(center);
 
   camera.position.copy(cam.pos);
@@ -229,67 +256,11 @@ function updateCamera(dt, dragon) {
   const roll = dragon ? -dragon.state.roll * 0.08 : 0;
   camera.rotateZ(roll + Math.sin(cam.t * 0.19) * 0.012);
   if (bounds && !bounds.isEmpty()) {
-    const corners = [];
-    for (const x of [bounds.min.x, bounds.max.x])
-      for (const y of [bounds.min.y, bounds.max.y])
-        for (const z of [bounds.min.z, bounds.max.z]) corners.push(new THREE.Vector3(x, y, z));
-    const start = camera.position.clone();
-    const horizontal = start.clone().sub(center); horizontal.y = 0;
-    if (horizontal.lengthSq() < 0.001) horizontal.set(0, 0, -1);
-    const tanY = Math.tan(THREE.MathUtils.degToRad(camera.fov * 0.5)) * 0.88;
-    const tanX = tanY * camera.aspect;
     const landingDistance = dragon?.instance.flight.landing ? 22 : 0;
-    // A projected fit can still put a passable tree between lens and animal.
-    // Test actual world meshes without making foliage solid or hiding it.
-    const inst = dragon.instance, joints = inst.rig.j;
-    const subjects = [center, inst.headGroup.getWorldPosition(new THREE.Vector3()),
-      ...[joints.body[0], ...joints.wings.map(w => w.fingers[0][3])]
-        .map(p => p.clone().applyMatrix4(inst.group.matrixWorld))];
-    const sight = new THREE.Raycaster();
-    // Terrain and solid clearance already use the indexed collision query.
-    // Only the remaining passable scenery needs an additional visibility ray.
-    const scenery = map.group.children.filter(o =>
-      o !== map.terrain && o !== map.river && o.name !== 'dragonShadow');
-    const visible = () => subjects.every(p => {
-      const direction = p.clone().sub(camera.position);
-      sight.far = direction.length() - 0.02;
-      sight.set(camera.position, direction.normalize());
-      return !sight.intersectObjects(scenery, true).length;
-    });
-    // Try other sightlines when scenery blocks the chase. Elevation changes
-    // direction, not zoom: each candidate starts at the normal chase distance,
-    // then retreats only as far as actual framing/landing clearance requires.
-    for (const angle of [null, [0, 0.5], [Math.PI / 2, 0.5], [-Math.PI / 2, 0.5],
-      [Math.PI, 0.5], [0, 1], [0, 2], [0, 4], [0, 16]]) {
-      camera.position.copy(angle === null ? start : center.clone().add(
-        horizontal.clone().normalize().applyAxisAngle(Y_AXIS, angle[0])
-          .addScaledVector(Y_AXIS, angle[1]).normalize().multiplyScalar(offset.length())));
-      camera.lookAt(cam.look);
-      camera.rotateZ(roll + Math.sin(cam.t * 0.19) * 0.012);
-      camera.updateMatrixWorld(true);
-      let retreat = 0;
-      for (const corner of corners) {
-        const p = corner.clone().applyMatrix4(camera.matrixWorldInverse);
-        retreat = Math.max(retreat, Math.abs(p.x) / tanX + p.z,
-          Math.abs(p.y) / tanY + p.z, p.z + camera.near + 0.8);
-      }
-      // Landing clearance is a lens constraint, not just a spring target:
-      // spring lag and world clipping can both shorten the desired offset.
-      const back = new THREE.Vector3(0, 0, 1).applyQuaternion(camera.quaternion);
-      const relative = camera.position.clone().sub(focus);
-      if (relative.lengthSq() < landingDistance * landingDistance) {
-        const along = relative.dot(back);
-        retreat = Math.max(retreat, -along + Math.sqrt(along * along +
-          landingDistance * landingDistance - relative.lengthSq()));
-      }
-      camera.position.addScaledVector(back, retreat);
-      collision.clipCamera(focus, camera.position);
-      camera.updateMatrixWorld(true);
-      if (camera.position.distanceTo(focus) >= landingDistance - 1e-6 && corners.every(corner => {
-        const p = corner.clone().project(camera);
-        return Math.abs(p.x) <= 0.9 && Math.abs(p.y) <= 0.9 && p.z > -1 && p.z < 1;
-      }) && visible()) break;
-    }
+    fitCamera(camera, cam.look, focus, corners, landingDistance,
+      roll + Math.sin(cam.t * 0.19) * 0.012);
+    collision.clipCamera(focus, camera.position);
+    camera.updateMatrixWorld(true);
     cam.pos.copy(camera.position);
   }
 }
