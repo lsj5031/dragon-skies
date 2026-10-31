@@ -561,13 +561,13 @@ export function buildHead(skinMat = MAT.skinHead(), hornMat = MAT.horn()) {
       socketPoint.fromBufferAttribute(skullPos, i);
       if (socketPoint.x * side <= 0 || socketPoint.z < 0.22 || socketPoint.z > 0.44) continue;
       socketDelta.copy(socketPoint).sub(origin);
-      const sx = socketDelta.dot(x) / 0.043, sy = socketDelta.dot(y) / 0.031;
+      const sx = socketDelta.dot(x) / 0.047, sy = socketDelta.dot(y) / 0.034;
       const radius = Math.hypot(sx, sy);
       if (radius >= 2) continue;
-      const recess = 1 - smoothstep(0.15, 0.90, radius);
+      const recess = 1 - smoothstep(0.35, 1.10, radius);
       const brow = Math.exp(-Math.pow((radius - 1.3) / 0.42, 2)) * smoothstep(0, 0.9, sy);
       const depth = socketDelta.dot(normal);
-      const socketDepth = -0.014 * recess + 0.008 * brow;
+      const socketDepth = -0.024 * recess + 0.010 * brow;
       const socketBlend = 1 - smoothstep(1.05, 2, radius);
       socketPoint.addScaledVector(normal, (socketDepth - depth) * socketBlend);
       skullPos.setXYZ(i, socketPoint.x, socketPoint.y, socketPoint.z);
@@ -1134,19 +1134,19 @@ export function buildHead(skinMat = MAT.skinHead(), hornMat = MAT.horn()) {
   nostrilGeo.dispose();
 
   // ---- eyes -------------------------------------------------------------
-  // A shallow cornea sits inside the sculpted skull socket. The existing lid
-  // is only the aperture margin, not a second mass laid on a smooth face.
+  // A curved cornea emerges from a recessed orbital bed. The existing lid
+  // rolls from its aperture onto the skull, rather than framing a flat decal.
   const iTex = irisTexture();
   const irisMat = createCgEyeMaterial(iTex);
   const glintMat = new THREE.MeshBasicMaterial({ color: C('#fffdf4') });
 
   // 0.080 of a 1.14-long head is a 15% eye, which is a cartoon — the painting's
   // is 10%, a small amber sliver in a dark socket under a heavy brow.
-  const capGeo = new THREE.SphereGeometry(0.052, 30, 14, 0, Math.PI * 2, 0, 0.60);
+  const capGeo = new THREE.SphereGeometry(0.052, 30, 14, 0, Math.PI * 2, 0, 0.95);
   // squashed vertically: the painting's eye is a horizontal almond, and only
   // the middle third of its height shows any amber under the lids. A round
   // iris at this gauge reads as a cartoon googly eye however good the texture.
-  capGeo.scale(1.16, 0.40, 0.80);
+  capGeo.scale(0.90, 0.70, 0.70);
   capGeo.rotateX(Math.PI / 2);   // dome outward (+Z), not into the skull
   // Remap UVs from equirectangular (phi, theta) to planar corneal projection
   // so irisTexture()'s vertical slit pupil and radial fibres sit at the centre
@@ -1154,8 +1154,8 @@ export function buildHead(skinMat = MAT.skinHead(), hornMat = MAT.horn()) {
   {
     const p = capGeo.attributes.position;
     const uv = capGeo.attributes.uv;
-    const rx = 0.052 * Math.sin(0.60) * 1.16;
-    const ry = 0.052 * Math.sin(0.60) * 0.80;
+    const rx = 0.052 * Math.sin(0.95) * 0.90;
+    const ry = 0.052 * Math.sin(0.95) * 0.70;
     for (let i = 0; i < p.count; i++) {
       const u = 0.5 + (p.getX(i) / rx) * 0.48;
       const v = 0.5 + (p.getY(i) / ry) * 0.48;
@@ -1173,10 +1173,11 @@ export function buildHead(skinMat = MAT.skinHead(), hornMat = MAT.horn()) {
       const t = r / (rows - 1);
       for (let k = 0; k <= segments; k++) {
         const a = k / segments * Math.PI * 2, sn = Math.sin(a), cs = Math.cos(a);
-        const x = cs * THREE.MathUtils.lerp(0.0325, 0.038, t);
-        const y = sn * Math.pow(Math.abs(sn), 0.32) * THREE.MathUtils.lerp(sn > 0 ? 0.0155 : 0.018, 0.022, t);
-        positions.push(x, y - side * x * 0.05, THREE.MathUtils.lerp(0.0195, -0.006, t));
-        const col = C('#4a281a').lerp(C(sn > 0 ? '#94715a' : '#b56b39'), smoothstep(0, 0.72, t));
+        const x = cs * THREE.MathUtils.lerp(0.035, 0.042, t);
+        const y = sn * Math.pow(Math.abs(sn), 0.32) * THREE.MathUtils.lerp(sn > 0 ? 0.018 : 0.021, 0.026, t);
+        const roll = 0.002 * Math.sin(Math.PI * t);
+        positions.push(x, y - side * x * 0.05, THREE.MathUtils.lerp(0.027, 0.026, t) + roll);
+        const col = C('#704126').lerp(C(sn > 0 ? '#a86d41' : '#b56b39'), smoothstep(0, 0.72, t));
         colors.push(col.r, col.g, col.b);
         if (r < rows - 1 && k < segments) {
           const i = r * (segments + 1) + k, j = i + segments + 1;
@@ -1205,8 +1206,8 @@ export function buildHead(skinMat = MAT.skinHead(), hornMat = MAT.horn()) {
     // painting's eye is a little above mid-depth, which is ~1.6.
     const frame = eyeFrames[side < 0 ? 0 : 1];
     const dir = frame.normal;
-    // Seat the flattened cornea at the surface; its lid edge stays below it.
-    const pos = frame.origin.clone().addScaledVector(dir, -0.023);
+    // Bury the cap perimeter; only its curved centre clears the orbital bed.
+    const pos = frame.origin.clone().addScaledVector(dir, -0.031);
     // orthonormal basis with +Z out of the socket, +Y up
     const zA = dir.clone();
     const xA = new THREE.Vector3(0, 1, 0).cross(zA).normalize();
@@ -1222,7 +1223,7 @@ export function buildHead(skinMat = MAT.skinHead(), hornMat = MAT.horn()) {
     lids.push(sideLid.applyMatrix4(m));
     // catchlight: one small hard dot on the outer cornea surface, up and forward of the pupil
     const gl = glintGeo.clone();
-    gl.applyMatrix4(m.clone().multiply(new THREE.Matrix4().makeTranslation(-0.014 * side, 0.008, 0.0195)));
+    gl.applyMatrix4(m.clone().multiply(new THREE.Matrix4().makeTranslation(-0.014 * side, 0.008, 0.034)));
     glints.push(gl);
   }
 

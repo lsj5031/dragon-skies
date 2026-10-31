@@ -32,8 +32,8 @@ export const CLEARCOAT_NORMAL_COUPLE = /* glsl */ `
  */
 export function createCgEyeMaterial(iTex) {
   return new THREE.MeshStandardMaterial({
-    map: iTex, roughness: 0.58, metalness: 0.0,
-    emissive: C('#3a1c05'), emissiveMap: iTex, emissiveIntensity: 0.12,
+    map: iTex, roughness: 0.36, metalness: 0.0,
+    emissive: C('#3a1c05'), emissiveMap: iTex, emissiveIntensity: 0.04,
   });
 }
 
@@ -64,9 +64,9 @@ export function createCgLidMaterial() {
 export function createCgSkinMaterial() {
   const m = new THREE.MeshPhysicalMaterial({
     vertexColors: true,
-    roughness: 0.66,
+    roughness: 0.78,
     metalness: 0.0,
-    sheen: 0.22,
+    sheen: 0.06,
     sheenColor: C('#ff9a56'),
     sheenRoughness: 0.55,
   });
@@ -118,9 +118,9 @@ export function createCgSkinMaterial() {
 export function createCgSkinHeadMaterial() {
   const m = new THREE.MeshPhysicalMaterial({
     vertexColors: true,
-    roughness: 0.66,
+    roughness: 0.78,
     metalness: 0.0,
-    sheen: 0.22,
+    sheen: 0.06,
     sheenColor: C('#ff9a56'),
     sheenRoughness: 0.55,
   });
@@ -178,34 +178,34 @@ export function attachMembraneUv(mem) {
 export function createCgMembraneMaterial(sunUniform, rootTissue = false) {
   const m = new THREE.MeshPhysicalMaterial({
     vertexColors: true,
-    roughness: 0.54,
+    roughness: rootTissue ? 0.72 : 0.54,
     metalness: 0.0,
-    clearcoat: 0.22,
+    clearcoat: rootTissue ? 0.0 : 0.22,
     clearcoatRoughness: 0.36,
     ior: 1.44,
-    sheen: 0.46,
+    sheen: rootTissue ? 0.10 : 0.46,
     sheenColor: C('#ffd8ab'),
     sheenRoughness: 0.46,
     side: THREE.DoubleSide,
     emissive: C('#fff1dc'),
     emissiveIntensity: 0.18,
   });
-  m.customProgramCacheKey = () => `dragon-cg-membrane-v3-${rootTissue}`;
+  m.customProgramCacheKey = () => `dragon-cg-membrane-v4-${rootTissue}`;
   m.onBeforeCompile = (sh) => {
     sh.uniforms.uSunDir = sunUniform;
     sh.vertexShader = 'varying vec2 vMemUv;\nvarying vec3 vMemPos;\n' + sh.vertexShader.replace(
       '#include <begin_vertex>',
       '#include <begin_vertex>\n  vMemUv = uv;\n  vMemPos = position;'
     );
-    sh.fragmentShader = 'uniform vec3 uSunDir;\nfloat hideHeight = 0.0;\nfloat hideRoughnessMod = 1.0;\nfloat vVeinMask = 0.0;\nfloat vVeinHalo = 0.0;\nvarying vec2 vMemUv;\nvarying vec3 vMemPos;\n' + sh.fragmentShader
+    sh.fragmentShader = 'uniform vec3 uSunDir;\nfloat hideHeight = 0.0;\nfloat hideRoughnessMod = 1.0;\nfloat rootHide = 0.0;\nfloat vVeinMask = 0.0;\nfloat vVeinHalo = 0.0;\nvarying vec2 vMemUv;\nvarying vec3 vMemPos;\n' + sh.fragmentShader
       .replace(
         '#include <color_fragment>',
         /* glsl */ `#include <color_fragment>
         {
           vec2 uvM = vMemUv;
           // Existing proximal arm rows thicken into hide, not glowing cloth.
-          float tissue = ${rootTissue ? '1.0 - smoothstep(0.04, 0.22, uvM.y)' : '0.0'};
-          diffuseColor.rgb *= mix(vec3(1.0), vec3(0.64, 0.34, 0.19), tissue);
+          rootHide = ${rootTissue ? '(1.0 - smoothstep(0.12, 0.60, uvM.y)) * (1.0 - smoothstep(0.20, 0.85, uvM.x))' : '0.0'};
+          diffuseColor.rgb *= mix(vec3(1.0), vec3(0.64, 0.34, 0.19), rootHide);
           // Domain-warped vascular tree radiating across each wing membrane bay
           float warp1 = sin(uvM.x * 19.0 + uvM.y * 11.0) * 0.18
                       + cos(uvM.y * 27.0 - uvM.x * 14.0) * 0.10;
@@ -242,7 +242,7 @@ export function createCgMembraneMaterial(sunUniform, rootTissue = false) {
       )
       .replace(
         '#include <roughnessmap_fragment>',
-        '#include <roughnessmap_fragment>\n  roughnessFactor = clamp(roughnessFactor * hideRoughnessMod, 0.24, 0.92);'
+        '#include <roughnessmap_fragment>\n  roughnessFactor = clamp(mix(roughnessFactor * hideRoughnessMod, 0.78, rootHide), 0.24, 0.92);'
       )
       .replace(
         '#include <normal_fragment_maps>',
@@ -270,7 +270,7 @@ export function createCgMembraneMaterial(sunUniform, rootTissue = false) {
           float fres = pow(1.0 - abs(dot(normal, Vv)), 2.5);
           totalEmissiveRadiance += vec3(0.96, 0.60, 0.33) * fres * 0.18;
         }
-        totalEmissiveRadiance *= ${rootTissue ? 'smoothstep(0.04, 0.22, vMemUv.y)' : '1.0'};`
+        totalEmissiveRadiance *= 1.0 - rootHide;`
       );
   };
   return m;
