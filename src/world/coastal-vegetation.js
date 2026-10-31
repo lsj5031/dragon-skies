@@ -26,20 +26,18 @@ function release(root) {
 
 // Deliberately opt-in: existing trees have no trunk collision either. New trunk
 // fit and sustained frame cost need independent acceptance before release.
-export function createCoastalVegetation({ trees, timeoutMs = 5000 }) {
+export function createCoastalVegetation({ heightAt, timeoutMs = 5000 }) {
   const group = new THREE.Group();
   group.name = 'coastal-vegetation-trial';
   const state = { status: 'loading', placements: [], collision: 'unchanged, trees excluded by existing collision policy' };
-  const originals = [];
   const controller = new AbortController();
   let cancelled = false, source;
   const dispose = () => {
     if (state.status === 'disposed') return;
     cancelled = true;
     controller.abort();
-    for (const { index, matrix } of originals) trees.setMatrixAt(index, matrix);
-    trees.instanceMatrix.needsUpdate = true;
     if (source) release(source);
+    source = null;
     group.clear();
     state.status = 'disposed';
   };
@@ -74,42 +72,37 @@ export function createCoastalVegetation({ trees, timeoutMs = 5000 }) {
           reject(new Error(`Vegetation load timed out after ${timeoutMs}ms`));
         }, timeoutMs);
       })]);
-      const candidates = [], matrix = new THREE.Matrix4(), position = new THREE.Vector3();
-      for (let index = 0; index < trees.count; index++) {
-        trees.getMatrixAt(index, matrix);
-        position.setFromMatrixPosition(matrix);
-        const distance = Math.hypot(position.x - 70, position.z - 550);
-        if (distance < 65 && position.y > 4) candidates.push({ index, distance, matrix: matrix.clone() });
-      }
-      candidates.sort((a, b) => a.distance - b.distance);
-      if (candidates.length < 4) throw new Error('No complete four-tree coast cluster');
+      // Y-up, meter-scale source. Remove only the supplier's display offsets.
+      // Young growth along the western scan/grass edge, not adult replacements.
+      const placements = [
+        [32.8, 598.8, 1.00, 0.3],
+        [31.3, 597.3, 0.90, 1.7],
+        [30.7, 595.7, 1.08, 3.4],
+        [29.2, 596.5, 0.85, 5.0],
+      ];
       const variants = source.children;
-      for (const [i, original] of candidates.slice(0, 4).entries()) {
+      for (const [i, [x, z, scale, yaw]] of placements.entries()) {
         const tree = variants[i % variants.length].clone(true);
         tree.position.set(0, 0, 0);
         tree.updateMatrixWorld(true);
         const bounds = new THREE.Box3().setFromObject(tree);
         const height = bounds.max.y - bounds.min.y;
-        const translation = new THREE.Vector3(), rotation = new THREE.Quaternion(), scale = new THREE.Vector3();
-        original.matrix.decompose(translation, rotation, scale);
         const wrapper = new THREE.Group();
-        wrapper.position.copy(translation);
-        wrapper.quaternion.copy(rotation);
-        wrapper.scale.setScalar(10.55 * scale.y / height);
+        // Bury 2 cm of trunk below the sampled surface, no disk or added ground.
+        wrapper.position.set(x, heightAt(x, z) - 0.02, z);
+        wrapper.rotation.y = yaw;
+        wrapper.scale.setScalar(scale);
         tree.position.y = -bounds.min.y;
         wrapper.add(tree);
         tree.traverse(o => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } });
         group.add(wrapper);
-        originals.push(original);
-        trees.setMatrixAt(original.index, new THREE.Matrix4().makeScale(0, 0, 0));
-        state.placements.push({ index: original.index, variant: tree.name, position: translation.toArray(), height: height * wrapper.scale.y });
+        state.placements.push({ variant: tree.name, position: wrapper.position.toArray(), nativeHeight: height, scale, yaw, height: height * scale, baseInset: 0.02 });
       }
-      trees.instanceMatrix.needsUpdate = true;
       state.status = 'loaded';
     } catch (error) {
+      cancelled = true;
+      controller.abort();
       if (state.status !== 'disposed') {
-        for (const { index, matrix } of originals) trees.setMatrixAt(index, matrix);
-        trees.instanceMatrix.needsUpdate = true;
         if (source) release(source);
         source = null;
         group.clear();

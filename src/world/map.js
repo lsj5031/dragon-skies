@@ -1082,7 +1082,7 @@ export function createMap({ quality = 'high' } = {}) {
   // Local-only asset trial. Never changes the release forest or collisions.
   if (import.meta.env.DEV && new URLSearchParams(location.search).get('vegetation') === 'trial') {
     group.userData.vegetationReady = import('./coastal-vegetation.js').then(({ createCoastalVegetation }) => {
-      const vegetation = createCoastalVegetation({ trees });
+      const vegetation = createCoastalVegetation({ heightAt });
       group.add(vegetation);
       return vegetation.userData.ready;
     });

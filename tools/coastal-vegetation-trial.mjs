@@ -6,7 +6,11 @@ import { resolve } from 'node:path';
 
 const out = resolve(process.argv[2]);
 mkdirSync(out, { recursive: true });
-const report = { captures: [], errors: [], warnings: [], failures: [], requests: [] };
+const report = {
+  captures: [], errors: [], warnings: [], failures: [], requests: [],
+  gameplayCameraSource: 'Native snapCamera from __teleport, no camera position/look override',
+  lightingScope: 'Harness-only existing-sun depth-map preview, not enabled by the opt-in URL alone or in production',
+};
 const hash = path => createHash('sha256').update(readFileSync(path)).digest('hex');
 const browser = await puppeteer.launch({
   executablePath: '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
@@ -35,8 +39,27 @@ async function open(mode) {
     await __world.collision.assetsReady;
     await window.__renderingReadyPromise;
     await __world.map.group.userData.vegetationReady;
+    // Isolated preview only: real depth-map shadows from the existing sun.
+    // Both sides use the same direction, color, intensity and shadow settings.
+    // No production lighting changes, extra lights or fake contact overlays.
+    const { renderer, scene, THREE } = __three;
+    const sun = scene.children.find(o => o.isDirectionalLight);
+    const focus = new THREE.Vector3(35, 10, 597);
+    sun.position.add(focus);
+    sun.target.position.copy(focus);
+    sun.target.updateMatrixWorld(true);
+    sun.castShadow = true;
+    sun.shadow.mapSize.set(2048, 2048);
+    Object.assign(sun.shadow.camera, { left: -45, right: 45, top: 35, bottom: -35, near: 300, far: 500 });
+    sun.shadow.camera.updateProjectionMatrix();
+    sun.shadow.bias = -0.00002;
+    sun.shadow.normalBias = 0.015;
+    renderer.shadowMap.enabled = true;
+    renderer.shadowMap.type = THREE.PCFShadowMap;
+    __world.map.terrain.receiveShadow = true;
+    __world.map.coast.group.traverse(o => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } });
     __setTime(4.5); __pause(true);
-    __teleport(82, 34, 590, Math.PI);
+    __teleport(30, 14, 615, Math.PI);
     window.__forestFingerprint = () => {
       const array = __world.map.group.getObjectByName('forest').instanceMatrix.array;
       let hash = 2166136261;
@@ -51,10 +74,10 @@ try {
   for (const mode of ['baseline', 'candidate']) {
     const page = await open(mode);
     for (const [view, camera, target] of [
-      ['gameplay', [140, 65, 675], [70, 19, 550]],
-      ['near', [95, 30, 592], [70, 17, 550]],
-      ['needles', [77, 22, 568], [70, 20, 550]],
-      ['reverse', [5, 37, 505], [70, 18, 550]],
+      ['gameplay', null, null],
+      ['near', [24, 12, 608], [32, 10.5, 597]],
+      ['needles', [31.8, 10.7, 601], [31, 10.1, 597]],
+      ['scale-reference', [8, 20, 642], [36, 12, 603]],
     ]) {
       const meta = await page.evaluate(({ camera, target }) => {
         __cam(camera, target);
@@ -76,11 +99,19 @@ try {
           lights: scene.children.filter(o => o.isLight).map(o => ({ type: o.type, color: o.color.getHexString(), intensity: o.intensity, position: o.position.toArray() })),
           render: { ...renderer.info.render }, memory: { ...renderer.info.memory },
           shadowMap: renderer.shadowMap.enabled,
+          shadowSettings: {
+            type: renderer.shadowMap.type,
+            camera: (({ left, right, top, bottom, near, far }) => ({ left, right, top, bottom, near, far }))(scene.children.find(o => o.isDirectionalLight).shadow.camera),
+            mapSize: scene.children.find(o => o.isDirectionalLight).shadow.mapSize.toArray(),
+            bias: scene.children.find(o => o.isDirectionalLight).shadow.bias,
+            normalBias: scene.children.find(o => o.isDirectionalLight).shadow.normalBias,
+          },
           collisionTriangles: __world.collision.triCount,
           forestFingerprint: __forestFingerprint(),
+          forestCount: __world.map.group.getObjectByName('forest').count,
           state: trial?.userData.state ?? null,
           asset: {
-            triangles, meshes, geometries: geometries.size, materials: [...materials].map(m => ({ name: m.name, alphaTest: m.alphaTest, transparent: m.transparent, depthWrite: m.depthWrite, side: m.side, map: m.map?.image?.src ?? null })),
+            triangles, meshes, geometries: geometries.size, materials: [...materials].map(m => ({ name: m.name, color: m.color.getHexString(), alphaTest: m.alphaTest, transparent: m.transparent, depthWrite: m.depthWrite, side: m.side })),
             geometryBytes: [...geometries].reduce((n, g) => n + Object.values(g.attributes).reduce((s, a) => s + a.array.byteLength, 0) + (g.index?.array.byteLength ?? 0), 0),
             textures: [...textures].map(t => ({ name: t.name, width: t.image.width, height: t.image.height, colorSpace: t.colorSpace })),
             shadersFailed: renderer.info.programs.filter(p => p.diagnostics?.runnable === false).length,
@@ -94,10 +125,43 @@ try {
       if (mode === 'candidate') {
         assert.equal(meta.state.status, 'loaded');
         assert.equal(meta.state.placements.length, 4);
+        assert(meta.state.placements.every(p => p.scale >= 0.85 && p.scale <= 1.08 && p.height < 1.5 && p.height > 0.8));
         const before = report.captures.find(c => c.mode === 'baseline' && c.view === view).meta;
-        for (const key of ['time', 'dragon', 'pose', 'camera', 'lights', 'collisionTriangles'])
+        for (const key of ['time', 'dragon', 'pose', 'camera', 'lights', 'collisionTriangles', 'forestFingerprint', 'forestCount'])
           assert.deepEqual(meta[key], before[key], `matched ${key}`);
+        assert.deepEqual(meta.shadowSettings, before.shadowSettings);
+        assert.equal(meta.shadowMap, true);
       } else assert.equal(meta.state, null);
+      if (mode === 'candidate' && view === 'near') {
+        report.shadowControl = await page.evaluate(() => {
+          const { renderer, scene, camera } = __three;
+          const trial = __world.map.group.getObjectByName('coastal-vegetation-trial');
+          const read = () => {
+            renderer.render(scene, camera);
+            const gl = renderer.getContext(), pixels = new Uint8Array(gl.drawingBufferWidth * gl.drawingBufferHeight * 4);
+            gl.readPixels(0, 0, gl.drawingBufferWidth, gl.drawingBufferHeight, gl.RGBA, gl.UNSIGNED_BYTE, pixels);
+            return pixels;
+          };
+          const before = read();
+          trial.traverse(o => { if (o.isMesh) o.castShadow = false; });
+          const after = read();
+          let changedPixels = 0, maxRGBDelta = 0;
+          for (let i = 0; i < before.length; i += 4) {
+            const delta = Math.abs(before[i] - after[i]) + Math.abs(before[i + 1] - after[i + 1]) + Math.abs(before[i + 2] - after[i + 2]);
+            if (delta > 3) changedPixels++;
+            maxRGBDelta = Math.max(maxRGBDelta, delta);
+          }
+          return { changedPixels, maxRGBDelta, intervention: 'Only sapling castShadow true -> false, geometry remains visible; same sun, receivers, camera and pose' };
+        });
+        const path = resolve(out, 'candidate-near-no-sapling-shadows.png');
+        await page.screenshot({ path });
+        report.captures.push({ mode: 'shadow-control', view, path, sha256: hash(path) });
+        assert(report.shadowControl.changedPixels > 0, 'Actual depth-map sapling shadows must affect rendered pixels');
+        await page.evaluate(() => {
+          __world.map.group.getObjectByName('coastal-vegetation-trial').traverse(o => { if (o.isMesh) o.castShadow = true; });
+          __three.renderer.render(__three.scene, __three.camera);
+        });
+      }
     }
     report[`${mode}Cost`] = await page.evaluate(() => {
       const { renderer, scene, camera } = __three, samples = [];
@@ -109,6 +173,16 @@ try {
       return { kind: 'Headless CPU + GL submission only, not FPS or GPU time', n: samples.length, medianMs: samples[15], p95Ms: samples[28] };
     });
     if (mode === 'candidate') {
+      report.placementChecks = await page.evaluate(() => {
+        const trial = __world.map.group.getObjectByName('coastal-vegetation-trial');
+        return trial.userData.state.placements.map(p => {
+          const [x, y, z] = p.position, root = new __three.THREE.Vector3(x, y + 0.03, z);
+          return { position: p.position, insideRock: __world.collision.insideAbove(root),
+            groundInset: __world.map.heightAt(x, z) - y,
+            lateralDistanceFromNearestPriorStraightApproach: 40 - x };
+        });
+      });
+      assert(report.placementChecks.every(p => !p.insideRock && Math.abs(p.groundInset - 0.02) < 1e-6 && p.lateralDistanceFromNearestPriorStraightApproach >= 7.2 - 1e-6));
       report.cleanup = await page.evaluate(() => {
         const trial = __world.map.group.getObjectByName('coastal-vegetation-trial');
         const resources = new Set(); let disposed = 0;
@@ -119,14 +193,11 @@ try {
           }
         });
         resources.forEach(r => r.addEventListener('dispose', () => disposed++));
-        const indices = trial.userData.state.placements.map(p => p.index);
         trial.userData.dispose();
         trial.userData.dispose();
-        const forest = __world.map.group.getObjectByName('forest'), matrix = new __three.THREE.Matrix4();
-        return { resources: resources.size, disposed, children: trial.children.length, forestFingerprint: __forestFingerprint(), restored: indices.map(i => { forest.getMatrixAt(i, matrix); return matrix.determinant() !== 0; }) };
+        return { resources: resources.size, disposed, children: trial.children.length, forestFingerprint: __forestFingerprint() };
       });
       assert.equal(report.cleanup.resources, report.cleanup.disposed);
-      assert(report.cleanup.restored.every(Boolean));
       assert.equal(report.cleanup.children, 0);
       assert.equal(report.cleanup.forestFingerprint, report.captures[0].meta.forestFingerprint);
     }

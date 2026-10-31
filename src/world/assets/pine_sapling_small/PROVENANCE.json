@@ -74,5 +74,5 @@
       "expectedMd5": "eebc5a81f8f6231d8e18ec4ad7292798"
     }
   ],
-  "modifications": "None. Runtime separates the three supplied variants and scales them to the replaced trees; no decimation or texture edits."
+  "modifications": "None to acquired assets. Runtime removes supplier display offsets and places four young saplings at uniform scales 0.85 to 1.08, without replacing mature trees; no decimation, recoloring or texture edits."
 }
