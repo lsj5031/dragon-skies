@@ -1,0 +1,7 @@
+# Retrieved archive license label
+
+Public read-only source: https://casual-effects.com/data/
+Retrieved during courtyard35 acquisition. This label applies to this archive distribution,
+not the separately licensed Khronos PBR package.
+
+[![](https://casual-effects.com/g3d/data10/common/model/crytek_sponza/icon.png)](https://casual-effects.com/g3d/data10/common/model/crytek_sponza/sponza.zip) <br>[**Download** 78 MB](https://casual-effects.com/g3d/data10/common/model/crytek_sponza/sponza.zip)<br>Triangles: 262267<br>Vertices: 184330<br>Updated: 2016-06-28<br>License: [CC BY 3.0](http://creativecommons.org/licenses/by/3.0/)<br>© 2010 Frank Meinl, Crytek | ## Crytek Sponza<br>The **Atrium** Sponza Palace in Dubrovnik, re-modeled by Frank<br>Meinl at Crytek with inspiration from Marko Dabrovic's original. I took<br>the OBJ version exported by Meinl, computed bump maps from the<br>normal maps<br>using [normal2bump.cpp](https://github.com/morgan3d/misc/tree/master/normal2bump)<br>(since MTL files expect height bumps, not normals), put the<br>"mask" textures into the alpha channel of the associated<br>diffuse texture, cleaned up noise in the masks, corrected the material<br>mapping for the octagonal vases, compressed the textures using PNGcrush,<br>and removed<br>the long untextured banner floating in the middle of the<br>atrium that appears in the file but in none of the published<br>images of the model. The zipfile includes the banner as a separate<br>object. |
