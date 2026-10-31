@@ -4,6 +4,8 @@ import assert from 'node:assert/strict';
 import {mkdirSync, writeFileSync} from 'node:fs';
 import {resolve} from 'node:path';
 const out=resolve(process.argv[2]); mkdirSync(out,{recursive:true});
+const port=process.env.GROUND_PORT || '5231';
+const asset=process.env.GROUND_ASSET || 'forest_floor';
 const browser=await puppeteer.launch({
   executablePath:'/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
   headless:true,args:['--enable-gpu','--use-angle=metal','--mute-audio'],
@@ -14,9 +16,9 @@ try {
   page.on('console',m=>{if(m.type()==='error'&&m.text().includes('THREE.WebGLProgram')) errors.push(m.text());});
   await page.setViewport({width:1600,height:900,deviceScaleFactor:1});
   await page.evaluateOnNewDocument(()=>{requestAnimationFrame=()=>0;});
-  await page.goto('http://127.0.0.1:5231/?q=high&vegetation=mature&canopy=jacaranda&jacarandaLOD=author-material',{waitUntil:'domcontentloaded'});
+  await page.goto(`http://127.0.0.1:${port}/?q=high&vegetation=mature&canopy=jacaranda&jacarandaLOD=author-material`,{waitUntil:'domcontentloaded'});
   await page.waitForFunction('window.__ready',{timeout:90000,polling:100});
-  const results=await page.evaluate(async()=>{
+  const results=await page.evaluate(async asset=>{
     __pause(true); await __world.collision.assetsReady;
     await __world.map.group.userData.vegetationReady;
     __setTime(4.5); __pause(true);
@@ -33,7 +35,7 @@ try {
       return ctx.getImageData(0,0,1600,900).data;
     };
     const differences=(a,b)=>{let n=0;for(let i=0;i<a.length;i+=4) if(a[i]!==b[i]||a[i+1]!==b[i+1]||a[i+2]!==b[i+2]||a[i+3]!==b[i+3]) n++;return n;};
-    const before=pixels(), trial=createGroundMaterialBlend(terrain);await trial.ready;
+    const before=pixels(), trial=createGroundMaterialBlend(terrain,asset);await trial.ready;
     const during=pixels(), changed=differences(before,during);
     const blendMaterial=terrain.material;
     const cacheKey=blendMaterial.customProgramCacheKey();
@@ -41,12 +43,12 @@ try {
     const normalBefore=geometry.attributes.normal;
     trial.dispose(); trial.dispose();
     const restored=pixels(), restoredDifferences=differences(before,restored);
-    const second=createGroundMaterialBlend(terrain);await second.ready;
+    const second=createGroundMaterialBlend(terrain,asset);await second.ready;
     const reloaded=pixels(), reloadDifferences=differences(during,reloaded);
     second.dispose();
     // A real game camera far outside the four 12m root zones must be unchanged.
     __cam([-445,39,410],[-490,9,350]);
-    const outsideBefore=pixels(), outside=createGroundMaterialBlend(terrain);await outside.ready;
+    const outsideBefore=pixels(), outside=createGroundMaterialBlend(terrain,asset);await outside.ready;
     const outsideDuring=pixels(), outsideDifferences=differences(outsideBefore,outsideDuring);
     let outsideMaxChannelDelta=0;
     const outsideChangedSamples=[];
@@ -64,7 +66,7 @@ try {
       normalIdentity:geometry.attributes.normal===normalBefore,groupsUnchanged:JSON.stringify(geometry.groups)===groups,
       cacheKey,textureCount:textures.length,glError:renderer.getContext().getError(),
       programsRunnable:renderer.info.programs.every(p=>p.diagnostics?.runnable!==false)};
-  });
+  },asset);
   writeFileSync(resolve(out,'report.json'),JSON.stringify({
     status:results.outsideDifferences===0?'PENDING':'FAIL',
     gate:'outside terrain must be pixel-exact (zero changed pixels), not relaxed',
