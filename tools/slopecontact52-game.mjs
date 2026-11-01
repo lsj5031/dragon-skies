@@ -8,8 +8,8 @@ const out=resolve(process.argv[2]);mkdirSync(out,{recursive:true});
 const translated=process.argv.includes('translated'),candidate=process.argv.includes('candidate');
 const sequence=process.argv.includes('sequence');
 const floorEdge=process.argv.includes('floor-edge');
-if(sequence&&(!translated||!candidate||process.env.ORIGIN!=='http://127.0.0.1:5314'))
- throw Error('Sequence requires translated candidate and assigned port5314');
+if(sequence&&(!translated||!candidate||process.env.ORIGIN!=='http://127.0.0.1:5318'))
+ throw Error('Sequence requires translated candidate and assigned port5318');
 const hash=b=>createHash('sha256').update(b).digest('hex');
 const root=new URL('../',import.meta.url);
 const files=dir=>readdirSync(dir,{withFileTypes:true}).flatMap(e=>e.isDirectory()?files(new URL(e.name+'/',dir)):[new URL(e.name,dir)]);
@@ -22,7 +22,7 @@ paths.push(new URL('seamdeparture55-regression.mjs',import.meta.url));
 writeFileSync(resolve(out,'provenance.json'),JSON.stringify({started:new Date().toISOString(),
  cwd:root.pathname,branch:execFileSync('git',['-C',root.pathname,'branch','--show-current'],{encoding:'utf8'}).trim(),
  base:execFileSync('git',['-C',root.pathname,'rev-parse','HEAD'],{encoding:'utf8'}).trim(),
- sequence,translated,candidate,origin:process.env.ORIGIN,assignedPort:5314,translation:translated?[-650,100,500]:null,
+ sequence,translated,candidate,origin:process.env.ORIGIN,assignedPort:5318,translation:translated?[-650,100,500]:null,
  files:Object.fromEntries(paths.map(p=>[p.pathname.slice(root.pathname.length),hash(readFileSync(p))])),
  limits:'Headless SwiftShader; no GPU/FPS/CG claim. Exact original z11/37 and historical gates unchanged.'},null,2));
 for(const p of ['src/dragon/flight.js','src/world/collision.js','tools/slopecontact52-game.mjs'])
@@ -97,6 +97,35 @@ try{
   };
   const resolve=c.resolve;c.resolve=function(f,dt){
    const proposed=f.position.toArray(),result=resolve(f,dt);
+   if(f===d.flight&&result&&!__s52.firstClip){
+    const meshes=[];d.group.updateMatrixWorld(true);d.group.traverseVisible(o=>{
+     if(o.isMesh)meshes.push({name:o.name,position:Array.from(o.geometry.attributes.position.array),
+      index:o.geometry.index?Array.from(o.geometry.index.array):null,matrix:o.matrixWorld.toArray()});
+    });
+    __s52.firstClip={phase:__s52.phase,time:__setTime(0),resolved:f.position.toArray(),
+     sweep:c.inspectRootSweep(f,new __three.THREE.Vector3(...proposed)),meshes};
+    const clip=__s52.firstClip,T=__three.THREE,move=new T.Vector3(...clip.sweep.move);
+    clip.alternatives={};
+    for(const [name,v] of [['commanded-ascent-only',new T.Vector3(0,move.y,0)],
+      ['commanded-backward',new T.Vector3(-move.x,move.y,-move.z)]]){
+     const check=c.inspectRootSweep(f,new T.Vector3(...clip.sweep.root).add(v));
+     clip.alternatives[name]={move:v.toArray(),clear:check.blockers.length===0,blockers:check.blockers};
+    }
+    const bounds=new T.Box3().setFromObject(d.group,true);
+    bounds.union(bounds.clone().translate(move));
+    clip.otherWorld={triangles:0,overlap:[],sweptBounds:{min:bounds.min.toArray(),max:bounds.max.toArray()}};
+    for(const source of [__world.marks.group,__world.rocks.mesh,__world.map.terrain,__world.map.coast.group]){
+     source.updateWorldMatrix(true,true);source.traverse(o=>{
+      if(!o.isMesh)return;const p=o.geometry.attributes.position,idx=o.geometry.index;
+      for(let i=0;i<(idx?.count??p.count);i+=3){
+       clip.otherWorld.triangles++;
+       const vs=[0,1,2].map(k=>new T.Vector3().fromBufferAttribute(p,idx?idx.getX(i+k):i+k).applyMatrix4(o.matrixWorld));
+       if(new T.Box3().setFromPoints(vs).intersectsBox(bounds))
+        clip.otherWorld.overlap.push({mesh:o.name,triangle:i/3,vertices:vs.map(v=>v.toArray())});
+      }
+     });
+    }
+   }
    if(f===d.flight)__s52.moves.push({phase:__s52.phase,time:__setTime(0),
     proposed,resolved:f.position.toArray(),speed:f.speed,pitch:f.pitch,heading:f.heading,
     perched:f.perched,landing:!!f.landing,input:{...f.input},result});
@@ -191,6 +220,8 @@ try{
  report.trusted=await page.evaluate(()=>__s52trusted);
  report.observations=await page.evaluate(()=>__s52.observations);
  report.moves=await page.evaluate(()=>__s52.moves);
+ const firstClip=await page.evaluate(()=>__s52.firstClip);
+ writeFileSync(resolve(out,'first-clip.json'),JSON.stringify(firstClip));
  report.intents=await page.evaluate(()=>__s52.intents);
  report.animation={observations:report.observations.length,
   rejected:report.observations.filter(r=>r.envelope.poseRejected).length,

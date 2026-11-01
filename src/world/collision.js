@@ -607,7 +607,7 @@ export function createCollision({
   // floor must not block a separating/tangent path, nor mask a second wall.
   // Test every triangle in the swept bounds; retain the existing skin,
   // stop tolerance and iteration budget. Linear radius growth is included.
-  const contactFraction = (a, b, r, endRadius = r, support = null, upwardOnly = false) => {
+  const contactFraction = (a, b, r, endRadius = r, support = null, upwardOnly = false, trace = null) => {
     if (insideAbove(a)) return 0;
     const v = b.clone().sub(a), dr = endRadius - r, reach = Math.max(r, endRadius) + .002;
     const stamp = ++query, p = a.clone();
@@ -642,6 +642,7 @@ export function createCollision({
               // rounding an exact planar hit into a tiny initial overlap.
               t+=Math.max(0,gap-1e-6)/closing;
             }
+            if (trace && t < fraction) trace.hit = { fraction: t, triangle: tri.slice(0, 12) };
             fraction=Math.min(fraction,t);
             if (fraction===0) return 0;
           }
@@ -1060,7 +1061,8 @@ export function createCollision({
     history.support = support;
     history.limbMinimum = limbMinimum + (support ? support.normal.dot(offset) : 0);
     if (posedBodies.has(f)) history.covers = worldCover.slice(0, coverCount).map(s =>
-      ({ center: s.center.clone().add(offset), r: s.r, support: s.support }));
+      ({ center: s.center.clone().add(offset), r: s.r, support: s.support,
+        meshName: s.meshName, start: s.source.start, end: s.source.end }));
     if (pushes) {
       f.targetAlt = Math.max(f.targetAlt, f.position.y);
       f.verticalSpeed = Math.max(0, f.verticalSpeed);
@@ -1248,6 +1250,25 @@ export function createCollision({
         (ground ? ground.floor(new THREE.Vector3(x, -Infinity, z), 0) : -Infinity) :
         contactHeight(x, z, f.position.y),
     usesFiniteFlightClearance,
+    // Observational only: replay the original direct sweep without changing
+    // roots, covers, support ownership or acceptance.
+    inspectRootSweep: (f, proposed) => {
+      const history = histories.get(f);
+      if (!history?.covers) return null;
+      const move = proposed.clone().sub(history.position), point = new THREE.Vector3();
+      const blockers = [];
+      history.covers.forEach((s, index) => {
+        const trace = {};
+        const fraction = contactFraction(s.center, point.copy(s.center).add(move),
+          s.r, s.r, s.support, false, trace);
+        if (fraction < 1) blockers.push({ index, mesh: s.meshName, start: s.start, end: s.end,
+          center: s.center.toArray(), radius: s.r,
+          support: s.support ? { normal: s.support.normal.toArray(), constant: s.support.constant } : null,
+          fraction, hit: trace.hit });
+      });
+      return { root: history.position.toArray(), proposed: proposed.toArray(),
+        move: move.toArray(), covers: history.covers.length, blockers };
+    },
     finiteFlightBlocked: (f, dt) => {
       const history = histories.get(f);
       if (!usesFiniteFlightClearance(f)) return false;
