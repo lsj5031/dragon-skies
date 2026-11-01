@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+export { GLTFLoader };
 
 const fernBase='/forestasset63/fern_02/';
 const fernFiles=['fern_02_1k.gltf','fern_02.bin',
@@ -48,6 +49,10 @@ export function createCanopy64({scene,heightAt,canvas,timeoutMs=5000}) {
         canopy.scene.traverse(o=>{
           if(o.material?.name!=='fir_tree_01_twig')return;
           o.material.alphaHash=true;o.material.transparent=false;
+          // GLTFLoader disables depth writes for the exported BLEND material.
+          // Hashed coverage is opaque: surviving source-alpha samples must
+          // occlude later transparent clouds, not let them paint over needles.
+          o.material.depthWrite=true;
           o.material.alphaTest=0;o.material.needsUpdate=true;
         });
         const buffers=await Promise.all(fernFiles.map(name=>bytes(fernBase+name)));
