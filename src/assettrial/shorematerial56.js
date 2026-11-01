@@ -4,11 +4,13 @@ import { createCoastFamily55 } from './coastfamily55.js';
 // Bounded version of ground-material-blend's existing world projection.
 // Terrain has no UVs. Reuse its world position and derivative bankFrame,
 // applying only native PBR channels, with no displacement or recolouring.
-export function createSandMaterial56(terrain, renderer) {
+export function createSandMaterial56(terrain, renderer, native = {
+  id:'sand_01', author:'Rob Tuytel', label:'Sand 01', root:'shorematerial56', tileMeters:1.5,
+}) {
   const original = terrain.material, controller = new AbortController();
   const textures = new Set(), loader = new THREE.TextureLoader();
   let disposed = false, settled = false, material, timer, cancel;
-  const state = { status:'loading', enabled:false, asset:'sand_01', tileMeters:1.5,
+  const state = { status:'loading', enabled:false, asset:native.id, tileMeters:native.tileMeters,
     center:[-395,455], innerMeters:55, outerMeters:90, disposals:0 };
   const cancellation = new Promise(resolve => { cancel = resolve; });
   const release = () => {
@@ -32,7 +34,7 @@ export function createSandMaterial56(terrain, renderer) {
   terrain.addEventListener('removed', dispose);
   renderer.domElement.addEventListener('webglcontextlost', dispose);
   async function load(channel) {
-    const response = await fetch(`/shorematerial56/sand_01/sand_01_${channel}_1k.jpg`,
+    const response = await fetch(`/${native.root}/${native.id}/${native.id}_${channel}_1k.jpg`,
       { signal:controller.signal });
     if (!response.ok) throw Error(`Sand PBR HTTP ${response.status}`);
     const url = URL.createObjectURL(await response.blob());
@@ -60,11 +62,11 @@ export function createSandMaterial56(terrain, renderer) {
     }
     const [diffuse, normal, arm] = results.map(r => r.value);
     material = original.clone();
-    material.name = 'CC0 Rob Tuytel Sand 01, DEV shorematerial56';
+    material.name = `CC0 ${native.author} ${native.label}, DEV ${native.root}`;
     const uniforms = { uSandDiffuse:{value:diffuse}, uSandNormal:{value:normal},
       uSandArm:{value:arm} };
     material.userData.sand56 = uniforms;
-    material.customProgramCacheKey = () => `${original.customProgramCacheKey()}:sand01-native-pbr56`;
+    material.customProgramCacheKey = () => `${original.customProgramCacheKey()}:${native.id}-native-pbr56:${native.tileMeters}`;
     material.onBeforeCompile = (shader, context) => {
       original.onBeforeCompile.call(material, shader, context);
       Object.assign(shader.uniforms, uniforms);
@@ -76,7 +78,7 @@ export function createSandMaterial56(terrain, renderer) {
       ` + shader.fragmentShader.replace('#include <alphamap_fragment>', `
         sandWeight = 1.0 - smoothstep(55.0, 90.0,
           distance(vWPos.xz, vec2(-395.0,455.0)));
-        sandUv = vec2(vWPos.x, -vWPos.z) / 1.5;
+        sandUv = vec2(vWPos.x, -vWPos.z) / ${native.tileMeters.toFixed(8)};
         sandArm = texture2D(uSandArm, sandUv).rgb;
         diffuseColor.rgb = mix(diffuseColor.rgb,
           texture2D(uSandDiffuse, sandUv).rgb, sandWeight);
@@ -116,7 +118,7 @@ export function createShoreMaterial56(args) {
   coast.group.addEventListener('removed', dispose);
   const ready = coast.ready.then(async () => {
     if (disposed || coast.state.status !== 'loaded') return coast.state;
-    sand = createSandMaterial56(args.map.terrain, args.renderer);
+    sand = createSandMaterial56(args.map.terrain, args.renderer, args.sandMaterial);
     return sand.ready;
   });
   return {coast, ready, dispose, get sand() { return sand; }};
