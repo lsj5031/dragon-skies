@@ -614,8 +614,7 @@ export function createCollision({
   // Bound that forbidden volume by the existing support plane, not an
   // infinite roof half-space. This adds no motion or support owner.
   const supportPrisms = new WeakMap();
-  const supportSweepFraction = (a, b, r, endRadius, support, trace) => {
-    if (!support || !geometricCoverRefinement) return 1;
+  const supportPrismGrid = support => {
     let grid = supportPrisms.get(support);
     if (!grid) {
       grid = new Map();
@@ -647,6 +646,43 @@ export function createCollision({
       }
       supportPrisms.set(support, grid);
     }
+    return grid;
+  };
+  // Each sphere encloses every leaf in its complete posed triangle group.
+  // Reject only disjoint swept bounds, including the signed forbidden volume
+  // and the +Y containment ray. No pose-dependent answer is retained.
+  const sweepMayHit = (a, b, r, endRadius, support, signedSupport, upwardOnly) => {
+    const reach = Math.max(r, endRadius) + .002;
+    const minX = Math.min(a.x,b.x)-reach, maxX = Math.max(a.x,b.x)+reach,
+      minY = Math.min(a.y,b.y)-reach, maxY = Math.max(a.y,b.y)+reach,
+      minZ = Math.min(a.z,b.z)-reach, maxZ = Math.max(a.z,b.z)+reach;
+    // Preserve the exact ray buckets, including their edge tolerances. A
+    // closed shell here always defers to the original winding calculation.
+    for (const [grid,size] of localGrids)
+      for (const t of grid.get(key(Math.floor(a.x/size),Math.floor(a.z/size))) ?? [])
+        if (t[12]>=0) return true;
+    for (const [grid,size] of reach+a.distanceTo(b)<=4 ? localGrids : [[cells,cell]])
+      for (let x=Math.floor(minX/size);x<=Math.floor(maxX/size);x++)
+        for (let z=Math.floor(minZ/size);z<=Math.floor(maxZ/size);z++)
+          for (const t of grid.get(key(x,z)) ?? []) {
+            if ((upwardOnly && t[10]<.5) || onSupport(t, support)) continue;
+            if (t[13]<=maxY && t[14]>=minY &&
+                Math.min(t[0],t[3],t[6])<=maxX && Math.max(t[0],t[3],t[6])>=minX &&
+                Math.min(t[2],t[5],t[8])<=maxZ && Math.max(t[2],t[5],t[8])>=minZ) return true;
+          }
+    if (signedSupport) {
+      const grid = supportPrismGrid(signedSupport);
+      for (let x=Math.floor(minX/cell);x<=Math.floor(maxX/cell);x++)
+        for (let z=Math.floor(minZ/cell);z<=Math.floor(maxZ/cell);z++)
+          for (const {bounds} of grid.get(key(x,z)) ?? [])
+            if (bounds.min.x<=maxX && bounds.max.x>=minX && bounds.min.y<=maxY &&
+                bounds.max.y>=minY && bounds.min.z<=maxZ && bounds.max.z>=minZ) return true;
+    }
+    return false;
+  };
+  const supportSweepFraction = (a, b, r, endRadius, support, trace) => {
+    if (!support || !geometricCoverRefinement) return 1;
+    const grid = supportPrismGrid(support);
     const radius = Math.max(r, endRadius) + .001, move = b.clone().sub(a), dr = endRadius-r;
     const minX = Math.min(a.x,b.x)-radius, maxX = Math.max(a.x,b.x)+radius,
       minY = Math.min(a.y,b.y)-radius, maxY = Math.max(a.y,b.y)+radius,
@@ -684,6 +720,7 @@ export function createCollision({
   // defines a feasible separating direction; a nearest skin point does not.
   // Restrict correction to the already-owned support tangent, never add lift.
   const signedTangentCorrection = (a, b, r, endRadius, support, direction = null) => {
+    if (!sweepMayHit(a, b, r, endRadius, support, support, false)) return null;
     const trace = {response:true};
     if (supportSweepFraction(a, b, r, endRadius, support, trace) === 1 ||
         !trace.hit?.activePlane) return null;
@@ -724,6 +761,8 @@ export function createCollision({
     return best?.clampLength(0, .25) ?? null;
   };
   const contactFraction = (a, b, r, endRadius = r, support = null, upwardOnly = false, trace = null, signedSupport = null) => {
+    if (geometricCoverRefinement &&
+        !sweepMayHit(a, b, r, endRadius, support, signedSupport, upwardOnly)) return 1;
     if (insideAbove(a)) return 0;
     const v = b.clone().sub(a), dr = endRadius - r, reach = Math.max(r, endRadius) + .002;
     const stamp = ++query, p = a.clone();
