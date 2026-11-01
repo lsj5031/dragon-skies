@@ -222,6 +222,20 @@ export function createCollision({
   const posedBodies = new WeakSet(), posedPositions = new WeakMap();
   const poseTransactions = new WeakSet(), pendingPoses = new WeakMap();
   const contactAdvancement = new WeakSet();
+  // Default-off exact half-space support. Only coplanar upward support faces
+  // use this path; every other solid retains its complete padded covers.
+  const exactSupports = new WeakMap();
+  const clearExactSupport = f => {
+    exactSupports.delete(f);
+    const history = histories.get(f);
+    if (history) {
+      history.support = null;
+      for (const cover of history.covers ?? []) cover.support = null;
+    }
+  };
+  const onSupport = (t, plane) => plane && t[10] > .5 &&
+    [0, 3, 6].every(i => Math.abs(plane.normal.x*t[i] + plane.normal.y*t[i+1] +
+      plane.normal.z*t[i+2] + plane.constant) < 1e-6);
   const snapshotRig = object => {
     const restore = Object.entries(object).map(([key, value]) => {
       if (value?.clone && value?.copy) {
@@ -474,7 +488,7 @@ export function createCollision({
    * Nearest point on any solid surface to p, within maxDist.
    * Writes the point to `_point` and the (unoriented) face normal to `_normal`.
    */
-  const nearest = (p, maxDist) => {
+  const nearest = (p, maxDist, support = null) => {
     const stamp = ++query;
     let bd = maxDist * maxDist, found = false;
     for (const [grid, size] of maxDist <= 4 ? localGrids : [[cells, cell]]) {
@@ -501,6 +515,7 @@ export function createCollision({
         const dz = Math.max(bounds[2] - p.z, 0, p.z - bounds[5]);
         if (dx * dx + dy * dy + dz * dz >= bd) continue;
         for (const t of a) {
+          if (onSupport(t, support)) continue;
           // A triangle can occupy several cells. Visit it once per query.
           if (t[15] === stamp) continue;
           t[15] = stamp;
@@ -590,7 +605,7 @@ export function createCollision({
   // floor must not block a separating/tangent path, nor mask a second wall.
   // Test every triangle in the swept bounds; retain the existing skin,
   // stop tolerance and iteration budget. Linear radius growth is included.
-  const contactFraction = (a, b, r, endRadius = r) => {
+  const contactFraction = (a, b, r, endRadius = r, support = null) => {
     if (insideAbove(a)) return 0;
     const v = b.clone().sub(a), dr = endRadius - r, reach = Math.max(r, endRadius) + .002;
     const stamp = ++query, p = a.clone();
@@ -602,6 +617,7 @@ export function createCollision({
       for (let x=Math.floor(minX/size);x<=Math.floor(maxX/size);x++)
         for (let z=Math.floor(minZ/size);z<=Math.floor(maxZ/size);z++)
           for (const tri of grid.get(key(x,z)) ?? []) {
+            if (onSupport(tri, support)) continue;
             if (tri[15] === stamp) continue;
             tri[15] = stamp;
             if (tri[13]>maxY || tri[14]<minY ||
@@ -636,7 +652,12 @@ export function createCollision({
     for (const s of history.covers) {
       point.copy(s.center).add(proposed);
       fraction = Math.min(fraction, contactAdvancement.has(posedPositions.get(position)) ?
-        contactFraction(s.center, point, s.r) : sweptFraction(s.center, point, s.r));
+        contactFraction(s.center, point, s.r, s.r, s.support) : sweptFraction(s.center, point, s.r));
+    }
+    if (history.support) {
+      const closing = -history.support.normal.dot(proposed);
+      if (closing > 0) fraction = Math.min(fraction,
+        Math.max(0, (history.limbMinimum - .002) / closing));
     }
     delta.copy(proposed).multiplyScalar(fraction - 1);
     position.add(delta);
@@ -646,7 +667,7 @@ export function createCollision({
       const deepest = new THREE.Vector3();
       for (const s of history.covers) {
         point.copy(s.center).add(position).sub(history.position);
-        const inside = insideAbove(point), d = nearest(point, inside ? 256 : s.r);
+        const inside = insideAbove(point), d = nearest(point, inside ? 256 : s.r, s.support);
         if (d < 0) continue;
         const correction = sphereDelta(point, s.r, d, inside);
         if (correction.lengthSq() > deepest.lengthSq()) deepest.copy(correction);
@@ -717,10 +738,18 @@ export function createCollision({
     if (!history) histories.set(f, history = { meshes: new WeakMap(), position: f.position.clone(),
       arrivalRevision: f.arrivalRevision });
     const a = new THREE.Vector3(), b = a.clone(), c = a.clone(), center = a.clone();
+    const registeredSupport = exactSupports.get(f);
+    const support = registeredSupport && registeredSupport.revision === f.arrivalRevision ?
+      registeredSupport.plane : null;
+    let limbMinimum = Infinity;
     group.traverseVisible(o => {
       if (!o.isMesh || !o.visible || !o.geometry?.attributes.position) return;
       const p = o.geometry.attributes.position, idx = o.geometry.index;
       const contactLimb = /^(leg|toe|footclaw)\d/.test(o.name);
+      if (support && contactLimb) {
+        for (let i = 0; i < p.count; i++) limbMinimum = Math.min(limbMinimum,
+          support.distanceToPoint(a.fromBufferAttribute(p, i).applyMatrix4(o.matrixWorld)));
+      }
       const cache = posedBodies.has(f) ? posedCoverCache : coverCache;
       let cached = cache.get(o.geometry);
       if (posedBodies.has(f) && /^footclaw\d/.test(o.name)) {
@@ -779,6 +808,7 @@ export function createCollision({
         const world = worldCover[coverCount] ??= { center: new THREE.Vector3(), r: 0 };
         world.saved = saved;
         world.source = s;
+        world.support = support && contactLimb ? support : null;
         world.previous = saved.get(s);
         for (let parent=s.parent; !world.previous && parent; parent=parent.parent) world.previous=saved.get(parent);
         world.center.copy(s.center).applyMatrix4(o.matrixWorld);
@@ -850,6 +880,10 @@ export function createCollision({
     // stages which invalidate each other's result.
     const solidCorrection = () => {
       deepest.set(0, 0, 0);
+      if (support && Number.isFinite(limbMinimum)) {
+        const depth = .002 - limbMinimum - support.normal.dot(offset);
+        if (depth > 0) deepest.copy(support.normal).multiplyScalar(depth);
+      }
       point.copy(f.position).add(offset);
       const inside = insideAbove(point);
       const bodyDistance = nearest(point, inside ? 256 : radius);
@@ -857,7 +891,7 @@ export function createCollision({
       for (let i = 0; i < coverCount; i++) {
         const s = worldCover[i];
         point.copy(s.center).add(offset);
-        const d = nearest(point, s.r);
+        const d = nearest(point, s.r, s.support);
         if (d < 0) continue;
         // nearest already supplied the surface point and normal. Containment
         // does not overwrite them; do not repeat the same triangle search.
@@ -901,7 +935,7 @@ export function createCollision({
         const s = worldCover[i], old = s.previous;
         if (!old) { newCoverHistory++; continue; }
         point.copy(s.center).add(offset);
-        if ((contactAdvancement.has(f) ? contactFraction(old.center, point, old.r, s.r) :
+        if ((contactAdvancement.has(f) ? contactFraction(old.center, point, old.r, s.r, s.support) :
           sweptFraction(old.center, point, Math.max(old.r, s.r))) < 1 - 1e-7)
           solidSweepBlocked = true;
       }
@@ -930,8 +964,10 @@ export function createCollision({
       s.saved.set(s.source,{center:s.center.clone().add(offset),r:s.r});
     }
     history.position.copy(f.position);
+    history.support = support;
+    history.limbMinimum = limbMinimum + (support ? support.normal.dot(offset) : 0);
     if (posedBodies.has(f)) history.covers = worldCover.slice(0, coverCount).map(s =>
-      ({ center: s.center.clone().add(offset), r: s.r }));
+      ({ center: s.center.clone().add(offset), r: s.r, support: s.support }));
     if (pushes) {
       f.targetAlt = Math.max(f.targetAlt, f.position.y);
       f.verticalSpeed = Math.max(0, f.verticalSpeed);
@@ -939,7 +975,10 @@ export function createCollision({
     return { ms: performance.now() - started, buildMs: built - started, solveMs: performance.now() - built, spheres: coverCount, pushes, bodyPushes, displacement: offset.length(), maxRadius, terrainLift, blocked, recovering, solidResidual,
       ...(poseTransactions.has(f) ? { accepted: !recovering, poseRejected: false } : {}),
       ...(transaction ? { snapshotMs: transaction.snapshotMs, snapshotBytes: transaction.snapshotBytes } : {}),
-      ...(posedBodies.has(f) ? { bodyEnvelope: 'complete-posed-triangle-covers',
+      ...(support ? { exactLimbSupport: { normal: support.normal.toArray(), constant: support.constant,
+        minimum: history.limbMinimum, scope: 'limb triangle vertices against registered support plane only' } } : {}),
+      ...(posedBodies.has(f) ? { bodyEnvelope: support ?
+        'complete-covers-with-exact-limb-plane-support' : 'complete-posed-triangle-covers',
         solidSweepBlocked, newCoverHistory, rejectedSweeps: history.rejectedSweeps } : {}) };
   };
 
@@ -1054,6 +1093,26 @@ export function createCollision({
   };
 
   return {
+    // Derive the plane from an actual registered upward triangle, never from
+    // an arbitrary caller-provided floor height. Its infinite extension is a
+    // conservative restriction, not permission to fall through other surfaces.
+    useExactLimbSupport: (f, x = f.position.x, z = f.position.z) => {
+      if (!contactAdvancement.has(f)) throw Error('Contact-aware accepted poses required');
+      if (exactSupports.has(f)) throw Error('Exact limb support already has an owner');
+      const y = contactHeight(x, z, f.position.y);
+      let plane;
+      for (const t of cells.get(key(Math.floor(x / cell), Math.floor(z / cell))) ?? []) {
+        if (t[10] <= .5) continue;
+        closestOnTri(t, x, y, z, _q);
+        if (Math.hypot(_q[0]-x, _q[1]-y, _q[2]-z) > 1e-6) continue;
+        plane = new THREE.Plane(new THREE.Vector3(t[9], t[10], t[11]),
+          -(t[9]*t[0]+t[10]*t[1]+t[11]*t[2]));
+        break;
+      }
+      if (!plane) throw Error('Registered upward solid support triangle required');
+      exactSupports.set(f, { plane, revision: f.arrivalRevision });
+      return () => clearExactSupport(f);
+    },
     contactHeight,
     handlesTerrain: f => !!ground && previous.has(f),
     beginStep: f => {
@@ -1069,13 +1128,14 @@ export function createCollision({
     useContactAwareAdvancement: f => {
       if (!poseTransactions.has(f)) throw Error('Accepted pose transactions are required');
       contactAdvancement.add(f);
-      return () => contactAdvancement.delete(f);
+      return () => { contactAdvancement.delete(f); clearExactSupport(f); };
     },
     useAcceptedPoseTransaction: f => {
       if (!posedBodies.has(f) || !histories.get(f)?.covers)
         throw Error('Complete posed covers are required before enabling pose transactions');
       poseTransactions.add(f);
-      return () => { poseTransactions.delete(f); pendingPoses.delete(f); contactAdvancement.delete(f); };
+      return () => { poseTransactions.delete(f); pendingPoses.delete(f); contactAdvancement.delete(f);
+        clearExactSupport(f); };
     },
     // Caller owns this default-off trial and its lifetime. Registration requires
     // a real posed history; arrival invalidation restores the nominal fallback.
@@ -1085,6 +1145,7 @@ export function createCollision({
       return () => {
         posedBodies.delete(f); posedPositions.delete(f.position);
         poseTransactions.delete(f); pendingPoses.delete(f); contactAdvancement.delete(f);
+        clearExactSupport(f);
       };
     },
     clipCamera,
