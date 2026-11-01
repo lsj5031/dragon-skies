@@ -834,4 +834,11 @@ window.__stats = () => ({
 });
 }
 
+if (import.meta.env.DEV && params.get('sceneAsset') === 'warmcoast53' && dragon) {
+  import('./assettrial/warmcoast53.js').then(({ createWarmCoast53 }) => {
+    window.__warmCoast53 = createWarmCoast53({ scene, renderer, dragon, map, collision, ocean, marks, rocks });
+    import.meta.hot?.dispose(() => window.__warmCoast53.dispose());
+  });
+}
+
 requestAnimationFrame((t) => { last = t; frame(t); });
