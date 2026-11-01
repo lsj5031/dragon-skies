@@ -20,7 +20,8 @@ async function load(options={}){
   pauseInspection();
   trial?.dispose();
   const next=trial=game.__createCanopy64({scene:game.__three.scene,heightAt:game.__ground,
-    canvas:game.__three.renderer.domElement,terrain:game.__world.map.terrain,...options});
+    canvas:game.__three.renderer.domElement,terrain:game.__world.map.terrain,
+    forest:game.__world.map.group.getObjectByName('forest'),...options});
   label();await next.ready;label();return next.state;
 }
 function show(on){pauseInspection();trial?.show(on);game.__cam();label();}
@@ -45,12 +46,14 @@ async function boot(){
   game.__teleport(38,game.__ground(38,604)+10,604,Math.PI);
   view();document.querySelector('#load').disabled=false;
   document.querySelector('#woodland').disabled=false;
+  document.querySelector('#coherence').disabled=false;
   document.querySelector('#play').disabled=false;
   window.__canopy64={load,show,view,dispose,game,get trial(){return trial;}};
 }
 boot().catch(error=>{status.textContent=error.message;});
 document.querySelector('#load').onclick=()=>void load();
 document.querySelector('#woodland').onclick=()=>void load({woodland66:true});
+document.querySelector('#coherence').onclick=()=>void load({woodland67:true});
 document.querySelector('#play').onclick=()=>{
   playing=!playing;
   if(playing)game.__resume();else game.__pause(true);

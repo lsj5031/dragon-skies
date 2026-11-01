@@ -1,17 +1,18 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { createWoodland67 } from './canopysource64-woodland.js';
 export { GLTFLoader };
 
 const fernBase='/forestasset63/fern_02/';
 const fernFiles=['fern_02_1k.gltf','fern_02.bin',
   ...['arm','diff','nor_gl'].map(k=>`textures/fern_02_${k}_1k.jpg`)];
 
-export function createCanopy64({scene,heightAt,canvas,timeoutMs=5000,woodland66=false,terrain}) {
+export function createCanopy64({scene,heightAt,canvas,timeoutMs=5000,woodland66=false,woodland67=false,terrain,forest}) {
   const group=new THREE.Group();group.name='canopysource64';group.visible=false;
   const state={status:'loading',showing:false,triangles:0,placements:[],disposals:0,
     collision:'unchanged; passable, isolated source proof only',error:null};
   const resources=new Set(),urls=new Set(),controller=new AbortController();
-  let cancelled=false,timer,finishCancellation;
+  let cancelled=false,timer,finishCancellation,composition;
   const cancellation=new Promise(resolve=>{finishCancellation=resolve;});
   const own=root=>root.traverse(o=>{
     if(o.geometry)resources.add(o.geometry);
@@ -27,11 +28,12 @@ export function createCanopy64({scene,heightAt,canvas,timeoutMs=5000,woodland66=
     if(!r.ok)throw Error(`Canopy HTTP ${r.status}: ${path}`);
     return r.arrayBuffer();
   }
-  function show(on){if(state.status==='loaded')group.visible=state.showing=!!on;}
+  function show(on){if(state.status==='loaded'){composition?.show(!!on);group.visible=state.showing=!!on;}}
   function dispose(){
     if(state.status==='disposed')return;
     cancelled=true;controller.abort();clearTimeout(timer);
     finishCancellation();
+    composition?.dispose();
     group.visible=state.showing=false;group.removeFromParent();group.clear();
     free();revoke();state.status='disposed';state.disposals++;
     canvas?.removeEventListener('webglcontextlost',dispose);
@@ -89,10 +91,25 @@ export function createCanopy64({scene,heightAt,canvas,timeoutMs=5000,woodland66=
           place(canopy.scene.children[0],x,z,yaw,'author-fir-B-LOD1');
         // Overlapping native-scale fronds, not a grid of isolated tiny plants.
         for(let i=0;i<48;i++){
-          if(woodland66)break;
+          if(woodland66||woodland67)break;
           const angle=i*2.399963,radius=.25+Math.sqrt(i/48)*2.1;
           place(fern.scene.children[i%fern.scene.children.length],
             24+Math.cos(angle)*radius,585.5+Math.sin(angle)*radius,i*1.7,'fern');
+        }
+        if(woodland67){
+          if(!terrain?.geometry||!forest?.isInstancedMesh)throw Error('Woodland requires original terrain and forest');
+          // Frame an open grassy approach with native author trees at three depths.
+          for(const [x,z,yaw] of [[5,578,.7],[43,576,2.8],[10,557,1.4],[34,553,4.1],[24,540,2.2]])
+            place(canopy.scene.children[0],x,z,yaw,'woodland67-author-fir-B-LOD1');
+          let plant=0;
+          for(const [cx,cz] of [[18,581],[29,579],[7,579],[41,577],[13,559],[32,557]])
+            for(let i=0;i<8;i++){
+              const angle=i*2.399963,r=Math.sqrt((i+.5)/8)*1.8;
+              place(fern.scene.children[plant++%fern.scene.children.length],
+                cx+Math.cos(angle)*r,cz+Math.sin(angle)*r,angle,'woodland67-fern');
+            }
+          composition=await createWoodland67({terrain,forest,bytes,resources,urls,guard,state});
+          guard();state.woodland67.plants=plant;
         }
         if(woodland66){
           if(!terrain?.geometry)throw Error('Woodland requires original terrain surface');
