@@ -1,0 +1,23 @@
+{
+  "url": "https://opengameart.org/sites/default/files/dragon.zip",
+  "sha256": "953fde637d27213eb59787f2e93a583ef84085495ef2cbf68558a9b58d34185a",
+  "bytes": 10132498,
+  "members": [
+    {
+      "name": "Dragon/",
+      "bytes": 0
+    },
+    {
+      "name": "Dragon/dragon.blend",
+      "bytes": 2291448
+    },
+    {
+      "name": "Dragon/dragon.png",
+      "bytes": 1166668
+    },
+    {
+      "name": "Dragon/dragon.xcf",
+      "bytes": 12765724
+    }
+  ]
+}

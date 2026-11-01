@@ -1,0 +1,89 @@
+{
+  "base": "87902ace65058960be163133266fb4e10e247465",
+  "source": "https://opengameart.org/content/dragon-3d",
+  "author": "Guillaume Englert / GuieA_7",
+  "download": "https://opengameart.org/sites/default/files/dragon.zip",
+  "license": "CC-BY-SA-4.0",
+  "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0/",
+  "cost": 0,
+  "archiveSha256": "953fde637d27213eb59787f2e93a583ef84085495ef2cbf68558a9b58d34185a",
+  "inventory": {
+    "sourceVertices": 1183,
+    "sourcePolygons": 2092,
+    "exportedTriangles": 2252,
+    "diffuse": [
+      1024,
+      512
+    ],
+    "exportedSkins": 0,
+    "exportedAnimations": 0,
+    "sourceAnimation": "Author lists walk, two attacks, three idles, sleep, die; not exported or locally verified"
+  },
+  "changes": "See ATTRIBUTION.md and deterministic tools/dragontrial62-extract.py. Source binaries unchanged; STATIC rest mesh is not evaluated Blender output.",
+  "otherAsset": {
+    "author": "MattBas",
+    "source": "https://opengameart.org/content/simple-3d-dragon-model",
+    "license": "CC-BY-SA-4.0",
+    "original": "../assetreplacement52/PROVENANCE.json",
+    "geometrySha256": "ea354a6fbea4422d5183bcbbe3d6049215e7a09c4740c20f61b8d476bf79c4c2",
+    "changes": "Warm palette atlas and MeshStandard PBR adaptation only; exact authored Flying-loop and geometry"
+  },
+  "files": {
+    "ATTRIBUTION.md": {
+      "bytes": 2369,
+      "sha256": "66bb5b5b943cea8551baf283c51a9fbb2d8aa7552ca5a006265423be3f8d3171"
+    },
+    "acquisition.json": {
+      "bytes": 460,
+      "sha256": "ae5842f2de3a638d0e80396e39ae364fd4039ad1727790fb87c954efb1ef0374"
+    },
+    "board.html": {
+      "bytes": 4752,
+      "sha256": "d073052774c1d7d4f38c24bc7f581eadc9e6cc539d1eedbd624f8937496f1913"
+    },
+    "guiea-dragon.blend": {
+      "bytes": 2291448,
+      "sha256": "d7300140af72874ee705c882d0f3912a1ba68a43432bae161bfacbbe27ddb7a4"
+    },
+    "guiea-dragon.zip": {
+      "bytes": 10132498,
+      "sha256": "953fde637d27213eb59787f2e93a583ef84085495ef2cbf68558a9b58d34185a"
+    },
+    "guiea-official-preview.jpg": {
+      "bytes": 23880,
+      "sha256": "771ec71e3ba19de90347bf8d3b2885821be96e0994d97f951b134566395fcf0b"
+    },
+    "guiea-preview.png": {
+      "bytes": 184456,
+      "sha256": "594518b9fef3974010823c3a3f6ca64d3ebdccba7634c5ac4ce6a6f7fee6d718"
+    },
+    "guiea-rest.json": {
+      "bytes": 1023999,
+      "sha256": "0cb30e328f8c6f097e85437218259e9027bafdb5ffa2a8da89404727c16608d7"
+    },
+    "guiea-texture.png": {
+      "bytes": 1166668,
+      "sha256": "2041d23f95c1c0ef42028ab75a1672c78850e0e5b68fd3d361e6ac7d2007dd5c"
+    },
+    "mattbas-preview.png": {
+      "bytes": 86897,
+      "sha256": "18167a18aaa7a882f0369c814e152d15c8df16534e45cc482fd56344c010f385"
+    },
+    "mattbas-warm-atlas.png": {
+      "bytes": 211,
+      "sha256": "096a7209d1c21e3dc3d2c7e4b60626735614d30505b7b09b212cfd9b7ad145e6"
+    },
+    "official-acquired-receipt.json": {
+      "bytes": 14675,
+      "sha256": "d645ba488d3b21149ff811ba334aa15af870b45483b441994259460a2728d2e6"
+    },
+    "official-guiea-receipt.json": {
+      "bytes": 4618,
+      "sha256": "f7d8652028a547aaa7c7ff970a8191f781b6cc31007231151eddf93906de10e5"
+    },
+    "rights-author-receipt.json": {
+      "bytes": 11475,
+      "sha256": "73c599be403765208371ce613acfb895bf5cd419edb541d82adf130219f250c1"
+    }
+  }
+}

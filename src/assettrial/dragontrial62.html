@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Dragontrial62, actual asset hero study</title>
+<style>
+body{margin:0;background:#19212b;color:#fff;font:14px/1.45 system-ui}canvas{display:block;width:100vw;height:100vh}
+aside{position:fixed;left:20px;top:18px;background:#172027ed;padding:15px;max-width:540px}h1{font-size:20px;margin:0 0 8px}
+button,select{font:inherit;margin:4px 4px 4px 0;padding:6px}a{color:#ffd397}small{display:block;max-width:500px}
+#status{margin:8px 0;color:#ffcf9a}button:focus-visible,select:focus-visible{outline:3px solid #ffbc70}
+</style>
+<canvas id="hero"></canvas>
+<aside>
+<h1>Actual dragon asset, isolated hero study</h1>
+<select id="asset" aria-label="Dragon asset"><option value="mattbas">MattBas · real authored flight</option><option value="guiea">GuieA · STATIC rest mesh</option></select>
+<button id="load">Load selected asset</button><button id="toggle" disabled>Show asset</button>
+<br><select id="view" aria-label="Matched view"><option>body</option><option>face</option><option>wings</option></select>
+<button id="play">Play authored motion / orbit</button><button id="dispose">Dispose / restore</button>
+<div id="status" role="status">OFF, original retained. No candidate requested.</div>
+<small>Default OFF. Genuine locally acquired geometry. Same camera, warm game lights and time for both subjects.
+Original held at a reference pose; only MattBas has authored motion here.
+Warm PBR adaptation is a study, not authored PBR textures. No flight/controller/collision integration or CG acceptance.</small>
+<p><a href="https://opengameart.org/content/simple-3d-dragon-model">MattBas</a> /
+<a href="https://opengameart.org/content/dragon-3d">GuieA_7</a> ·
+<a href="https://creativecommons.org/licenses/by-sa/4.0/">CC-BY-SA-4.0</a> ·
+<a href="/dragontrial62/PROVENANCE.json">Local provenance and changes</a></p>
+</aside>
+<script type="module" src="./dragontrial62.js"></script>
+</html>
