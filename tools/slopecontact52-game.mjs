@@ -8,8 +8,8 @@ const out=resolve(process.argv[2]);mkdirSync(out,{recursive:true});
 const translated=process.argv.includes('translated'),candidate=process.argv.includes('candidate');
 const sequence=process.argv.includes('sequence');
 const floorEdge=process.argv.includes('floor-edge');
-if(sequence&&(!translated||!candidate||process.env.ORIGIN!=='http://127.0.0.1:5322'))
- throw Error('Sequence requires translated candidate and assigned port5322');
+if(sequence&&(!translated||!candidate||process.env.ORIGIN!=='http://127.0.0.1:5324'))
+ throw Error('Sequence requires translated candidate and assigned port5324');
 const hash=b=>createHash('sha256').update(b).digest('hex');
 const root=new URL('../',import.meta.url);
 const files=dir=>readdirSync(dir,{withFileTypes:true}).flatMap(e=>e.isDirectory()?files(new URL(e.name+'/',dir)):[new URL(e.name,dir)]);
@@ -22,7 +22,7 @@ paths.push(new URL('seamdeparture55-regression.mjs',import.meta.url));
 writeFileSync(resolve(out,'provenance.json'),JSON.stringify({started:new Date().toISOString(),
  cwd:root.pathname,branch:execFileSync('git',['-C',root.pathname,'branch','--show-current'],{encoding:'utf8'}).trim(),
  base:execFileSync('git',['-C',root.pathname,'rev-parse','HEAD'],{encoding:'utf8'}).trim(),
- sequence,translated,candidate,origin:process.env.ORIGIN,assignedPort:5322,translation:translated?[-650,100,500]:null,
+ sequence,translated,candidate,origin:process.env.ORIGIN,assignedPort:5324,translation:translated?[-650,100,500]:null,
  files:Object.fromEntries(paths.map(p=>[p.pathname.slice(root.pathname.length),hash(readFileSync(p))])),
  limits:'Headless SwiftShader; no GPU/FPS/CG claim. Exact original z11/37 and historical gates unchanged.'},null,2));
 for(const p of ['src/dragon/flight.js','src/world/collision.js','tools/slopecontact52-game.mjs'])
@@ -58,7 +58,7 @@ try{
   const added=createCollision({sources:[mesh]});
   // Rebuild with all original descriptors, plus the visible authored fixture.
   const rebuilt=createCollision({sources:[__world.marks.group,__world.rocks.mesh,mesh],terrain:__world.map.terrain,
-   jawCoverRefinement:true});
+   geometricCoverRefinement:true});
   await rebuilt.assetsReady;
   window.__s52={surfaces,mesh,witness,added,original:c,rebuilt};
   return {ground:f.ground(0,3),coast:__world.map.coast.state,
@@ -181,15 +181,16 @@ try{
    const coverProof=[];
    const covers=__world.collision.inspectTriangleCovers(f);
    d.group.traverseVisible(o=>{
-    if(!o.isMesh||!/^(jaw|chin|mouth|commissures|lowerTeeth|upperTeeth|tongue|skull)$/.test(o.name))return;
+    if(!o.isMesh)return;
     const p=o.geometry.attributes.position,idx=o.geometry.index,scale=o.matrixWorld.getMaxScaleOnAxis();
     const ranges=covers.filter(s=>s.mesh===o.name).sort((a,b)=>a.start-b.start);
     let end=0,maximumExcess=-Infinity,complete=true;
     for(const s of ranges){
-     complete&&=s.start===end&&(s.end-s.start)%3===0;end=s.end;
+     complete&&=(s.start===end||(s.triangle&&s.end===end))&&(s.end-s.start)%3===0;end=s.end;
      const center=new T.Vector3(...s.center);
-     for(let i=s.start;i<s.end;i++){
-      v.fromBufferAttribute(p,idx?idx.getX(i):i).applyMatrix4(o.matrixWorld);
+     for(let i=0;i<(s.triangle?3:s.end-s.start);i++){
+      if(s.triangle)v.fromArray(s.triangle[i]);
+      else v.fromBufferAttribute(p,idx?idx.getX(s.start+i):s.start+i).applyMatrix4(o.matrixWorld);
       maximumExcess=Math.max(maximumExcess,v.distanceTo(center)+.03*scale-s.radius);
      }
     }
