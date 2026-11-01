@@ -829,7 +829,24 @@ export function createCollision({
           new THREE.Vector3(0, proposed.y, 0),
         ].sort((a, b) => b.lengthSq() - a.lengthSq());
         const fallback = alternatives.find(feasible);
-        if (fallback) candidate.copy(fallback);
+        if (fallback) {
+          candidate.copy(fallback);
+          // A nearer floor can mask a finite lip in the projection. Do not
+          // discard the entire blocked axis when part of it is clear. Keep
+          // feasible ascent/tangents; each probe is the original direct
+          // complete-cover sweep, never an axis-staged path or added lift.
+          if (geometricCoverRefinement) {
+            let lo = 0, hi = 1;
+            const probe = new THREE.Vector3();
+            for (let pass = 0; pass < iterations; pass++) {
+              const fraction = (lo + hi) / 2;
+              probe.copy(fallback).lerp(proposed, fraction);
+              if (feasible(probe)) lo = fraction;
+              else hi = fraction;
+            }
+            candidate.copy(fallback).lerp(proposed, lo);
+          }
+        }
       }
       if (feasible(candidate)) position.copy(history.position).add(candidate);
     }

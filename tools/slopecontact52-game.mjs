@@ -8,8 +8,8 @@ const out=resolve(process.argv[2]);mkdirSync(out,{recursive:true});
 const translated=process.argv.includes('translated'),candidate=process.argv.includes('candidate');
 const sequence=process.argv.includes('sequence');
 const floorEdge=process.argv.includes('floor-edge');
-if(sequence&&(!translated||!candidate||!['http://127.0.0.1:5326','http://127.0.0.1:5330'].includes(process.env.ORIGIN)))
- throw Error('Sequence requires translated candidate and assigned port5326 or5330');
+if(sequence&&(!translated||!candidate||!['http://127.0.0.1:5326','http://127.0.0.1:5330','http://127.0.0.1:5332'].includes(process.env.ORIGIN)))
+ throw Error('Sequence requires translated candidate and assigned port5326,5330 or5332');
 const hash=b=>createHash('sha256').update(b).digest('hex');
 const root=new URL('../',import.meta.url);
 const files=dir=>readdirSync(dir,{withFileTypes:true}).flatMap(e=>e.isDirectory()?files(new URL(e.name+'/',dir)):[new URL(e.name,dir)]);
@@ -97,6 +97,20 @@ try{
    return value;
   };
   const resolve=c.resolve;c.resolve=function(f,dt){
+   if(f===d.flight&&__s52.phase==='outside'&&!__s52.outsideSweep){
+    const desired=f.position.clone(),original=c.inspectRootSweep(f,desired);
+    const start=new __three.THREE.Vector3(...original.root),move=desired.clone().sub(start);
+    const probe=fraction=>c.inspectRootSweep(f,start.clone().add(
+     new __three.THREE.Vector3(move.x*fraction,move.y,move.z*fraction)));
+    const ascent=probe(0);let lo=0,hi=1;
+    if(!ascent.blockers.length)for(let i=0;i<16;i++){
+     const mid=(lo+hi)/2;if(probe(mid).blockers.length)hi=mid;else lo=mid;
+    }
+    __s52.outsideSweep={root:original.root,requested:move.toArray(),covers:original.covers,
+     blockers:original.blockers.length,firstBlocker:original.blockers[0],
+     ascentBlockers:ascent.blockers.length,feasibleHorizontalFraction:lo,
+     feasible:[move.x*lo,move.y,move.z*lo]};
+   }
    const proposed=f.position.toArray(),result=resolve(f,dt);
    if(f===d.flight&&result&&!__s52.firstClip){
     const meshes=[];d.group.updateMatrixWorld(true);d.group.traverseVisible(o=>{
@@ -240,6 +254,8 @@ try{
  report.trusted=await page.evaluate(()=>__s52trusted);
  report.observations=await page.evaluate(()=>__s52.observations);
  report.moves=await page.evaluate(()=>__s52.moves);
+ report.outsideSweep=await page.evaluate(()=>__s52.outsideSweep??null);
+ writeFileSync(resolve(out,'outside-sweep.json'),JSON.stringify(report.outsideSweep,null,2));
  const firstClip=await page.evaluate(()=>__s52.firstClip??null);
  writeFileSync(resolve(out,'first-clip.json'),JSON.stringify(firstClip));
  report.intents=await page.evaluate(()=>__s52.intents);
