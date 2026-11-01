@@ -7,7 +7,8 @@ const fernBase='/forestasset63/fern_02/';
 const fernFiles=['fern_02_1k.gltf','fern_02.bin',
   ...['arm','diff','nor_gl'].map(k=>`textures/fern_02_${k}_1k.jpg`)];
 
-export function createCanopy64({scene,heightAt,canvas,timeoutMs=5000,woodland66=false,woodland67=false,woodland68=false,woodland69=false,woodland70=false,woodland71=false,woodland72=false,terrain,forest}) {
+export function createCanopy64({scene,heightAt,canvas,timeoutMs=5000,woodland66=false,woodland67=false,woodland68=false,woodland69=false,woodland70=false,woodland71=false,woodland72=false,woodland73=false,terrain,forest}) {
+  woodland72=woodland72||woodland73;
   woodland71=woodland71||woodland72;
   woodland69=woodland69||woodland71;
   woodland69=woodland69||woodland70;
@@ -128,7 +129,7 @@ export function createCanopy64({scene,heightAt,canvas,timeoutMs=5000,woodland66=
             }
           composition=await createWoodland67({terrain,forest,bytes,resources,urls,guard,state,
             depth:woodland68,source:background?.scene.children[0]??canopy.scene.children[0],
-            nativeLOD:woodland69,vista:woodland70,compact:woodland71,edge:woodland72,group,heightAt});
+            nativeLOD:woodland69,vista:woodland70,compact:woodland71,edge:woodland72,ownership:woodland73,group,heightAt});
           guard();state.woodland67.plants=plant;
         }
         if(woodland66){

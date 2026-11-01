@@ -1,9 +1,10 @@
 import * as THREE from 'three';
+import {nativeCrownBounds,coarseCrownOverlaps} from './canopysource73-ownership.js';
 
 // Inspection-only composition. Original geometry, lighting and collision stay owned
 // by the game; only an explicitly shown trial borrows terrain/forest appearance.
 export async function createWoodland67({terrain,forest,bytes,resources,urls,guard,state,
-  depth=false,source,nativeLOD=false,vista=false,compact=false,edge=false,group,heightAt}) {
+  depth=false,source,nativeLOD=false,vista=false,compact=false,edge=false,ownership=false,group,heightAt}) {
   const maps={};
   await Promise.all(['grass001','forest_floor'].map(async asset=>{
     maps[asset]=await Promise.all(['diff','nor_gl','arm'].map(async channel=>{
@@ -191,6 +192,20 @@ export async function createWoodland67({terrain,forest,bytes,resources,urls,guar
           'fixed middle/far native LOD2, same 40 placements; eight near LOD1 unchanged; no camera-distance switching'};
       state.woodland68.source=state.woodland69.source;
     }
+  }
+  if(ownership){
+    const bounds=nativeCrownBounds(group);
+    const overlapping=coarseCrownOverlaps(forest,bounds,true);
+    const alreadyHidden=new Set(hidden.map(([i])=>i)),added=[];
+    for(const row of overlapping)if(!alreadyHidden.has(row.index)){
+      hidden.push([row.index,row.matrix]);alreadyHidden.add(row.index);added.push(row.index);
+    }
+    state.woodland73={nativeCrowns:bounds.length,
+      sourceCoverage:bounds.map(b=>[b.min.toArray(),b.max.toArray()]),
+      overlapping:overlapping.map(({index,crowns})=>({index,crowns})),added,
+      subtractedCoarseTrees:hidden.length,
+      policy:'per-source crown world-XZ bounds; no expanded clearing, camera dependency or runtime switching',
+      limits:'Conservative source bounds include alpha-card empty space, not opaque-pixel coverage; unrelated nonoverlapping actors unchanged'};
   }
   const zero=new THREE.Matrix4().makeScale(0,0,0);
   function show(on){
