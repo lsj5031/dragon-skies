@@ -3,7 +3,7 @@ import * as THREE from 'three';
 // Inspection-only composition. Original geometry, lighting and collision stay owned
 // by the game; only an explicitly shown trial borrows terrain/forest appearance.
 export async function createWoodland67({terrain,forest,bytes,resources,urls,guard,state,
-  depth=false,source,group,heightAt}) {
+  depth=false,source,nativeLOD=false,group,heightAt}) {
   const maps={};
   await Promise.all(['grass001','forest_floor'].map(async asset=>{
     maps[asset]=await Promise.all(['diff','nor_gl','arm'].map(async channel=>{
@@ -96,7 +96,7 @@ export async function createWoodland67({terrain,forest,bytes,resources,urls,guar
     let triangles=0;
     for(const mesh of meshes){
       const batch=new THREE.InstancedMesh(mesh.geometry,mesh.material,selected.length);
-      batch.name='woodland68-shared-author-'+mesh.material.name;
+      batch.name=(nativeLOD?'woodland69':'woodland68')+'-shared-author-'+mesh.material.name;
       // InstancedMesh owns GPU instance attributes, not the shared source maps.
       resources.add(batch);
       for(let j=0;j<selected.length;j++){
@@ -115,6 +115,14 @@ export async function createWoodland67({terrain,forest,bytes,resources,urls,guar
       batches:meshes.length,extraTriangles:triangles,indices:selected.map(c=>c.i),
       source:'unchanged complete author B LOD1, shared geometry/material/UV/alpha',
       coverageMeters:[360,420],transition:'86–180m x 101–210m elliptical grass feather; local root litter only'};
+    if(nativeLOD){
+      state.woodland69={...state.woodland68,source:'complete native author B LOD2; exact per-source geometry/UV/alpha gate',
+        baselineExtraTriangles:selected.length*128464,
+        savedTriangles:selected.length*128464-triangles,
+        instanceMatrixBytes:meshes.length*selected.length*16*4,
+        policy:'fixed middle/far native LOD2, same 40 placements; eight near LOD1 unchanged; no camera-distance switching'};
+      state.woodland68.source=state.woodland69.source;
+    }
   }
   const zero=new THREE.Matrix4().makeScale(0,0,0);
   function show(on){

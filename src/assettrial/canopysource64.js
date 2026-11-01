@@ -7,7 +7,8 @@ const fernBase='/forestasset63/fern_02/';
 const fernFiles=['fern_02_1k.gltf','fern_02.bin',
   ...['arm','diff','nor_gl'].map(k=>`textures/fern_02_${k}_1k.jpg`)];
 
-export function createCanopy64({scene,heightAt,canvas,timeoutMs=5000,woodland66=false,woodland67=false,woodland68=false,terrain,forest}) {
+export function createCanopy64({scene,heightAt,canvas,timeoutMs=5000,woodland66=false,woodland67=false,woodland68=false,woodland69=false,terrain,forest}) {
+  woodland68=woodland68||woodland69;
   woodland67=woodland67||woodland68;
   const group=new THREE.Group();group.name='canopysource64';group.visible=false;
   const state={status:'loading',showing:false,triangles:0,placements:[],disposals:0,
@@ -46,6 +47,11 @@ export function createCanopy64({scene,heightAt,canvas,timeoutMs=5000,woodland66=
         const loader=new GLTFLoader();
         const canopy=await loader.parseAsync(await bytes('/canopysource64/fir_b_author_lod1.glb'),'');
         own(canopy.scene);guard();
+        let background;
+        if(woodland69){
+          background=await loader.parseAsync(await bytes('/woodlandlod69/fir_b_author_lod2.glb'),'');
+          own(background.scene);guard();
+        }
         // Author uses continuous dithered coverage, not the rejected CLIP
         // assignment to decimated LOD0 needle geometry. Alpha is embedded in
         // the exported base color and shares the exact author LOD1 card UVs.
@@ -57,6 +63,11 @@ export function createCanopy64({scene,heightAt,canvas,timeoutMs=5000,woodland66=
           // occlude later transparent clouds, not let them paint over needles.
           o.material.depthWrite=true;
           o.material.alphaTest=0;o.material.needsUpdate=true;
+        });
+        background?.scene.traverse(o=>{
+          if(o.material?.name!=='fir_tree_01_twig')return;
+          o.material.alphaHash=true;o.material.transparent=false;
+          o.material.depthWrite=true;o.material.alphaTest=0;o.material.needsUpdate=true;
         });
         const buffers=await Promise.all(fernFiles.map(name=>bytes(fernBase+name)));
         guard();
@@ -110,7 +121,8 @@ export function createCanopy64({scene,heightAt,canvas,timeoutMs=5000,woodland66=
                 cx+Math.cos(angle)*r,cz+Math.sin(angle)*r,angle,'woodland67-fern');
             }
           composition=await createWoodland67({terrain,forest,bytes,resources,urls,guard,state,
-            depth:woodland68,source:canopy.scene.children[0],group,heightAt});
+            depth:woodland68,source:background?.scene.children[0]??canopy.scene.children[0],
+            nativeLOD:woodland69,group,heightAt});
           guard();state.woodland67.plants=plant;
         }
         if(woodland66){

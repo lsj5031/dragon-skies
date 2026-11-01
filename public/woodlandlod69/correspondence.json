@@ -1,0 +1,16 @@
+{
+  "object": "fir_tree_01_b_LOD2",
+  "triangles": {
+    "fir_tree_01_bark": 8088,
+    "fir_tree_01_trunk_b": 24789,
+    "fir_tree_01_twig": 17920,
+    "fir_tree_01_dead_branches": 4130
+  },
+  "total": 54927,
+  "uvLoops": 138411,
+  "uvSHA256": "d90f2168f5dce1df3655f0671ea974f133f4cf6a57b1d5c77a39a7880dec2bdc",
+  "policy": "Complete author LOD2. Exact corner UV attribute converted to UV layer, no simplification.",
+  "bytes": 29160868,
+  "sha256": "1df7c43e3bb13cc08e11807cef2c52051f0459b2480a3928425916a08ceaeafb",
+  "adaptation": "Original named PNG diffuse/roughness/normal and twig alpha exported as portable PBR. Blender procedural hue/noise, translucency and mixed trunk shader are not reproduced."
+}

@@ -48,6 +48,7 @@ async function boot(){
   document.querySelector('#woodland').disabled=false;
   document.querySelector('#coherence').disabled=false;
   document.querySelector('#depth').disabled=false;
+  document.querySelector('#lod').disabled=false;
   document.querySelector('#play').disabled=false;
   window.__canopy64={load,show,view,dispose,game,get trial(){return trial;}};
 }
@@ -56,6 +57,7 @@ document.querySelector('#load').onclick=()=>void load();
 document.querySelector('#woodland').onclick=()=>void load({woodland66:true});
 document.querySelector('#coherence').onclick=()=>void load({woodland67:true});
 document.querySelector('#depth').onclick=()=>void load({woodland68:true});
+document.querySelector('#lod').onclick=()=>void load({woodland69:true});
 document.querySelector('#play').onclick=()=>{
   playing=!playing;
   if(playing)game.__resume();else game.__pause(true);

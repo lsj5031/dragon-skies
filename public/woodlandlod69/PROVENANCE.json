@@ -1,0 +1,213 @@
+{
+  "asset": "Fir Tree 01",
+  "authors": [
+    "Rico Cilliers",
+    "Rob Tuytel"
+  ],
+  "source": "https://polyhaven.com/a/fir_tree_01",
+  "license": "CC0-1.0",
+  "rights": "https://polyhaven.com/license",
+  "licenseURL": "https://creativecommons.org/publicdomain/zero/1.0/",
+  "acquisition": "Existing acquired original Blend and 18 PNG dependencies reused; no new asset download or generated canopy",
+  "originalFiles": [
+    {
+      "file": "fir_tree_01_1k.blend",
+      "url": "https://dl.polyhaven.org/file/ph-assets/Models/blend/1k/fir_tree_01/fir_tree_01_1k.blend",
+      "bytes": 218986261,
+      "md5": "a08031ea8ffb49711b294e1c8213a909",
+      "sha256": "153d20aae6d7c63a4c52689d91e8bead78f6d17a70e11ef4d03d19953383de00"
+    }
+  ],
+  "textureFiles": [
+    {
+      "file": "textures/fir_tree_01_bark_diff_1k.png",
+      "url": "https://dl.polyhaven.org/file/ph-assets/Models/png/1k/fir_tree_01/fir_tree_01_bark_diff_1k.png",
+      "bytes": 5652976,
+      "md5": "3a0fa82c548618135f9d64af79a3fcd1",
+      "sha256": "508ca0a40d118beec98e8375b4611e8a16123eec94b5d2b4870617cf4d24e6fa"
+    },
+    {
+      "file": "textures/fir_tree_01_bark_disp_1k.png",
+      "url": "https://dl.polyhaven.org/file/ph-assets/Models/png/1k/fir_tree_01/fir_tree_01_bark_disp_1k.png",
+      "bytes": 1561378,
+      "md5": "ca8b268477c8e08e0b7d8ef89495e991",
+      "sha256": "ab08f400d208487b7bfd5d9cd4386456ed8e5fbcfdd045eca1705e3ed4b3dab8"
+    },
+    {
+      "file": "textures/fir_tree_01_bark_nor_gl_1k.png",
+      "url": "https://dl.polyhaven.org/file/ph-assets/Models/png/1k/fir_tree_01/fir_tree_01_bark_nor_gl_1k.png",
+      "bytes": 5778805,
+      "md5": "2210cba4d4f7474a3e195c81f3b47093",
+      "sha256": "b889e7080d6efb0592f83e64cc5a5afa5fb7787b4b7d1ae13a65602689e793e8"
+    },
+    {
+      "file": "textures/fir_tree_01_bark_rough_1k.png",
+      "url": "https://dl.polyhaven.org/file/ph-assets/Models/png/1k/fir_tree_01/fir_tree_01_bark_rough_1k.png",
+      "bytes": 1778413,
+      "md5": "cf3118cd7ab3e3993f7a8e60d01903a5",
+      "sha256": "b198105d3022db6c459ae9c307ecdb7b644832ee20bcbfd89c3741cecc77881f"
+    },
+    {
+      "file": "textures/fir_tree_01_trunk_a_diff_1k.png",
+      "url": "https://dl.polyhaven.org/file/ph-assets/Models/png/1k/fir_tree_01/fir_tree_01_trunk_a_diff_1k.png",
+      "bytes": 5013819,
+      "md5": "8fa66dc48ee624dcfe30ad68fe0d8724",
+      "sha256": "50e8911ac39d8eeb720d7412495d00f8639f2a0ad01dec1c22aa79efc16e9f08"
+    },
+    {
+      "file": "textures/fir_tree_01_trunk_a_nor_gl_1k.png",
+      "url": "https://dl.polyhaven.org/file/ph-assets/Models/png/1k/fir_tree_01/fir_tree_01_trunk_a_nor_gl_1k.png",
+      "bytes": 4338077,
+      "md5": "6c6f69ce3ce2ab332e92366fbbe7b95a",
+      "sha256": "e1dfe1dcfd4d92eb7dd732cff98ac32c8a3aa5a36b9eea220e22030ea604ec09"
+    },
+    {
+      "file": "textures/fir_tree_01_trunk_a_rough_1k.png",
+      "url": "https://dl.polyhaven.org/file/ph-assets/Models/png/1k/fir_tree_01/fir_tree_01_trunk_a_rough_1k.png",
+      "bytes": 1656557,
+      "md5": "9228f23b16bed747765f65fe9263e767",
+      "sha256": "ebda61e833608c3df8d65018330c9e0bb80ec39b30d9416de0cc088c520ca8b6"
+    },
+    {
+      "file": "textures/fir_tree_01_trunk_b_diff_1k.png",
+      "url": "https://dl.polyhaven.org/file/ph-assets/Models/png/1k/fir_tree_01/fir_tree_01_trunk_b_diff_1k.png",
+      "bytes": 4847111,
+      "md5": "a3e4cc704875d7d8795a2b7949927952",
+      "sha256": "41bd8a65e0a827646b3a33dc1607eba2082ddc25fe714752259447c49d0600cc"
+    },
+    {
+      "file": "textures/fir_tree_01_trunk_b_nor_gl_1k.png",
+      "url": "https://dl.polyhaven.org/file/ph-assets/Models/png/1k/fir_tree_01/fir_tree_01_trunk_b_nor_gl_1k.png",
+      "bytes": 4129931,
+      "md5": "944aed03478cf0590469c7de834b4ec4",
+      "sha256": "fe5f1dafe611a7f04142abf7878622a6212ed7c1737711d548ec3301b3210cf7"
+    },
+    {
+      "file": "textures/fir_tree_01_trunk_b_rough_1k.png",
+      "url": "https://dl.polyhaven.org/file/ph-assets/Models/png/1k/fir_tree_01/fir_tree_01_trunk_b_rough_1k.png",
+      "bytes": 1626272,
+      "md5": "b251b18420d550baa7a1e81a2c19d8a3",
+      "sha256": "ff399f6d054f903deee0e4d455c09f12ac3441f5c9547a0e9d06c163e6958dee"
+    },
+    {
+      "file": "textures/fir_tree_01_trunk_c_diff_1k.png",
+      "url": "https://dl.polyhaven.org/file/ph-assets/Models/png/1k/fir_tree_01/fir_tree_01_trunk_c_diff_1k.png",
+      "bytes": 5140137,
+      "md5": "bbf00b9de62c4d7c7b3d66a9f74d57d4",
+      "sha256": "edbceb8657a036e98831a3550433ab2d78928fcf9060e400ca84748cedcaf962"
+    },
+    {
+      "file": "textures/fir_tree_01_trunk_c_nor_gl_1k.png",
+      "url": "https://dl.polyhaven.org/file/ph-assets/Models/png/1k/fir_tree_01/fir_tree_01_trunk_c_nor_gl_1k.png",
+      "bytes": 4450875,
+      "md5": "023ad88ebc76989ccbe1e3476174d997",
+      "sha256": "08a40a7486ad3a8d97cf3da0afe5951f1a038cb51395020e2c4a2113f46d1610"
+    },
+    {
+      "file": "textures/fir_tree_01_trunk_c_rough_1k.png",
+      "url": "https://dl.polyhaven.org/file/ph-assets/Models/png/1k/fir_tree_01/fir_tree_01_trunk_c_rough_1k.png",
+      "bytes": 1722380,
+      "md5": "bb1f564376e3863ffa0fe91564f146e9",
+      "sha256": "48fcced840b4beed4e03e09a352a67dd36185c9cd4247090069391bfb9746de9"
+    },
+    {
+      "file": "textures/fir_tree_01_twig_alpha_1k.png",
+      "url": "https://dl.polyhaven.org/file/ph-assets/Models/png/1k/fir_tree_01/fir_tree_01_twig_alpha_1k.png",
+      "bytes": 371026,
+      "md5": "02ab808c8b2ff77ad9fdb2f92892db80",
+      "sha256": "3f399629337e7ac3af27a01b08ffb9c0d60224a9dd374a1427761a5c2eea9d6e"
+    },
+    {
+      "file": "textures/fir_tree_01_twig_diff_1k.png",
+      "url": "https://dl.polyhaven.org/file/ph-assets/Models/png/1k/fir_tree_01/fir_tree_01_twig_diff_1k.png",
+      "bytes": 3411459,
+      "md5": "3791a2e595b63410ed0bd054633373de",
+      "sha256": "76f6d0c0044d76bac08fbbd3d2ac1c9b66bb046de7d0b1a22aa9b319308f3833"
+    },
+    {
+      "file": "textures/fir_tree_01_twig_mask_1k.png",
+      "url": "https://dl.polyhaven.org/file/ph-assets/Models/png/1k/fir_tree_01/fir_tree_01_twig_mask_1k.png",
+      "bytes": 1388205,
+      "md5": "bffb132164ba6325c8846d71436eeae2",
+      "sha256": "67ac3d141278c0e21dbca3e821683fc618240c51ace7cf34d37aeb42a5aeba52"
+    },
+    {
+      "file": "textures/fir_tree_01_twig_nor_gl_1k.png",
+      "url": "https://dl.polyhaven.org/file/ph-assets/Models/png/1k/fir_tree_01/fir_tree_01_twig_nor_gl_1k.png",
+      "bytes": 1825146,
+      "md5": "300954dfeee0541ad8512db4616de3c1",
+      "sha256": "cbb6b8179a9f7f6e84fd15d1f422bc342841d20845b2bad437612f03fb0067de"
+    },
+    {
+      "file": "textures/fir_tree_01_twig_rough_1k.png",
+      "url": "https://dl.polyhaven.org/file/ph-assets/Models/png/1k/fir_tree_01/fir_tree_01_twig_rough_1k.png",
+      "bytes": 1155354,
+      "md5": "2b0e9158d4038029171651371668a8ee",
+      "sha256": "a4f0a4c8bc93946dea229def779ffe5d32c555c717e4bf7b0e4b4d86bc21987a"
+    }
+  ],
+  "derivative": {
+    "object": "fir_tree_01_b_LOD2",
+    "triangles": {
+      "fir_tree_01_bark": 8088,
+      "fir_tree_01_trunk_b": 24789,
+      "fir_tree_01_twig": 17920,
+      "fir_tree_01_dead_branches": 4130
+    },
+    "total": 54927,
+    "uvLoops": 138411,
+    "uvSHA256": "d90f2168f5dce1df3655f0671ea974f133f4cf6a57b1d5c77a39a7880dec2bdc",
+    "policy": "Complete author LOD2. Exact corner UV attribute converted to UV layer, no simplification.",
+    "bytes": 29160868,
+    "sha256": "1df7c43e3bb13cc08e11807cef2c52051f0459b2480a3928425916a08ceaeafb",
+    "adaptation": "Original named PNG diffuse/roughness/normal and twig alpha exported as portable PBR. Blender procedural hue/noise, translucency and mixed trunk shader are not reproduced."
+  },
+  "correspondence": {
+    "pass_": true,
+    "triangles": {
+      "fir_tree_01_bark": 8088,
+      "fir_tree_01_trunk_b": 24789,
+      "fir_tree_01_twig": 17920,
+      "fir_tree_01_dead_branches": 4130
+    },
+    "exact": "All original per-material triangle coordinates and corner UVs equal after required float32 glTF V-axis convention round trip, 1e-6 precision",
+    "alphaMaxError": 0.0020599365234375,
+    "alphaPolicy": "Source continuous alpha packed into base-color A; at most 8-bit quantization",
+    "originalSourceSHA256": "153d20aae6d7c63a4c52689d91e8bead78f6d17a70e11ef4d03d19953383de00"
+  },
+  "materialCorrespondence": {
+    "fir_tree_01_bark": {
+      "diffuse": "508ca0a40d118beec98e8375b4611e8a16123eec94b5d2b4870617cf4d24e6fa",
+      "normal": "b889e7080d6efb0592f83e64cc5a5afa5fb7787b4b7d1ae13a65602689e793e8",
+      "roughness": "b16cde12f67749e41a7a7ec20303cdf570e094d33fecaeb42b3ad75d358f70cd",
+      "doubleSided": true,
+      "metallic": 0
+    },
+    "fir_tree_01_trunk_b": {
+      "diffuse": "41bd8a65e0a827646b3a33dc1607eba2082ddc25fe714752259447c49d0600cc",
+      "normal": "fe5f1dafe611a7f04142abf7878622a6212ed7c1737711d548ec3301b3210cf7",
+      "roughness": "c650350eaa8d2454dd6a2ade7e27dc8c95119cd7c427f6b6f79e518f1a1d4386",
+      "doubleSided": true,
+      "metallic": 0
+    },
+    "fir_tree_01_twig": {
+      "diffuse": "c1530e0735f3fd4f4808af5e3e6ad3be5c45a71d5581b7b01824885fc80e17b2",
+      "normal": "cbb6b8179a9f7f6e84fd15d1f422bc342841d20845b2bad437612f03fb0067de",
+      "roughness": "7403b76b187061d673218a1511e42c0fe31bc86e13e148c0427fb34a2f8ee9c6",
+      "alphaMode": "BLEND",
+      "doubleSided": true,
+      "metallic": 0
+    },
+    "fir_tree_01_dead_branches": {
+      "diffuse": "508ca0a40d118beec98e8375b4611e8a16123eec94b5d2b4870617cf4d24e6fa",
+      "normal": "b889e7080d6efb0592f83e64cc5a5afa5fb7787b4b7d1ae13a65602689e793e8",
+      "roughness": "b16cde12f67749e41a7a7ec20303cdf570e094d33fecaeb42b3ad75d358f70cd",
+      "doubleSided": true,
+      "metallic": 0
+    }
+  },
+  "tool": "Existing Blender 5.2.3 LTS e13b728c6880, background with autoexec disabled; no installation",
+  "adaptation": "Original named PNG diffuse/roughness/normal and twig alpha exported as portable PBR. Blender procedural hue/noise, translucency and mixed trunk shader are not reproduced.",
+  "assembly": "40 unchanged source68 placements/yaws and native heights; native B LOD2 middle/far background, eight near native B LOD1 unchanged; fixed detail, no switching",
+  "research": "Tinyfish fetch content get official source/license; installed Three.js 0.180 LOD and InstancedMesh source inspected. Public docs fragment fetch resolved to generic Raycaster index, not relied upon."
+}
