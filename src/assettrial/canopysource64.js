@@ -7,7 +7,8 @@ const fernBase='/forestasset63/fern_02/';
 const fernFiles=['fern_02_1k.gltf','fern_02.bin',
   ...['arm','diff','nor_gl'].map(k=>`textures/fern_02_${k}_1k.jpg`)];
 
-export function createCanopy64({scene,heightAt,canvas,timeoutMs=5000,woodland66=false,woodland67=false,woodland68=false,woodland69=false,woodland70=false,woodland71=false,terrain,forest}) {
+export function createCanopy64({scene,heightAt,canvas,timeoutMs=5000,woodland66=false,woodland67=false,woodland68=false,woodland69=false,woodland70=false,woodland71=false,woodland72=false,terrain,forest}) {
+  woodland71=woodland71||woodland72;
   woodland69=woodland69||woodland71;
   woodland69=woodland69||woodland70;
   woodland68=woodland68||woodland69;
@@ -117,7 +118,8 @@ export function createCanopy64({scene,heightAt,canvas,timeoutMs=5000,woodland66=
             place(canopy.scene.children[0],x,z,yaw,'woodland67-author-fir-B-LOD1');
           let plant=0;
           for(const [cx,cz] of (woodland71?
-            [[18,581],[29,579],[7,579],[41,577],[11.2,554.4],[-6.25,561.5]]:
+            [[18,581],[29,579],[7,579],[41,577],
+              ...(woodland72?[[-47.712745666503906,557.2144775390625]]:[[11.2,554.4]]),[-6.25,561.5]]:
             [[18,581],[29,579],[7,579],[41,577],[13,559],[32,557]]))
             for(let i=0;i<8;i++){
               const angle=i*2.399963,r=Math.sqrt((i+.5)/8)*1.8;
@@ -126,7 +128,7 @@ export function createCanopy64({scene,heightAt,canvas,timeoutMs=5000,woodland66=
             }
           composition=await createWoodland67({terrain,forest,bytes,resources,urls,guard,state,
             depth:woodland68,source:background?.scene.children[0]??canopy.scene.children[0],
-            nativeLOD:woodland69,vista:woodland70,compact:woodland71,group,heightAt});
+            nativeLOD:woodland69,vista:woodland70,compact:woodland71,edge:woodland72,group,heightAt});
           guard();state.woodland67.plants=plant;
         }
         if(woodland66){

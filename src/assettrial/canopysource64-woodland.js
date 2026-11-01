@@ -3,7 +3,7 @@ import * as THREE from 'three';
 // Inspection-only composition. Original geometry, lighting and collision stay owned
 // by the game; only an explicitly shown trial borrows terrain/forest appearance.
 export async function createWoodland67({terrain,forest,bytes,resources,urls,guard,state,
-  depth=false,source,nativeLOD=false,vista=false,compact=false,group,heightAt}) {
+  depth=false,source,nativeLOD=false,vista=false,compact=false,edge=false,group,heightAt}) {
   const maps={};
   await Promise.all(['grass001','forest_floor'].map(async asset=>{
     maps[asset]=await Promise.all(['diff','nor_gl','arm'].map(async channel=>{
@@ -124,23 +124,38 @@ export async function createWoodland67({terrain,forest,bytes,resources,urls,guar
       // Staggered clusters keep a grassy approach between the unchanged near firs.
       selected=[];
       for(let row=0;row<5;row++)for(let col=0;col<8;col++){
+        // Remove ten right-side assignments before reusing those ten on the left.
+        if(edge&&col>=6)continue;
         const x=8-row*5+(col-3.5)*6+Math.sin(col*2.3+row);
         const z=555-row*6.4-(col-3.5)*2.2+Math.sin(col*1.7+row);
         const m=new THREE.Matrix4().makeRotationY(row*1.9+col*2.4);
+        m.setPosition(x,0,z);selected.push({m});
+      }
+      if(edge)for(const [x,z] of [[-47.712745666503906,557.2144775390625],
+        [-53,554],[-41,559],[-46,549],[-35,552],[-52,562],
+        [-40,566],[-29,557],[-34,565],[-45,566]]){
+        const m=new THREE.Matrix4().makeRotationY(selected.length*2.4);
         m.setPosition(x,0,z);selected.push({m});
       }
       const alreadyHidden=new Set(hidden.map(([i])=>i));
       for(let i=0;i<forest.count;i++){
         forest.getMatrixAt(i,matrix);
         const e=matrix.elements;
-        if(Math.hypot((e[12]+2)/47,(e[14]-543)/36)<1&&!alreadyHidden.has(i)){
+        const covered=edge?selected.some(c=>Math.hypot(e[12]-c.m.elements[12],e[14]-c.m.elements[14])<6):
+          Math.hypot((e[12]+2)/47,(e[14]-543)/36)<1;
+        if(covered&&!alreadyHidden.has(i)){
           hidden.push([i,matrix.clone()]);alreadyHidden.add(i);
         }
       }
       state.woodland71={backgroundTrees:40,positions:selected.map(c=>[c.m.elements[12],c.m.elements[14]]),
         subtractedCoarseTrees:hidden.length,ellipse:{center:[-2,543],radii:[47,36]},
         policy:'forty unchanged native LOD2, overlapping bounded edge; original 68m near footprint; eight near LOD1 unchanged'};
+      if(edge)state.woodland72={backgroundTrees:40,removedAssignments:10,leftEdgeTrees:10,
+        replacedLeftInstance:741,positions:state.woodland71.positions,
+        subtractedCoarseTrees:hidden.length,coverageRadius:6,
+        policy:'thirty retained edge positions, ten reused left-edge trees; near footprint plus native-site coverage only'};
     }
+    if(edge&&selected.length!==40)throw Error('Native left edge requires exactly forty background trees');
     source.updateMatrixWorld(true);
     const bounds=new THREE.Box3().setFromObject(source);
     const meshes=[];source.traverse(o=>{if(o.isMesh)meshes.push(o);});
