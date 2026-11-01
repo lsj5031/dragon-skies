@@ -220,6 +220,68 @@ export function createCollision({
   // unchanged. This experiment replaces that nominal sphere with the union of
   // the complete rendered-triangle covers, never with an arbitrary small root.
   const posedBodies = new WeakSet(), posedPositions = new WeakMap();
+  const poseTransactions = new WeakSet(), pendingPoses = new WeakMap();
+  const contactAdvancement = new WeakSet();
+  const snapshotRig = object => {
+    const restore = Object.entries(object).map(([key, value]) => {
+      if (value?.clone && value?.copy) {
+        const saved = value.clone();
+        return () => value.copy(saved);
+      }
+      if (ArrayBuffer.isView(value)) {
+        const saved = value.slice();
+        return () => value.set(saved);
+      }
+      if (value && typeof value === 'object') return snapshotRig(value);
+      return () => { object[key] = value; };
+    });
+    return () => { for (const apply of restore) apply(); };
+  };
+  // Snapshot presentation, not intent or the simulation clock. On rejection
+  // the last accepted pose may still translate along the resolved root path.
+  const beginPose = d => {
+    const f = d.flight, history = histories.get(f);
+    pendingPoses.delete(f);
+    if (!poseTransactions.has(f) || !posedBodies.has(f) || !history?.covers) return;
+    const started = performance.now();
+    const transforms = [], geometries = new Map();
+    d.group.traverse(o => {
+      transforms.push([o, o.position.clone(), o.quaternion.clone(), o.scale.clone(), o.visible]);
+      if (o.geometry && !geometries.has(o.geometry)) {
+        geometries.set(o.geometry, Object.values(o.geometry.attributes).map(a => [a, a.array.slice()]));
+      }
+    });
+    const membranes = (d.wings ?? []).flatMap(w => [w.mem, w.memArm]).filter(Boolean).map(m => [m,
+      Object.fromEntries(['_prev', '_cur', '_lagOrigin', '_lagNormal', '_lagAxis', '_lagTangent',
+        '_hingeReady', '_palette'].map(k => [k, ArrayBuffer.isView(m[k]) ? m[k].slice() :
+        Array.isArray(m[k]) ? m[k].map(v => v.clone()) : m[k]?.clone?.() ?? m[k]]))]);
+    const root = f.position.clone(), support = d._supportBlend, revision = d._supportArrivalRevision;
+    const restoreRig = d.rig?.j ? snapshotRig(d.rig.j) : () => {};
+    const neckPitch = d.rig?.neckPitchSum;
+    const channels = Object.fromEntries(['speed', 'verticalSpeed', 'pitch', 'targetAlt'].map(k => [k, f[k]]));
+    const rollback = () => {
+      for (const [o, p, q, s, visible] of transforms) {
+        o.position.copy(p); o.quaternion.copy(q); o.scale.copy(s); o.visible = visible;
+      }
+      for (const [g, attributes] of geometries) {
+        for (const [a, array] of attributes) { a.array.set(array); a.needsUpdate = true; }
+        g.computeBoundingSphere();
+        if (g.boundingBox) g.computeBoundingBox();
+      }
+      for (const [m, fields] of membranes) Object.assign(m, fields);
+      restoreRig();
+      if (d.rig) d.rig.neckPitchSum = neckPitch;
+      d._supportBlend = support; d._supportArrivalRevision = revision;
+      Object.assign(f, channels);
+      f.position.copy(root);
+      if (f.state) f.state.altitude = root.y;
+      d.group.position.add(root.clone().sub(history.position));
+      d.group.updateMatrixWorld(true);
+    };
+    pendingPoses.set(f, { rollback, snapshotMs: performance.now() - started,
+      snapshotBytes: [...geometries.values()].reduce((n, attributes) =>
+        n + attributes.reduce((sum, [, array]) => sum + array.byteLength, 0), 0) });
+  };
   const cells = new Map();
   // Small envelope/camera queries should not scan an entire 24 m district.
   // Keep the coarse index for large recovery and camera searches.
@@ -523,13 +585,58 @@ export function createCollision({
     }
     return t; // budget exhaustion is conservative rejection, not clearance
   };
+  // Distance to one convex triangle has a supporting plane at its closest
+  // point. Advance by directional closing speed, not total speed: a nearby
+  // floor must not block a separating/tangent path, nor mask a second wall.
+  // Test every triangle in the swept bounds; retain the existing skin,
+  // stop tolerance and iteration budget. Linear radius growth is included.
+  const contactFraction = (a, b, r, endRadius = r) => {
+    if (insideAbove(a)) return 0;
+    const v = b.clone().sub(a), dr = endRadius - r, reach = Math.max(r, endRadius) + .002;
+    const stamp = ++query, p = a.clone();
+    let fraction = 1;
+    const minX = Math.min(a.x,b.x)-reach, maxX = Math.max(a.x,b.x)+reach;
+    const minY = Math.min(a.y,b.y)-reach, maxY = Math.max(a.y,b.y)+reach;
+    const minZ = Math.min(a.z,b.z)-reach, maxZ = Math.max(a.z,b.z)+reach;
+    for (const [grid,size] of reach+v.length()<=4 ? localGrids : [[cells,cell]]) {
+      for (let x=Math.floor(minX/size);x<=Math.floor(maxX/size);x++)
+        for (let z=Math.floor(minZ/size);z<=Math.floor(maxZ/size);z++)
+          for (const tri of grid.get(key(x,z)) ?? []) {
+            if (tri[15] === stamp) continue;
+            tri[15] = stamp;
+            if (tri[13]>maxY || tri[14]<minY ||
+                Math.min(tri[0],tri[3],tri[6])>maxX || Math.max(tri[0],tri[3],tri[6])<minX ||
+                Math.min(tri[2],tri[5],tri[8])>maxZ || Math.max(tri[2],tri[5],tri[8])<minZ) continue;
+            let t=0;
+            for (let i=0;i<64;i++) {
+              p.copy(a).addScaledVector(v,t);
+              closestOnTri(tri,p.x,p.y,p.z,_q);
+              const nx=p.x-_q[0],ny=p.y-_q[1],nz=p.z-_q[2],d=Math.hypot(nx,ny,nz);
+              const gap=d-r-dr*t-.001;
+              if (gap<0 || d<1e-12) break;
+              const closing=dr-(nx*v.x+ny*v.y+nz*v.z)/d;
+              // The entire remaining segment is on this supporting plane's
+              // safe side, including a growing sphere's final radius.
+              if (closing<=0 || gap>=closing*(fraction-t)) { t=fraction; break; }
+              if (gap<1e-6) break;
+              // Stop on the clear side of the existing tolerance instead of
+              // rounding an exact planar hit into a tiny initial overlap.
+              t+=Math.max(0,gap-1e-6)/closing;
+            }
+            fraction=Math.min(fraction,t);
+            if (fraction===0) return 0;
+          }
+    }
+    return fraction;
+  };
   const projectPosedBody = (position, history) => {
     const proposed = position.clone().sub(history.position);
     const point = new THREE.Vector3(), delta = new THREE.Vector3();
     let fraction = 1;
     for (const s of history.covers) {
       point.copy(s.center).add(proposed);
-      fraction = Math.min(fraction, sweptFraction(s.center, point, s.r));
+      fraction = Math.min(fraction, contactAdvancement.has(posedPositions.get(position)) ?
+        contactFraction(s.center, point, s.r) : sweptFraction(s.center, point, s.r));
     }
     delta.copy(proposed).multiplyScalar(fraction - 1);
     position.add(delta);
@@ -600,11 +707,15 @@ export function createCollision({
   const protectObject = (group, f) => {
     const started = performance.now();
     const nearSolid = nearest(f.position, 24) >= 0;
-    if (!nearSolid && !ground?.near(f.position, 20)) return { ms: performance.now() - started, spheres: 0, pushes: 0 };
+    if (!nearSolid && !ground?.near(f.position, 20)) {
+      pendingPoses.delete(f);
+      return { ms: performance.now() - started, spheres: 0, pushes: 0 };
+    }
     group.updateMatrixWorld(true);
     let coverCount = 0, maxRadius = 0;
     let history = histories.get(f);
-    if (!history) histories.set(f, history = { meshes: new WeakMap(), position: f.position.clone() });
+    if (!history) histories.set(f, history = { meshes: new WeakMap(), position: f.position.clone(),
+      arrivalRevision: f.arrivalRevision });
     const a = new THREE.Vector3(), b = a.clone(), c = a.clone(), center = a.clone();
     group.traverseVisible(o => {
       if (!o.isMesh || !o.visible || !o.geometry?.attributes.position) return;
@@ -790,11 +901,25 @@ export function createCollision({
         const s = worldCover[i], old = s.previous;
         if (!old) { newCoverHistory++; continue; }
         point.copy(s.center).add(offset);
-        if (sweptFraction(old.center, point, Math.max(old.r, s.r)) < 1 - 1e-7)
+        if ((contactAdvancement.has(f) ? contactFraction(old.center, point, old.r, s.r) :
+          sweptFraction(old.center, point, Math.max(old.r, s.r))) < 1 - 1e-7)
           solidSweepBlocked = true;
       }
       recovering ||= solidSweepBlocked || newCoverHistory > 0;
       history.rejectedSweeps = (history.rejectedSweeps ?? 0) + Number(solidSweepBlocked);
+    }
+    const transaction = pendingPoses.get(f);
+    pendingPoses.delete(f);
+    if (transaction && (recovering || solidSweepBlocked)) {
+      // No candidate mesh/cover history has been committed yet. Refit the
+      // restored presentation against the same accepted history, including
+      // any persistent cover splits (which retain their parent identity).
+      const rejected = { solidSweepBlocked, newCoverHistory, solidResidual, terrainLift };
+      transaction.rollback();
+      const fallback = protectObject(group, f);
+      return { ...fallback, poseRejected: true, candidate: rejected,
+        accepted: !fallback.recovering, snapshotMs: transaction.snapshotMs,
+        snapshotBytes: transaction.snapshotBytes, transactionMs: performance.now() - started };
     }
     f.position.add(offset);
     if (f.state) f.state.altitude = f.position.y;
@@ -812,6 +937,8 @@ export function createCollision({
       f.verticalSpeed = Math.max(0, f.verticalSpeed);
     }
     return { ms: performance.now() - started, buildMs: built - started, solveMs: performance.now() - built, spheres: coverCount, pushes, bodyPushes, displacement: offset.length(), maxRadius, terrainLift, blocked, recovering, solidResidual,
+      ...(poseTransactions.has(f) ? { accepted: !recovering, poseRejected: false } : {}),
+      ...(transaction ? { snapshotMs: transaction.snapshotMs, snapshotBytes: transaction.snapshotBytes } : {}),
       ...(posedBodies.has(f) ? { bodyEnvelope: 'complete-posed-triangle-covers',
         solidSweepBlocked, newCoverHistory, rejectedSweeps: history.rejectedSweeps } : {}) };
   };
@@ -930,18 +1057,35 @@ export function createCollision({
     contactHeight,
     handlesTerrain: f => !!ground && previous.has(f),
     beginStep: f => {
-      if (histories.get(f)?.position.distanceToSquared(f.position) > 1e-8) histories.delete(f);
+      const history = histories.get(f);
+      if (history?.position.distanceToSquared(f.position) > 1e-8 ||
+          (poseTransactions.has(f) && history?.arrivalRevision !== f.arrivalRevision)) histories.delete(f);
       previous.set(f, f.position.clone());
     },
     resolve,
     projectSphere,
     protectObject,
+    beginPose,
+    useContactAwareAdvancement: f => {
+      if (!poseTransactions.has(f)) throw Error('Accepted pose transactions are required');
+      contactAdvancement.add(f);
+      return () => contactAdvancement.delete(f);
+    },
+    useAcceptedPoseTransaction: f => {
+      if (!posedBodies.has(f) || !histories.get(f)?.covers)
+        throw Error('Complete posed covers are required before enabling pose transactions');
+      poseTransactions.add(f);
+      return () => { poseTransactions.delete(f); pendingPoses.delete(f); contactAdvancement.delete(f); };
+    },
     // Caller owns this default-off trial and its lifetime. Registration requires
     // a real posed history; arrival invalidation restores the nominal fallback.
     usePosedBodyEnvelope: f => {
       if (!histories.has(f)) throw Error('A measured posed body is required before opting in');
       posedBodies.add(f); posedPositions.set(f.position, f);
-      return () => { posedBodies.delete(f); posedPositions.delete(f.position); };
+      return () => {
+        posedBodies.delete(f); posedPositions.delete(f.position);
+        poseTransactions.delete(f); pendingPoses.delete(f); contactAdvancement.delete(f);
+      };
     },
     clipCamera,
     nearest: (p, maxDist) => nearest(p, maxDist),
