@@ -1,4 +1,5 @@
 import puppeteer from 'puppeteer-core';
+import {appendFileSync} from 'node:fs';
 export async function launch() {
   return puppeteer.launch({ executablePath: '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
     headless: true, protocolTimeout: 180000,
@@ -7,11 +8,59 @@ export async function launch() {
 export async function open(browser, path, fault) {
   const origin = process.env.ORIGIN || 'http://127.0.0.1:5270';
   const page = await browser.newPage();
+  if (process.env.COLLISION_COUNTS) page.on('console', message => {
+    if (message.text().startsWith('COLLISION_COUNTS ')) appendFileSync(process.env.COLLISION_COUNTS,
+      message.text().slice('COLLISION_COUNTS '.length)+'\n');
+  });
   await page.setViewport({ width: 1600, height: 900, deviceScaleFactor: 1 });
   await page.evaluateOnNewDocument(() => { requestAnimationFrame = () => 0; });
   await page.setCacheEnabled(true);
   await page.setRequestInterception(true);
-  page.on('request', r => {
+  page.on('request', async r => {
+    if (process.env.COLLISION_COUNTS && new URL(r.url()).pathname === '/src/world/collision.js') {
+      const response=await fetch(r.url());
+      let source=await response.text();
+      source=source.replace('inspectRootSweep: (f, proposed) => {',
+        `inspectRootSweep: (f, proposed) => {
+          const c=globalThis.__collisionCounts??={};c.validation=(c.validation??0)+1;`);
+      if (process.env.COLLISION_SHADOW === '1') {
+        source=source.replace('    if (geometricCoverRefinement &&\n        !sweepMayHit',
+          '    if (!globalThis.__collisionUnpruned && geometricCoverRefinement &&\n        !sweepMayHit');
+        source=source.replace('    if (!sweepMayHit(a, b, r, endRadius, support, support, false))',
+          '    if (!globalThis.__collisionUnpruned && !sweepMayHit(a, b, r, endRadius, support, support, false))');
+        for (const name of ['contactFraction','signedTangentCorrection'])
+          source=source.replace(`  const ${name} = (`,
+          `  const ${name} = (...args) => {
+            const value = ${name}Unwrapped(...args);
+            const phase = globalThis.__s52?.phase;
+            if (phase==='second-approach' || phase==='second-settle') {
+              const roots=globalThis.__collisionCounts.projectPosedBody;
+              const first=globalThis.__collisionShadowRoots??={};
+              first[phase]??=roots;
+              if (roots===first[phase]) {
+                const trace='${name}'==='contactFraction' && args[6] ? {} : null, originalArgs=[...args];
+                if ('${name}'==='contactFraction') originalArgs[6]=trace;
+                globalThis.__collisionUnpruned=true;
+                let oracle;
+                try { oracle=${name}Unwrapped(...originalArgs); }
+                finally { globalThis.__collisionUnpruned=false; }
+                if (JSON.stringify(oracle)!==JSON.stringify(value) ||
+                    (trace && JSON.stringify(trace)!==JSON.stringify(args[6])))
+                  throw Error('Actual persistent-history broadphase parity mismatch');
+                const c=globalThis.__collisionCounts;c.shadowComparisons=(c.shadowComparisons??0)+1;
+              }
+            }
+            return value;
+          };
+          const ${name}Unwrapped = (`);
+      }
+      for (const name of ['nearest','insideAbove','contactFraction','signedTangentCorrection','supportSweepFraction','sweepMayHit','projectPosedBody','protectObject'])
+        source=source.replace(new RegExp(`(const ${name} = \\([^\\n]*\\) => \\{)`),
+          `$1 { const c=globalThis.__collisionCounts??={};c.${name}=(c.${name}??0)+1;
+          if ('${name}'==='protectObject' && c.${name}%32===0) console.log('COLLISION_COUNTS '+JSON.stringify({
+            phase:globalThis.__s52?.phase??'setup',counts:c,at:performance.now()})); }`);
+      return void r.respond({status:200,contentType:'application/javascript',body:source});
+    }
     if (r.url().includes('/@vite/client')) return void r.respond({ status: 200,
       contentType: 'application/javascript', body: 'export const createHotContext=()=>({on(){},accept(){},dispose(){}});' });
     if (r.url().endsWith('/courtyard35/sponza.gltf')) {

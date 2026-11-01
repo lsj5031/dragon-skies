@@ -8,8 +8,8 @@ const out=resolve(process.argv[2]);mkdirSync(out,{recursive:true});
 const translated=process.argv.includes('translated'),candidate=process.argv.includes('candidate');
 const sequence=process.argv.includes('sequence');
 const floorEdge=process.argv.includes('floor-edge');
-if(sequence&&(!translated||!candidate||!['http://127.0.0.1:5326','http://127.0.0.1:5330','http://127.0.0.1:5332','http://127.0.0.1:5334'].includes(process.env.ORIGIN)))
- throw Error('Sequence requires translated candidate and assigned port5326,5330,5332 or5334');
+if(sequence&&(!translated||!candidate||!['http://127.0.0.1:5326','http://127.0.0.1:5330','http://127.0.0.1:5332','http://127.0.0.1:5334','http://127.0.0.1:5336'].includes(process.env.ORIGIN)))
+ throw Error('Sequence requires translated candidate and assigned port5326,5330,5332,5334 or5336');
 const hash=b=>createHash('sha256').update(b).digest('hex');
 const root=new URL('../',import.meta.url);
 const files=dir=>readdirSync(dir,{withFileTypes:true}).flatMap(e=>e.isDirectory()?files(new URL(e.name+'/',dir)):[new URL(e.name,dir)]);
