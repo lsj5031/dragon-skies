@@ -8,8 +8,8 @@ const out=resolve(process.argv[2]);mkdirSync(out,{recursive:true});
 const translated=process.argv.includes('translated'),candidate=process.argv.includes('candidate');
 const sequence=process.argv.includes('sequence');
 const floorEdge=process.argv.includes('floor-edge');
-if(sequence&&(!translated||!candidate||process.env.ORIGIN!=='http://127.0.0.1:5308'))
- throw Error('Sequence requires translated candidate and assigned port5308');
+if(sequence&&(!translated||!candidate||process.env.ORIGIN!=='http://127.0.0.1:5310'))
+ throw Error('Sequence requires translated candidate and assigned port5310');
 const hash=b=>createHash('sha256').update(b).digest('hex');
 const root=new URL('../',import.meta.url);
 const files=dir=>readdirSync(dir,{withFileTypes:true}).flatMap(e=>e.isDirectory()?files(new URL(e.name+'/',dir)):[new URL(e.name,dir)]);
@@ -18,10 +18,11 @@ const paths=[...files(new URL('src/',root)),...files(new URL('public/',root)),
  new URL('supportsequence53-close.mjs',import.meta.url),new URL('slopecontact52-verify.mjs',import.meta.url),
  new URL('supportsequence53-regression.mjs',import.meta.url),new URL('atrium36-browser.mjs',import.meta.url)];
 paths.push(new URL('seamrepair54-regression.mjs',import.meta.url));
+paths.push(new URL('seamdeparture55-regression.mjs',import.meta.url));
 writeFileSync(resolve(out,'provenance.json'),JSON.stringify({started:new Date().toISOString(),
  cwd:root.pathname,branch:execFileSync('git',['-C',root.pathname,'branch','--show-current'],{encoding:'utf8'}).trim(),
  base:execFileSync('git',['-C',root.pathname,'rev-parse','HEAD'],{encoding:'utf8'}).trim(),
- sequence,translated,candidate,translation:translated?[-650,100,500]:null,
+ sequence,translated,candidate,origin:process.env.ORIGIN,assignedPort:5310,translation:translated?[-650,100,500]:null,
  files:Object.fromEntries(paths.map(p=>[p.pathname.slice(root.pathname.length),hash(readFileSync(p))])),
  limits:'Headless SwiftShader; no GPU/FPS/CG claim. Exact original z11/37 and historical gates unchanged.'},null,2));
 for(const p of ['src/dragon/flight.js','src/world/collision.js','tools/slopecontact52-game.mjs'])
@@ -82,7 +83,15 @@ try{
   exact.setEnabled(true);fold.setEnabled(true);__s52.exact=exact;__s52.fold=fold;
   d.flight.finiteSupportLanding=candidate;
   __s52.observations=[];
+  __s52.moves=[];
   __s52.phase='entry';
+  const resolve=c.resolve;c.resolve=function(f,dt){
+   const proposed=f.position.toArray(),result=resolve(f,dt);
+   if(f===d.flight)__s52.moves.push({phase:__s52.phase,time:__setTime(0),
+    proposed,resolved:f.position.toArray(),speed:f.speed,pitch:f.pitch,heading:f.heading,
+    perched:f.perched,landing:!!f.landing,input:{...f.input},result});
+   return result;
+  };
   const wingSignature=()=>d.wings.map(w=>[w.mem,w.memArm].map(m=>{
    const p=m.geometry.attributes.position.array;
    // Every actual membrane coordinate contributes, not just a few vertices.
@@ -93,7 +102,9 @@ try{
    const proposal=group===d.group?{root:f.position.toArray(),wing:wingSignature()}:null;
    const envelope=protect(group,f);
    if(group===d.group)__s52.observations.push({time:__setTime(0),root:f.position.toArray(),perched:f.perched,
-    heading:f.heading,envelope,phase:__s52.phase,proposal,wing:wingSignature()});
+    heading:f.heading,speed:f.speed,pitch:f.pitch,input:{...f.input},
+    presentationRoot:group.position.toArray(),supportBlend:d._supportBlend,
+    envelope,phase:__s52.phase,proposal,wing:wingSignature()});
    return envelope;
   };
   return {root:d.flight.position.toArray(),height:c.contactHeight(0,3,28)};
@@ -169,6 +180,7 @@ try{
  }
  report.trusted=await page.evaluate(()=>__s52trusted);
  report.observations=await page.evaluate(()=>__s52.observations);
+ report.moves=await page.evaluate(()=>__s52.moves);
  report.animation={observations:report.observations.length,
   rejected:report.observations.filter(r=>r.envelope.poseRejected).length,
   presentedWingSignatures:new Set(report.observations.map(r=>JSON.stringify(r.wing))).size};
