@@ -5,7 +5,9 @@ import { createCompactFoldTrial } from './compactfold45.js';
 if (import.meta.env.DEV) {
   const dragon = window.__dragon.instance, canvas = window.__three.renderer.domElement;
   const exact = installStanceFeedbackWithExactSupport(dragon, canvas);
-  const fold = createCompactFoldTrial(dragon);
+  const fold = createCompactFoldTrial(dragon, {
+    membraneFold: new URLSearchParams(location.search).get('membrane') === 'pleat',
+  });
   const collision = dragon.flight.collision, registration = collision.useExactLimbSupport;
   const state = { disposed: false, unavailable: null };
   let wantedFold = false;
