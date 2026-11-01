@@ -233,6 +233,7 @@ export function createCollision({
     if (history) {
       history.support = null;
       for (const cover of history.covers ?? []) cover.support = null;
+      history.tree = null;
     }
   };
   const onSupport = (t, plane) => plane && t[10] > .5 &&
@@ -842,11 +843,85 @@ export function createCollision({
     }
     return fraction;
   };
+  // Reuse the permanent refinement ancestry, without coarsening its leaves.
+  // Bounds enclose both original endpoint spheres (and their maximum radius).
+  // The tree is transaction-local; accepted histories retain their own tree.
+  const coverHierarchy = (covers, posed = false) => {
+    const roots = [], owners = new Map();
+    for (let i = 0; i < covers.length; i++) {
+      const s = covers[i], old = posed ? s.previous : s;
+      let nodes = owners.get(s.saved);
+      if (!nodes) owners.set(s.saved, nodes = new Map());
+      const ensure = source => {
+        let node = nodes.get(source);
+        if (node) return node;
+        node = {children: [], min: new THREE.Vector3(Infinity, Infinity, Infinity),
+          max: new THREE.Vector3(-Infinity, -Infinity, -Infinity), start:i, end:i+1, support:s.support};
+        nodes.set(source, node);
+        if (source?.parent) ensure(source.parent).children.push(node);
+        else roots.push(node);
+        return node;
+      };
+      const node = ensure(s.source ?? s);
+      node.index = i;
+      const r = Math.max(s.r, old?.r ?? s.r) + .002;
+      for (const p of [s.center, old?.center].filter(Boolean)) {
+        node.min.min(new THREE.Vector3(p.x-r,p.y-r,p.z-r));
+        node.max.max(new THREE.Vector3(p.x+r,p.y+r,p.z+r));
+      }
+    }
+    const refit = node => {
+      for (const child of node.children) {
+        refit(child);
+        node.min.min(child.min); node.max.max(child.max);
+        node.start = Math.min(node.start,child.start); node.end = Math.max(node.end,child.end);
+        if (node.support !== child.support) node.support = null;
+      }
+    };
+    roots.forEach(refit);
+    return {roots, covers};
+  };
+  const coverCandidates = function* (tree, move, signedSupport = null, extra = 0) {
+    const mayHit = node => {
+      const minX=node.min.x+Math.min(0,move.x)-extra, maxX=node.max.x+Math.max(0,move.x)+extra,
+        minY=node.min.y+Math.min(0,move.y)-extra, maxY=node.max.y+Math.max(0,move.y)+extra,
+        minZ=node.min.z+Math.min(0,move.z)-extra, maxZ=node.max.z+Math.max(0,move.z)+extra;
+      // A closed shell's +Y containment ray is unbounded. Never discharge it
+      // using a skin AABB or the finite support's volume.
+      for (let x=Math.floor(minX/cell);x<=Math.floor(maxX/cell);x++)
+        for (let z=Math.floor(minZ/cell);z<=Math.floor(maxZ/cell);z++)
+          for (const t of cells.get(key(x,z)) ?? []) {
+            if (t[12]>=0) return true;
+            if (onSupport(t,node.support)) continue;
+            if (t[13]<=maxY && t[14]>=minY &&
+                Math.min(t[0],t[3],t[6])<=maxX && Math.max(t[0],t[3],t[6])>=minX &&
+                Math.min(t[2],t[5],t[8])<=maxZ && Math.max(t[2],t[5],t[8])>=minZ) return true;
+          }
+      if (signedSupport) {
+        const grid=supportPrismGrid(signedSupport);
+        for (let x=Math.floor(minX/cell);x<=Math.floor(maxX/cell);x++)
+          for (let z=Math.floor(minZ/cell);z<=Math.floor(maxZ/cell);z++)
+            for (const {bounds} of grid.get(key(x,z)) ?? [])
+              if (bounds.min.x<=maxX && bounds.max.x>=minX && bounds.min.y<=maxY &&
+                  bounds.max.y>=minY && bounds.min.z<=maxZ && bounds.max.z>=minZ) return true;
+      }
+      return false;
+    };
+    function* visit(node) {
+      if (!mayHit(node)) return;
+      if (node.index !== undefined) yield node.index;
+      else for (const child of node.children) yield* visit(child);
+    }
+    for (const root of tree.roots) yield* visit(root);
+  };
   const projectPosedBody = (position, history) => {
     const proposed = position.clone().sub(history.position);
     const point = new THREE.Vector3(), delta = new THREE.Vector3();
     const owner = posedPositions.get(position);
     const signedSupport = owner?.finiteSupportLanding ? history.support : null;
+    const candidates = (move, extra = 0) => geometricCoverRefinement ?
+      coverCandidates(history.tree ??= coverHierarchy(history.covers), move, signedSupport, extra) :
+      history.covers.keys();
     // Only this synchronous solve reads these immutable accepted covers.
     // Retain whole-query answers by exact translation, not rounded coordinates.
     // No answer survives a pose, arrival, transform or world registration.
@@ -854,9 +929,12 @@ export function createCollision({
     const sweepClear = move => {
       const known = sweeps.find(s => s.move.equals(move));
       if (known) return known.clear;
-      const clear = history.covers.every(s =>
-        contactFraction(s.center, point.copy(s.center).add(move), s.r, s.r, s.support,
-          false, null, signedSupport) === 1);
+      let clear = true;
+      for (const index of candidates(move)) {
+        const s = history.covers[index];
+        if (contactFraction(s.center, point.copy(s.center).add(move), s.r, s.r, s.support,
+          false, null, signedSupport) !== 1) { clear = false; break; }
+      }
       sweeps.push({move: move.clone(), clear});
       return clear;
     };
@@ -866,7 +944,8 @@ export function createCollision({
       let direction = null;
       for (let pass = 0; pass < iterations; pass++) {
         const deepest = new THREE.Vector3();
-        for (const [index, s] of history.covers.entries()) {
+        for (const index of candidates(candidate)) {
+          const s = history.covers[index];
           const correction = signedTangentCorrection(s.center, point.copy(s.center).add(candidate),
             s.r, s.r, signedSupport, direction, signedOwner(index, candidate));
           if (correction && !direction) direction = correction.clone().normalize();
@@ -887,7 +966,8 @@ export function createCollision({
       const candidate = proposed.clone();
       for (let pass = 0; pass < iterations; pass++) {
         const deepest = new THREE.Vector3();
-        for (const s of history.covers) {
+        for (const index of candidates(candidate, candidate.length())) {
+          const s = history.covers[index];
           point.copy(s.center);
           const d = nearest(point, s.r + candidate.length() + .002, s.support);
           if (d < 0 || insideAbove(point)) continue;
@@ -940,7 +1020,8 @@ export function createCollision({
     }
     const requested = position.clone().sub(history.position);
     let fraction = 1;
-    for (const s of history.covers) {
+    for (const index of contactAdvancement.has(owner) ? candidates(requested) : history.covers.keys()) {
+      const s = history.covers[index];
       point.copy(s.center).add(requested);
       fraction = Math.min(fraction, contactAdvancement.has(posedPositions.get(position)) ?
         contactFraction(s.center, point, s.r, s.r, s.support, false, null, signedSupport) : sweptFraction(s.center, point, s.r));
@@ -957,7 +1038,8 @@ export function createCollision({
     // already present in the last accepted pose. No body geometry is excluded.
     for (let pass = 0; pass < iterations; pass++) {
       const deepest = new THREE.Vector3();
-      for (const s of history.covers) {
+      for (const index of candidates(position.clone().sub(history.position))) {
+        const s = history.covers[index];
         point.copy(s.center).add(position).sub(history.position);
         const inside = insideAbove(point), d = nearest(point, inside ? 256 : s.r, s.support);
         if (d < 0) continue;
@@ -1171,6 +1253,7 @@ export function createCollision({
       }
     });
     const built = performance.now();
+    const tree = geometricCoverRefinement ? coverHierarchy(worldCover.slice(0, coverCount), true) : null;
     const offset = new THREE.Vector3(), point = new THREE.Vector3(), deepest = new THREE.Vector3();
     // Every sphere contains complete posed triangles, not just rig joints or
     // sampled vertices. Query the rendered heightfield under the entire disk.
@@ -1244,7 +1327,8 @@ export function createCollision({
       const inside = insideAbove(point);
       const bodyDistance = nearest(point, inside ? 256 : radius);
       if (!posedBodies.has(f) && bodyDistance >= 0) deepest.copy(sphereDelta(point, radius, bodyDistance, inside));
-      for (let i = 0; i < coverCount; i++) {
+      for (const i of tree ? coverCandidates(tree, offset, signedOwner ? support : null) :
+        Array.from({length:coverCount},(_,i)=>i)) {
         const s = worldCover[i];
         point.copy(s.center).add(offset);
         if (geometricCoverRefinement && support && f.finiteSupportLanding &&
@@ -1323,9 +1407,12 @@ export function createCollision({
     // silently call clear endpoints continuous protection.
     let solidSweepBlocked = false, newCoverHistory = 0, blockedCover = null;
     if (posedBodies.has(f)) {
-      for (let i = 0; i < coverCount; i++) {
+      if (tree) for (let i=0;i<coverCount;i++) newCoverHistory += Number(!worldCover[i].previous);
+      for (const i of tree && contactAdvancement.has(f) ?
+        coverCandidates(tree, offset, f.finiteSupportLanding ? support : null) :
+        Array.from({length:coverCount},(_,i)=>i)) {
         const s = worldCover[i], old = s.previous;
-        if (!old) { newCoverHistory++; continue; }
+        if (!old) { if (!tree) newCoverHistory++; continue; }
         point.copy(s.center).add(offset);
         const trace = geometricCoverRefinement ? {} : null;
         if ((contactAdvancement.has(f) ? contactFraction(old.center, point, old.r, s.r, s.support,
@@ -1390,8 +1477,10 @@ export function createCollision({
     }
     if (posedBodies.has(f)) history.covers = worldCover.slice(0, coverCount).map(s =>
       ({ center: s.center.clone().add(offset), r: s.r, support: s.support,
+        ...(geometricCoverRefinement ? {source:s.source, saved:s.saved} : {}),
         meshName: s.meshName, start: s.source.start, end: s.source.end,
         ...(s.triangle ? {triangle:s.triangle, matrix:s.matrix} : {}) }));
+    if (geometricCoverRefinement && history.covers) history.tree = coverHierarchy(history.covers);
     if (pushes) {
       f.targetAlt = Math.max(f.targetAlt, f.position.y);
       f.verticalSpeed = Math.max(0, f.verticalSpeed);
