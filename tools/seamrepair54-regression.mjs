@@ -9,7 +9,7 @@ const surfaces = [
   rectangle('floor', [0, 20, 0], [1, 0, 0], [0, 0, 1], 16, 16),
   rectangle('ramp', [0, 21, 8], [1, 0, 0], [0, -.3, 1], 12, 8 * Math.hypot(1, .3)),
 ];
-function run(finite) {
+function run(finite, drop = .005, steps = 60) {
   const c = createCollision({ sources: surfaces.map(meshFor) }), group = new T.Group();
   const body = new T.Mesh(new T.BoxGeometry(.3, .3, .3));
   body.name = 'body'; body.position.set(0, 1.5, 3.8); group.add(body);
@@ -25,19 +25,30 @@ function run(finite) {
   c.useAcceptedPoseTransaction(f); c.useContactAwareAdvancement(f);
   c.useExactLimbSupport(f);
   const initial = f.position.toArray();
-  let rejected = 0;
-  for (let i = 0; i < 60; i++) {
+  let rejected = 0, maxRejectedMove = 0;
+  for (let i = 0; i < steps; i++) {
     c.beginStep(f); c.beginPose(d);
-    body.position.y -= .005;
+    const before = f.position.clone(), bodyBefore = body.position.y;
+    body.position.y -= drop;
     const result = c.protectObject(group, f);
     rejected += Number(result.poseRejected);
+    assert(f.position.distanceTo(group.position) < 1e-9, 'root and restored presentation stay synchronized');
+    if (result.poseRejected) {
+      maxRejectedMove = Math.max(maxRejectedMove, before.distanceTo(f.position));
+      assert.equal(body.position.y, bodyBefore, 'rollback restores the rejected geometry transform');
+      assert(before.distanceTo(f.position) <= .25 + 1e-7, 'restored-pose retreat/lift stays within .25m');
+      const again = c.protectObject(group, f);
+      assert(!again.recovering && !again.solidSweepBlocked, 'fallback commits sweep-consistent complete cover history');
+    }
     assert(witness(group, surfaces).clear, 'complete finite geometry stays clear');
   }
-  return { initial, root: f.position.toArray(), bodyY: body.position.y, rejected };
+  return { initial, root: f.position.toArray(), bodyY: body.position.y, rejected, maxRejectedMove };
 }
 const control = run(false), candidate = run(true);
 assert(Math.abs(candidate.root[1] - candidate.initial[1]) < 1e-9, 'owned stance must not rise onto the adjacent edge');
 assert(candidate.root[2] < -.01, 'actual collision response retreats along support');
 assert(candidate.bodyY < 1.3, 'safe animation continues instead of freezing');
 assert(control.root[1] > candidate.root[1] + .01, 'default-off control retains its old upward response');
-console.log(JSON.stringify({ passed: true, control, candidate }));
+const rollback = run(true, .5, 1);
+assert(rollback.rejected > 0, 'large real proposal exercises restored-pose retreat/lift');
+console.log(JSON.stringify({ passed: true, control, candidate, rollback }));
