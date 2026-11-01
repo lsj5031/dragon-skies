@@ -1100,6 +1100,22 @@ export function createCollision({
     }
     return top;
   };
+  const contactSurface = (x, z, ceiling = Infinity) => {
+    const y = contactHeight(x, z, ceiling);
+    if (!Number.isFinite(y)) return null;
+    for (const t of cells.get(key(Math.floor(x / cell), Math.floor(z / cell))) ?? []) {
+      if (t[10] < .5) continue;
+      closestOnTri(t, x, y, z, _q);
+      if (Math.hypot(_q[0]-x, _q[1]-y, _q[2]-z) < 1e-7)
+        return { height: y, normal: new THREE.Vector3(t[9], t[10], t[11]) };
+    }
+    return null;
+  };
+  const supportPlane = (f, x, z) => {
+    const surface = contactSurface(x, z, f.position.y);
+    return surface ? new THREE.Plane(surface.normal,
+      -surface.normal.dot(new THREE.Vector3(x, surface.height, z))) : null;
+  };
 
   return {
     // Derive the plane from an actual registered upward triangle, never from
@@ -1122,7 +1138,21 @@ export function createCollision({
       exactSupports.set(f, { plane, revision: f.arrivalRevision });
       return () => clearExactSupport(f);
     },
-    contactHeight,
+    alignExactLimbSupport: f => {
+      const current = exactSupports.get(f);
+      if (!current || !f.finiteSupportLanding || !f.perched) return false;
+      if (current.revision !== f.arrivalRevision || !contactAdvancement.has(f)) return false;
+      const plane = supportPlane(f, f.position.x, f.position.z);
+      if (!plane) return false;
+      if (plane.normal.distanceToSquared(current.plane.normal) < 1e-12 &&
+          Math.abs(plane.constant-current.plane.constant) < 1e-6) return false;
+      // Only the already-owned limb support changes plane. Every other face
+      // and every nonlimb triangle still uses the unchanged padded covers.
+      clearExactSupport(f);
+      exactSupports.set(f, { plane, revision: f.arrivalRevision });
+      return true;
+    },
+    contactHeight, contactSurface,
     handlesTerrain: f => !!ground && previous.has(f),
     beginStep: f => {
       const history = histories.get(f);

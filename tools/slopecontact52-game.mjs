@@ -1,0 +1,155 @@
+import {mkdirSync,writeFileSync,readFileSync,readdirSync} from 'node:fs';
+import {resolve} from 'node:path';
+import {createHash} from 'node:crypto';
+import {launch,open} from './atrium36-browser.mjs';
+const out=resolve(process.argv[2]);mkdirSync(out,{recursive:true});
+const translated=process.argv.includes('translated'),candidate=process.argv.includes('candidate');
+const hash=b=>createHash('sha256').update(b).digest('hex');
+const root=new URL('../',import.meta.url);
+const files=dir=>readdirSync(dir,{withFileTypes:true}).flatMap(e=>e.isDirectory()?files(new URL(e.name+'/',dir)):[new URL(e.name,dir)]);
+const paths=[...files(new URL('src/',root)),...files(new URL('public/',root)),
+ new URL(import.meta.url),new URL('slopecontact52-witness.mjs',import.meta.url)];
+writeFileSync(resolve(out,'provenance.json'),JSON.stringify({started:new Date().toISOString(),
+ cwd:root.pathname,branch:'cg/slopecontact52-20261101',base:'5c27635a13994d7b7c8e579caa8aaaf8113e8312',
+ translated,candidate,translation:translated?[-650,100,500]:null,
+ files:Object.fromEntries(paths.map(p=>[p.pathname.slice(root.pathname.length),hash(readFileSync(p))])),
+ limits:'Headless SwiftShader; no GPU/FPS/CG claim. Exact original z11/37 and historical gates unchanged.'},null,2));
+for(const p of ['src/dragon/flight.js','src/world/collision.js','tools/slopecontact52-game.mjs'])
+ writeFileSync(resolve(out,p.replaceAll('/','-')),readFileSync(new URL(p,root)));
+const report={started:new Date().toISOString(),exactStart:[0,28,3],translation:translated?[-650,100,500]:null,
+ rows:[],captures:[],errors:[]};
+const save=()=>writeFileSync(resolve(out,'game.json'),JSON.stringify(report,null,2));
+const browser=await launch(),timer=setTimeout(()=>browser.process()?.kill('SIGTERM'),360000);timer.unref();
+try{
+ const page=await open(browser,'/?q=high');
+ page.on('pageerror',e=>report.errors.push(String(e)));
+ report.setup=await page.evaluate(async translated=>{
+  await __world.map.coast.ready;
+  const {rectangle,meshFor,witness}=await import('/tools/slopecontact52-witness.mjs');
+  const T=__three.THREE,d=__dragon.instance,f=d.flight,c=__world.collision;
+  const surfaces=[rectangle('registered-finite-floor',[0,20,0],[1,0,0],[0,0,1],16,16),
+   rectangle('authored-slope-z',[0,21,8],[1,0,0],[0,-.3,1],12,8*Math.hypot(1,.3))];
+  // Add visible fixture, retaining every original world source.
+  if(translated)for(const s of surfaces)s.center.add(new T.Vector3(-650,100,500));
+  const mesh=new T.Group();for(const s of surfaces){const m=meshFor(s);
+   const p=m.geometry.attributes.position,a=new T.Vector3().fromBufferAttribute(p,0),
+    b=new T.Vector3().fromBufferAttribute(p,1),cc=new T.Vector3().fromBufferAttribute(p,2);
+   s.corners=Array.from({length:4},(_,i)=>new T.Vector3().fromBufferAttribute(p,i).toArray());
+   s.center.copy(a).add(cc).multiplyScalar(.5);
+   s.u.copy(cc).sub(b);s.width=s.u.length();s.u.normalize();
+   s.v.copy(b).sub(a);s.depth=s.v.length();s.v.normalize();
+   s.normal.copy(s.u).cross(s.v).normalize();if(s.normal.y<0)s.normal.negate();
+   m.material=new T.MeshStandardMaterial({color:0xb88048,roughness:1,side:T.DoubleSide});mesh.add(m);}
+  __three.scene.add(mesh);
+  const {createCollision}=await import('/src/world/collision.js');
+  const added=createCollision({sources:[mesh]});
+  // Rebuild with all original descriptors, plus the visible authored fixture.
+  const rebuilt=createCollision({sources:[__world.marks.group,__world.rocks.mesh,mesh],terrain:__world.map.terrain});
+  await rebuilt.assetsReady;
+  window.__s52={surfaces,mesh,witness,added,original:c,rebuilt};
+  return {ground:f.ground(0,3),coast:__world.map.coast.state,
+   triangles:surfaces.map(s=>({name:s.name,corners:s.corners,center:s.center.toArray(),
+    normal:s.normal.toArray(),width:s.width,depth:s.depth})),
+   originalTriangles:c.triCount,rebuiltTriangles:rebuilt.triCount};
+ },translated);
+ save();console.log('exact fixture setup',JSON.stringify(report.setup));
+ report.registration=await page.evaluate(async({translated,candidate})=>{
+  const c=__world.collision, r=__s52.rebuilt;
+  Object.defineProperties(c,Object.getOwnPropertyDescriptors(r));
+  __world.tour?.stop();__world.input.reset({holdCourse:true});
+  __teleport(...(translated?[-650,128,503,0]:[0,28,3,0]));
+  const d=__dragon.instance;window.__s52trusted=[];
+  addEventListener('keydown',e=>__s52trusted.push({key:e.key,trusted:e.isTrusted}));
+  c.lastEnvelope=c.protectObject(d.group,d.flight);c.usePosedBodyEnvelope(d.flight);
+  c.lastEnvelope=c.protectObject(d.group,d.flight);c.useAcceptedPoseTransaction(d.flight);
+  c.useContactAwareAdvancement(d.flight);
+  const apply=d._applyPose;d._applyPose=function(...args){c.beginPose(this);return apply.apply(this,args);};
+  const {installStanceFeedbackWithExactSupport}=await import('/src/assettrial/exactpaw45-pose.js');
+  const {createCompactFoldTrial}=await import('/src/assettrial/compactfold45.js');
+  const exact=installStanceFeedbackWithExactSupport(d,__three.renderer.domElement),fold=createCompactFoldTrial(d);
+  exact.setEnabled(true);fold.setEnabled(true);__s52.exact=exact;__s52.fold=fold;
+  d.flight.finiteSupportLanding=candidate;
+  __s52.observations=[];
+  const protect=c.protectObject;c.protectObject=function(group,f){
+   const envelope=protect(group,f);
+   if(group===d.group)__s52.observations.push({time:__setTime(0),root:f.position.toArray(),perched:f.perched,
+    heading:f.heading,envelope,
+    wing:d.wings.map(w=>[w.mem,w.memArm].map(m=>{
+     const p=m.geometry.attributes.position.array;return [p[0],p[1],p[2],p[Math.floor(p.length/6)*3],p.at(-1)];
+    }))});
+   return envelope;
+  };
+  return {root:d.flight.position.toArray(),height:c.contactHeight(0,3,28)};
+ },{translated,candidate});
+ const step=async n=>page.evaluate(n=>{
+  const r=__three.renderer,draw=r.render;r.render=()=>{};
+  try{__setTime(__setTime(0)+(n-.5)/120);}finally{r.render=draw;}
+ },n);
+ const capture=async name=>{
+  const state=await page.evaluate(()=>{
+   const d=__dragon.instance,f=d.flight,T=__three.THREE,s=__s52;
+   const p=f.position;__cam([p.x+17,p.y+8,p.z+17],[p.x,p.y-.5,p.z]);
+   const physical=s.witness(d.group,s.surfaces),paws=[0,1,2,3].map(i=>{
+    let minimum=Infinity,covered=0;d.group.traverseVisible(o=>{if(o.isMesh&&new RegExp('^(toe|footclaw)'+i).test(o.name)){
+     const w=s.witness(o,s.surfaces);minimum=Math.min(minimum,w.minimum);covered+=w.covered;}});
+    return {minimum,covered};});
+   const bounds=new T.Box3().setFromObject(d.group,true),v=new T.Vector3();
+   let otherTriangles=0,overlapTriangles=0,otherCeiling=-Infinity,highest=null;
+   for(const source of [__world.marks.group,__world.rocks.mesh,__world.map.terrain,__world.map.coast.group]){
+    source.updateWorldMatrix(true,true);source.traverse(o=>{
+     if(!o.isMesh)return;const p=o.geometry.attributes.position,idx=o.geometry.index;
+     for(let i=0;i<(idx?.count??p.count);i+=3){
+      otherTriangles++;const vs=[0,1,2].map(k=>v.fromBufferAttribute(p,idx?idx.getX(i+k):i+k).applyMatrix4(o.matrixWorld).clone());
+      if(Math.max(...vs.map(v=>v.x))<bounds.min.x||Math.min(...vs.map(v=>v.x))>bounds.max.x||
+       Math.max(...vs.map(v=>v.z))<bounds.min.z||Math.min(...vs.map(v=>v.z))>bounds.max.z)continue;
+      overlapTriangles++;const top=Math.max(...vs.map(v=>v.y));
+      if(top>otherCeiling){otherCeiling=top;highest={mesh:o.name,triangle:i/3,vertices:vs.map(v=>v.toArray())};}
+     }
+    });
+   }
+   const otherWorld={otherTriangles,overlapTriangles,otherCeiling,actorMinimum:bounds.min.y,
+    clear:bounds.min.y>=otherCeiling,highest,method:'Every actual triangle XZ-AABB, conservative full actor lower bound'};
+   const objects=[],meshes=[];d.group.traverse(o=>{
+    objects.push({name:o.name,type:o.type,p:o.position.toArray(),q:o.quaternion.toArray(),s:o.scale.toArray(),visible:o.visible});
+    if(o.isMesh)meshes.push({name:o.name,position:Array.from(o.geometry.attributes.position.array),
+     index:o.geometry.index?Array.from(o.geometry.index.array):null,matrix:o.matrixWorld.toArray()});});
+   return {root:p.toArray(),perched:f.perched,landing:f.landing,heading:f.heading,pitch:f.pitch,roll:f.roll,
+    physical,otherWorld,paws,allInBand:paws.every(p=>p.covered&&p.minimum>=0&&p.minimum<=.03),
+    envelope:__world.collision.lastEnvelope,support:JSON.parse(JSON.stringify(s.exact.state)),
+    controls:{...f.controls},objects,meshes};
+  });
+  writeFileSync(resolve(out,name+'-pose.json'),JSON.stringify(state));
+  const {objects,meshes,...brief}=state;report.rows.push({name,...brief});save();
+  const path=resolve(out,name+'.png');await page.screenshot({path});
+  report.captures.push({name,path,sha256:createHash('sha256').update(readFileSync(path)).digest('hex'),width:1600,height:900});save();
+  console.log(name,JSON.stringify(brief));
+ };
+ await capture('00-entry');await page.keyboard.press('e');
+ report.request=await page.evaluate(()=>__dragon.instance.flight.landing);save();
+ await step(480);await capture('01-natural-red');
+ if(candidate){
+  await step(480);await capture('02-sustained');
+  await step(480);await capture('03-sustained');
+  const heading=await page.evaluate(()=>__dragon.instance.flight.heading);
+  await page.keyboard.press('e');await step(24);await capture('04-trusted-departure');
+  await page.keyboard.down('a');await step(120);await page.keyboard.up('a');await capture('05-trusted-turn');
+  report.headingChange=await page.evaluate(h=>__dragon.instance.flight.heading-h,heading);
+ }
+ report.trusted=await page.evaluate(()=>__s52trusted);
+ report.observations=await page.evaluate(()=>__s52.observations);
+ report.animation={observations:report.observations.length,
+  rejected:report.observations.filter(r=>r.envelope.poseRejected).length,
+  presentedWingSignatures:new Set(report.observations.map(r=>JSON.stringify(r.wing))).size};
+ const settled=report.rows.filter(r=>['01-natural-red','02-sustained','03-sustained'].includes(r.name));
+ report.checks={naturalLanding:settled.length>0&&settled.every(r=>r.perched),
+  allFourPawsInOriginalBand:settled.length>0&&settled.every(r=>r.allInBand),
+  completeFiniteSafety:report.rows.every(r=>r.physical.clear&&r.physical.triangles===79088&&r.physical.hidden===0),
+  otherWorldSafety:report.rows.every(r=>r.otherWorld.clear),
+  trustedInput:report.trusted.length>0&&report.trusted.every(r=>r.trusted),
+  departure:!candidate||report.rows.find(r=>r.name==='04-trusted-departure')?.perched===false,
+  turning:!candidate||Math.abs(report.headingChange)>.01,
+  advancingPresentation:report.animation.presentedWingSignatures>20,noErrors:report.errors.length===0,
+  originalWorldRetained:report.setup.coast.status==='loaded'&&report.setup.rebuiltTriangles===report.setup.originalTriangles+4};
+ report.status=Object.values(report.checks).every(Boolean)?'PASS':'FAIL';save();
+}catch(e){report.error=e.stack;report.status='FAIL';save();throw e;}
+finally{clearTimeout(timer);await browser.close();}
