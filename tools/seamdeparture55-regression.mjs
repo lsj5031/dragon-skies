@@ -25,9 +25,14 @@ function run(enabled, ceiling = false) {
   c.useExactLimbSupport(f);
   const start = f.position.clone();
   for (let i = 0; i < 30; i++) {
+    const before = f.position.clone();
     c.beginStep(f); f.position.add(new T.Vector3(0, .03, .2)); c.resolve(f, 1 / 120);
     group.position.copy(f.position);
     const result = c.protectObject(group, f);
+    if (process.env.LIPMOTION_TRACE) console.log(JSON.stringify({ enabled, ceiling, i, root: f.position.toArray(), result }));
+    assert(f.position.y <= before.y + .03 + 1e-9, 'collision never authors extra takeoff lift');
+    assert(f.position.distanceTo(before) <= Math.hypot(.03, .2) + .002,
+      'takeoff cannot gain travel beyond intent plus existing overlap-response skin');
     assert(!result.recovering && !result.solidSweepBlocked,
       `accepted cover history remains sweep-consistent: ${JSON.stringify({ enabled, ceiling, i, root: f.position.toArray(), result })}`);
     for (const s of surfaces) {
