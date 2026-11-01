@@ -3,14 +3,38 @@ import './characterlook41.js';
 // Combine the exact existing trials, never the product bootstrap.
 if (import.meta.env.DEV) {
   const d = window.__dragon.instance, c = window.__world.collision;
-  let restore = null, savedCamera = null;
-  const state = { enabled: false, accepted: false };
+  let restore = null, savedCamera = null, stopTransaction = null, stopAdvance = null;
+  const applyPose = d._applyPose;
+  const ownedApplyPose = Object.hasOwn(d, '_applyPose');
+  const transactionPose = function (...args) { c.beginPose(this); return applyPose.apply(this, args); };
+  const state = { enabled: false, accepted: false, advancement: false };
   function setEnabled(enabled) {
     if (Boolean(enabled) === state.enabled) return;
     if (enabled) {
       restore = c.usePosedBodyEnvelope(d.flight);
       c.lastEnvelope = c.protectObject(d.group, d.flight);
-    } else { restore?.(); restore = null; }
+      if (new URLSearchParams(location.search).get('advance') === 'contact') {
+        try {
+          stopTransaction = c.useAcceptedPoseTransaction(d.flight);
+          stopAdvance = c.useContactAwareAdvancement(d.flight);
+          d._applyPose = transactionPose;
+          state.advancement = true;
+        } catch (error) {
+          stopTransaction?.(); stopTransaction = null;
+          restore(); restore = null;
+          throw error;
+        }
+      }
+    } else {
+      if (d._applyPose === transactionPose) {
+        if (ownedApplyPose) d._applyPose = applyPose;
+        else delete d._applyPose;
+      }
+      stopAdvance?.(); stopAdvance = null;
+      stopTransaction?.(); stopTransaction = null;
+      restore?.(); restore = null;
+      state.advancement = false;
+    }
     state.enabled = Boolean(enabled);
   }
   // A paused, camera-only inspection view. No pose, root, asset or light edits.
