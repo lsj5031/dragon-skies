@@ -661,19 +661,67 @@ export function createCollision({
           const bounds = prism.bounds;
           if (bounds.min.x>maxX || bounds.max.x<minX || bounds.min.y>maxY ||
               bounds.max.y<minY || bounds.min.z>maxZ || bounds.max.z<minZ) continue;
-          let lo = 0, hi = fraction;
+          let lo = 0, hi = fraction, activePlane = null;
           for (const plane of prism.planes) {
             const gap = plane.distanceToPoint(a)+r+.001, rate = plane.normal.dot(move)+dr;
             if (Math.abs(rate)<1e-14) { if (gap<0) {hi=-1;break;} }
-            else if (rate>0) lo=Math.max(lo,-gap/rate);
+            else if (rate>0) {
+              if (-gap/rate > lo) { lo=-gap/rate; activePlane=plane; }
+            }
             else hi=Math.min(hi,-gap/rate);
           }
           if (lo<=hi && lo<fraction) {
             fraction = Math.max(0,lo-1e-7);
-            if (trace) trace.hit = {fraction, triangle:prism.t.slice(0,12), signedSupport:true};
+            if (trace) trace.hit = {fraction, triangle:prism.t.slice(0,12), signedSupport:true,
+              ...(trace.response ? {planes:prism.planes} : {}),
+              ...(activePlane ? {activePlane: {normal:activePlane.normal.toArray(), constant:activePlane.constant},
+                contactNormal:activePlane.normal.clone().negate().toArray()} : {})};
           }
         }
     return fraction;
+  };
+  // Use the same bounded volume for response and rejection. Its entry plane
+  // defines a feasible separating direction; a nearest skin point does not.
+  // Restrict correction to the already-owned support tangent, never add lift.
+  const signedTangentCorrection = (a, b, r, endRadius, support, direction = null) => {
+    const trace = {response:true};
+    if (supportSweepFraction(a, b, r, endRadius, support, trace) === 1 ||
+        !trace.hit?.activePlane) return null;
+    if (direction) {
+      // Other covers can enter through the roof while the first enters a
+      // side. Do not alternate opposing responses. Separate this same bounded
+      // prism along the transaction's already-selected geometric tangent.
+      let distance = Infinity;
+      const time = trace.hit.fraction;
+      if (time <= 1e-12) return null;
+      const contact = a.clone().lerp(b, time);
+      for (const face of trace.hit.planes) {
+        const closing = -face.normal.dot(direction);
+        if (closing <= 1e-12) continue;
+        distance = Math.min(distance, Math.max(
+          0, (face.distanceToPoint(b) + endRadius + .002) / closing,
+          (face.distanceToPoint(contact) + r + (endRadius-r)*time + .002) / (closing*time)));
+      }
+      return Number.isFinite(distance) && distance > 0 ?
+        direction.clone().multiplyScalar(Math.min(.25, distance)) : null;
+    }
+    // A perched stance exits a finite side, rather than following a roof's
+    // projected normal farther underneath it. Pick the nearest actual side,
+    // not an anatomical direction or an authored retreat distance.
+    let best = null;
+    const time = trace.hit.fraction;
+    if (time <= 1e-12) return null;
+    const contact = a.clone().lerp(b, time);
+    for (const face of trace.hit.planes.slice(2)) {
+      const tangent = face.normal.clone().addScaledVector(support.normal, -face.normal.dot(support.normal));
+      const length2 = tangent.lengthSq();
+      if (length2 < 1e-12) continue;
+      const gap = Math.max(0, face.distanceToPoint(b) + endRadius + .002,
+        (face.distanceToPoint(contact) + r + (endRadius-r)*time + .002) / time);
+      const correction = tangent.multiplyScalar(-gap / length2);
+      if (gap > 0 && (!best || correction.lengthSq() < best.lengthSq())) best = correction;
+    }
+    return best?.clampLength(0, .25) ?? null;
   };
   const contactFraction = (a, b, r, endRadius = r, support = null, upwardOnly = false, trace = null, signedSupport = null) => {
     if (insideAbove(a)) return 0;
@@ -725,6 +773,23 @@ export function createCollision({
     const sweepClear = move => history.covers.every(s =>
       contactFraction(s.center, point.copy(s.center).add(move), s.r, s.r, s.support,
         false, null, signedSupport) === 1);
+    if (geometricCoverRefinement && signedSupport && owner.perched) {
+      const candidate = proposed.clone();
+      let direction = null;
+      for (let pass = 0; pass < iterations; pass++) {
+        const deepest = new THREE.Vector3();
+        for (const s of history.covers) {
+          const correction = signedTangentCorrection(s.center, point.copy(s.center).add(candidate),
+            s.r, s.r, signedSupport, direction);
+          if (correction && !direction) direction = correction.clone().normalize();
+          if (correction && correction.lengthSq() > deepest.lengthSq()) deepest.copy(correction);
+        }
+        if (deepest.lengthSq() < 1e-8) break;
+        candidate.add(deepest);
+      }
+      // Only the original complete direct sweep can authorize the response.
+      if (sweepClear(candidate)) position.copy(history.position).add(candidate);
+    }
     // Keep commanded ascent separate from horizontal feasibility. At a finite
     // lip the closest point can be above AND ahead of a cover; scaling the
     // entire intent pins ascent below that edge. Resolve the horizontal
@@ -791,6 +856,11 @@ export function createCollision({
         point.copy(s.center).add(position).sub(history.position);
         const inside = insideAbove(point), d = nearest(point, inside ? 256 : s.r, s.support);
         if (d < 0) continue;
+        // A raised support's bounded signed volume already owns its response.
+        // Its zero-thickness skin must not push back against that separation.
+        // The complete skin sweep remains a required acceptance gate.
+        if (geometricCoverRefinement && signedSupport && owner.perched &&
+            _normal.y > .5 && Math.abs(signedSupport.distanceToPoint(_point)) > 1e-6) continue;
         const correction = sphereDelta(point, s.r, d, inside);
         if (correction.lengthSq() > deepest.lengthSq()) deepest.copy(correction);
       }
@@ -1056,7 +1126,7 @@ export function createCollision({
     // The posed envelope can push the root back through a body contact (or
     // into another solid). Solve both constraints together, not in separate
     // stages which invalidate each other's result.
-    let stanceRetreat = null;
+    let stanceRetreat = null, signedDirection = null;
     const solidCorrection = () => {
       deepest.set(0, 0, 0);
       if (support && Number.isFinite(limbMinimum)) {
@@ -1070,11 +1140,23 @@ export function createCollision({
       for (let i = 0; i < coverCount; i++) {
         const s = worldCover[i];
         point.copy(s.center).add(offset);
+        if (geometricCoverRefinement && support && f.finiteSupportLanding &&
+            f.perched && pendingPoses.has(f) && s.previous) {
+          const correction = signedTangentCorrection(s.previous.center, point,
+            s.previous.r, s.r, support, signedDirection);
+          if (correction) {
+            signedDirection ??= correction.clone().normalize();
+            if (correction.lengthSq() > deepest.lengthSq()) deepest.copy(correction);
+            continue;
+          }
+        }
         // Include the existing response skin in discovery. Otherwise the
         // stricter sweep stops at its 1mm skin before an overlap query can
         // produce any separating correction, permanently freezing the pose.
         const d = nearest(point, s.r + (support ? .002 : 0), s.support);
         if (d < 0) continue;
+        if (geometricCoverRefinement && support && f.finiteSupportLanding && f.perched &&
+            _normal.y > .5 && Math.abs(support.distanceToPoint(_point)) > 1e-6) continue;
         // nearest already supplied the surface point and normal. Containment
         // does not overwrite them; do not repeat the same triangle search.
         const delta = sphereDelta(point, s.r, d, insideAbove(point));
@@ -1083,7 +1165,7 @@ export function createCollision({
         // from its finite contact point in the owned support tangent plane;
         // all padded covers and the final endpoint/sweep tests still apply.
         if (support && f.finiteSupportLanding && f.perched && !s.support && pendingPoses.has(f)) {
-          if (!stanceRetreat && Math.abs(support.distanceToPoint(_point)) > 1e-6) {
+          if (!geometricCoverRefinement && !stanceRetreat && Math.abs(support.distanceToPoint(_point)) > 1e-6) {
             stanceRetreat = f.position.clone().sub(_point);
             stanceRetreat.addScaledVector(support.normal, -stanceRetreat.dot(support.normal));
             stanceRetreat.setLength(.25);
@@ -1096,6 +1178,7 @@ export function createCollision({
               delta.copy(stanceRetreat).setLength(Math.min(.25, Math.max(depth, .03)));
             else if (tangent.lengthSq() > 1e-6)
               delta.copy(tangent).multiplyScalar(depth / tangent.lengthSq());
+            else if (geometricCoverRefinement) delta.set(0, 0, 0);
           }
         }
         if (delta.lengthSq() > deepest.lengthSq()) deepest.copy(delta);
@@ -1137,11 +1220,13 @@ export function createCollision({
         const s = worldCover[i], old = s.previous;
         if (!old) { newCoverHistory++; continue; }
         point.copy(s.center).add(offset);
+        const trace = geometricCoverRefinement ? {} : null;
         if ((contactAdvancement.has(f) ? contactFraction(old.center, point, old.r, s.r, s.support,
-          false, null, f.finiteSupportLanding ? support : null) :
+          false, trace, f.finiteSupportLanding ? support : null) :
           sweptFraction(old.center, point, Math.max(old.r, s.r))) < 1 - 1e-7) {
           blockedCover ??= { mesh: s.meshName, before: old.center.toArray(), after: point.toArray(),
-            radiusBefore: old.r, radiusAfter: s.r, offset: offset.toArray() };
+            radiusBefore: old.r, radiusAfter: s.r, offset: offset.toArray(),
+            ...(trace ? {hit:trace.hit, desiredMove:point.clone().sub(old.center).toArray()} : {}) };
           solidSweepBlocked = true;
         }
       }
@@ -1167,7 +1252,7 @@ export function createCollision({
           const root = f.position.clone();
           f.position.add(retreat);
           projectPosedBody(f.position, history);
-          if (stanceRetreat && f.position.clone().sub(root).dot(retreat) < retreat.lengthSq() * .25) {
+          if (!geometricCoverRefinement && stanceRetreat && f.position.clone().sub(root).dot(retreat) < retreat.lengthSq() * .25) {
             // The accepted pose can straddle the raised finite lip. Lift that
             // unchanged pose before retreating, rather than pushing it through
             // the lip or repeatedly restoring the same trapped presentation.
