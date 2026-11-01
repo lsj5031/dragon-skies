@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { createCoastFamily55 } from './coastfamily55.js';
-import { createCollision } from '../world/collision.js';
+import { createCollision, createTerrainEnvelope } from '../world/collision.js';
 
 // A whole scan, not another repeating material on the uniform terrain.
 export function createShoreGround58(args) {
@@ -56,7 +56,7 @@ export function createShoreGround58(args) {
     clearTimeout(timer);
     release();
     group.removeEventListener('removed',dispose);
-    coast.group.removeEventListener('removed',dispose);
+    coast.group.removeEventListener('removed',coastRemoved);
     renderer.domElement.removeEventListener('webglcontextlost',dispose);
     group.clear(); group.removeFromParent();
     coast.dispose();
@@ -64,7 +64,22 @@ export function createShoreGround58(args) {
     state.status='disposed'; state.disposals++;
   }
   group.addEventListener('removed',dispose);
-  coast.group.addEventListener('removed',dispose);
+  function coastRemoved() {
+    const loading=state.status==='loading';
+    dispose();
+    if(loading){
+      state.status='fallback';
+      state.error=`Coast prerequisite removed during load; release ${map.coast.state.status}: ${map.coast.state.error || 'no release error'}`;
+    }
+  }
+  coast.group.addEventListener('removed',coastRemoved);
+  coast.ready.then(()=>{
+    state.prerequisites={release:{status:map.coast.state.status,error:map.coast.state.error},
+      coast:{status:coast.state.status,error:coast.state.error},
+      landform:{...coast.warm.group.userData.state}};
+    if(coast.state.status==='fallback'&&state.status==='fallback')
+      state.error=coast.state.error || state.error;
+  });
   renderer.domElement.addEventListener('webglcontextlost',dispose);
   const timer = setTimeout(() => controller.abort(Error('Shoreground58 timed out after 15000ms')),15000);
   const ready = (async () => {
@@ -74,6 +89,11 @@ export function createShoreGround58(args) {
       controller.signal.addEventListener('abort',onAbort,{once:true});
     });
     const load = async () => {
+      // Let the inherited five-second load/decode gate settle before decoding
+      // another million-triangle source. The scan's 15-second gate is unchanged.
+      await coast.ready;
+      if(disposed || controller.signal.aborted)throw controller.signal.reason || Error('Cancelled');
+      if(coast.state.status!=='loaded')throw Error(coast.state.error || 'Complete coast prerequisite failed');
       const base='/shoreground58/coast_land_rocks_03/';
       const get=async path => {
         const response=await fetch(base+path,{signal:controller.signal});
@@ -97,12 +117,33 @@ export function createShoreGround58(args) {
         if (disposed || controller.signal.aborted) { release(); throw Error('Cancelled'); }
         if (coast.state.status!=='loaded') throw Error('Complete coast prerequisite failed');
         baseline=Object.getOwnPropertyDescriptors(collision);
+        const rim=await (await get('RIM59.json')).json();
+        if(rim.vertices!==563830 || rim.triangles!==1096655 || rim.rim.length!==2487)
+          throw Error('Measured native perimeter required');
         const root=gltf.scene, x=-397, z=455, scale=4;
         root.scale.setScalar(scale);
         const dx=(map.heightAt(x+1,z)-map.heightAt(x-1,z))/2;
         const dz=(map.heightAt(x,z+1)-map.heightAt(x,z-1))/2;
         root.quaternion.setFromUnitVectors(new THREE.Vector3(0,1,0),new THREE.Vector3(-dx,1,-dz).normalize());
-        root.position.set(x,map.heightAt(x,z)-.4,z);
+        root.quaternion.multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0,1,0),.35));
+        root.position.set(x,0,z);
+        root.updateWorldMatrix(true,true);
+        const point=new THREE.Vector3();let baseY=Infinity,mesh;
+        const terrainFloor=createTerrainEnvelope(map.terrain);
+        const floorAt=p=>terrainFloor.floor(new THREE.Vector3(p.x,-Infinity,p.z),0);
+        root.traverse(o=>{if(o.isMesh)mesh=o;});
+        for(const i of rim.rim){
+          point.fromBufferAttribute(mesh.geometry.attributes.position,i).applyMatrix4(mesh.matrixWorld);
+          baseY=Math.min(baseY,floorAt(point)-point.y-.12);
+        }
+        root.position.y=baseY;root.updateWorldMatrix(true,true);
+        let maximumRimGap=-Infinity;
+        for(const i of rim.rim){
+          point.fromBufferAttribute(mesh.geometry.attributes.position,i).applyMatrix4(mesh.matrixWorld);
+          maximumRimGap=Math.max(maximumRimGap,point.y-floorAt(point));
+        }
+        state.seating={rimVertices:rim.rim.length,maximumRimGap,yaw:.35,clearance:.12};
+        if(maximumRimGap>-.119999)throw Error('Complete scan rim must remain below terrain');
         root.traverse(o => { if(o.isMesh) {
           state.triangles+=(o.geometry.index?.count ?? o.geometry.attributes.position.count)/3;
           o.castShadow=true;o.receiveShadow=true;
