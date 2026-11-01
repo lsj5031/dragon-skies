@@ -557,7 +557,13 @@ if (import.meta.env.DEV && params.get('shadows') === 'trial') {
   coastShadows = createCoastShadows({ renderer, scene, camera, sun, sunDir: SUN_DIR, map });
   import.meta.hot?.dispose(() => coastShadows.dispose());
 }
-if (import.meta.env.DEV && params.get('wingAsset') === 'cethiel-motion' && dragon) {
+if (import.meta.env.DEV && params.get('dragonAsset') === 'whole52' && dragon) {
+  const { createWholeDragonTrial } = await import('./assettrial/assetreplacement52.js');
+  dragonAssetTrial = createWholeDragonTrial({ scene, original: dragon.instance.group, renderer });
+  window.__wholeDragon52 = dragonAssetTrial;
+  import.meta.hot?.dispose(() => dragonAssetTrial.dispose());
+}
+else if (import.meta.env.DEV && params.get('wingAsset') === 'cethiel-motion' && dragon) {
   const { createAuthoredMotionTrial } = await import('./assettrial/authoredmotion51.js');
   dragonAssetTrial = createAuthoredMotionTrial({ scene, dragon: dragon.instance, renderer });
   window.__authoredMotion51 = dragonAssetTrial;

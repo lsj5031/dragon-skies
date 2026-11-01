@@ -1,0 +1,24 @@
+{
+  "author": "MattBas",
+  "source": "https://opengameart.org/content/simple-3d-dragon-model",
+  "download": "https://opengameart.org/sites/default/files/dragon.tar_1.gz",
+  "license": "CC-BY-SA-4.0",
+  "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0/",
+  "archiveSha256": "a5be87f7feca6dffdb04ac168989e576871d1bbcc3eb9eeb35c84115f02b227d",
+  "reuse": "Exact already acquired author files, copied from prior authorized local worktree; not new acquisition",
+  "changes": "None to author binaries. Runtime length normalization and whole-rig playback only. No recolor or partial-wing extraction.",
+  "files": {
+    "dragon.glb": {
+      "bytes": 435176,
+      "sha256": "ea354a6fbea4422d5183bcbbe3d6049215e7a09c4740c20f61b8d476bf79c4c2"
+    },
+    "glax.png": {
+      "bytes": 4281,
+      "sha256": "c7cd27b0d4ef3a1b77add8a6006d79fcf6b6c3a753d979c2eedf6dac16a15712"
+    },
+    "license.txt": {
+      "bytes": 94,
+      "sha256": "78ea07cf7db920aa19448061ae61374acc3337f14f6ca62a21891da18795147f"
+    }
+  }
+}
