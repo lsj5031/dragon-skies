@@ -53,8 +53,42 @@ The complete original floor/ramp route gates remain independent of this test.
   Both logs remain; no assertion was weakened.
 - `floor-source-final` and `ramp-source-final` are serial final-source route
   runs, each followed by the unchanged full independent verifier and the
-  complete frozen finite-geometry audit. Their terminal results are recorded
-  below once available.
+  complete frozen finite-geometry audit.
+
+## Final route results: outside closure remains OPEN
+
+**Do not integrate this as original-floor outside-route closure.**
+
+- Final floor: **FAIL/incomplete**. The unchanged180s browser evaluation
+  timeout expires in the480-step second-settle evaluation. Seven original
+  1600x900 captures, posed geometry and executed source snapshots survive.
+  The full verifier fails because the incomplete run has no observations/
+  segments trace. Its source assertions had passed before that failure;
+  `final-source-audit.json` separately confirms all624 source/asset hashes.
+  The frozen complete-geometry audit finds zero intersections in all seven
+  retained79088-triangle poses, with complete covers and full padding.
+  This does not prove final second-settle or outside acceptance.
+- Final ramp: **12/12 PASS**. Full independent verifier **PASS**,11 original
+  1600x900 images,11 complete79088-triangle poses and624 source/asset checks.
+  All11 frozen complete-geometry intersection audits report zero hits.
+  Both naturally settled paw bands, original turning and outsideNoContact pass.
+- The prior-source original floor still has11/12, outsideNoContact alone red.
+  Do not transfer that settle result to this final source. No timeout, route,
+  input, simulation timing, speed or acceptance threshold was relaxed.
+
+Actual images inspected: Parent0108's original outside; final floor's second
+approach; final ramp's second approach, second settle and outside. The brown
+fixture obscures lower-body/paw detail in floor views. Ramp outside shows the
+whole diving actor separated from the fixture. Geometry assertions, not these
+images, establish paw clearance; neither establishes CG acceptance.
+
+The focused feasible-motion artifact was created267.1s after wrapper start.
+The actual complete outside blocker artifact was created397.8s after start,
+both inside the8min first-artifact bound.
+
+Owned listener child38169 (parent38167), exact worktree cwd and port5332 were
+re-proven before sending SIGTERM only to that child. Port5332 closure verified.
+Both owned route browsers closed gracefully. No peer listener was stopped.
 
 ## Focused validation
 
