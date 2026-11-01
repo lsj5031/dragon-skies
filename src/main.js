@@ -849,4 +849,12 @@ if (import.meta.env.DEV && params.get('sceneAsset') === 'coastblend54' && dragon
   });
 }
 
+if (import.meta.env.DEV && params.get('sceneAsset') === 'coastfamily55' && dragon) {
+  import('./assettrial/coastfamily55.js').then(async ({ createCoastFamily55 }) => {
+    await collision.assetsReady;
+    window.__coastFamily55 = createCoastFamily55({ scene, renderer, dragon, map, collision, ocean, marks, rocks });
+    import.meta.hot?.dispose(() => window.__coastFamily55.dispose());
+  });
+}
+
 requestAnimationFrame((t) => { last = t; frame(t); });
