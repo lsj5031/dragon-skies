@@ -1,0 +1,15 @@
+{
+  "method": "Tinyfish CLI fetch content get only, public read-only, no agent/browser commands",
+  "sources": [
+    {"url": "https://polyhaven.com/a/fir_tree_01", "authors": ["Rob Tuytel", "Rico Cilliers"]},
+    {"url": "https://polyhaven.com/license", "assetLicense": "CC0", "rawAssetRedistribution": true}
+  ],
+  "existingProvenance": [
+    "public/canopysource64/PROVENANCE.json",
+    "public/woodlandlod69/PROVENANCE.json",
+    "public/forestasset63/fern_02/",
+    "public/ground-trial/"
+  ],
+  "newAssetBytes": 0,
+  "note": "CLI returned both documents successfully and emitted an upgrade notice. No upgrade, install, login or gated acceptance performed."
+}

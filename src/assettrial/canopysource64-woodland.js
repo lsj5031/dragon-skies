@@ -3,7 +3,7 @@ import * as THREE from 'three';
 // Inspection-only composition. Original geometry, lighting and collision stay owned
 // by the game; only an explicitly shown trial borrows terrain/forest appearance.
 export async function createWoodland67({terrain,forest,bytes,resources,urls,guard,state,
-  depth=false,source,nativeLOD=false,vista=false,group,heightAt}) {
+  depth=false,source,nativeLOD=false,vista=false,compact=false,group,heightAt}) {
   const maps={};
   await Promise.all(['grass001','forest_floor'].map(async asset=>{
     maps[asset]=await Promise.all(['diff','nor_gl','arm'].map(async channel=>{
@@ -119,6 +119,28 @@ export async function createWoodland67({terrain,forest,bytes,resources,urls,guar
         subtractedCoarseTrees:hidden.length,ellipse:{center:[24,440],radii:[180,220],maxZ:600},
         policy:'bounded procedural subtraction; forty reused native LOD2 trees at existing x/z/yaw; eight near LOD1 unchanged'};
     }
+    if(compact){
+      // Forty crowns cover a small overlapping forest edge, not a huge ellipse.
+      // Staggered clusters keep a grassy approach between the unchanged near firs.
+      selected=[];
+      for(let row=0;row<5;row++)for(let col=0;col<8;col++){
+        const x=8-row*5+(col-3.5)*6+Math.sin(col*2.3+row);
+        const z=555-row*6.4-(col-3.5)*2.2+Math.sin(col*1.7+row);
+        const m=new THREE.Matrix4().makeRotationY(row*1.9+col*2.4);
+        m.setPosition(x,0,z);selected.push({m});
+      }
+      const alreadyHidden=new Set(hidden.map(([i])=>i));
+      for(let i=0;i<forest.count;i++){
+        forest.getMatrixAt(i,matrix);
+        const e=matrix.elements;
+        if(Math.hypot((e[12]+2)/47,(e[14]-543)/36)<1&&!alreadyHidden.has(i)){
+          hidden.push([i,matrix.clone()]);alreadyHidden.add(i);
+        }
+      }
+      state.woodland71={backgroundTrees:40,positions:selected.map(c=>[c.m.elements[12],c.m.elements[14]]),
+        subtractedCoarseTrees:hidden.length,ellipse:{center:[-2,543],radii:[47,36]},
+        policy:'forty unchanged native LOD2, overlapping bounded edge; original 68m near footprint; eight near LOD1 unchanged'};
+    }
     source.updateMatrixWorld(true);
     const bounds=new THREE.Box3().setFromObject(source);
     const meshes=[];source.traverse(o=>{if(o.isMesh)meshes.push(o);});
@@ -138,10 +160,11 @@ export async function createWoodland67({terrain,forest,bytes,resources,urls,guar
       group.add(batch);
       triangles+=selected.length*(mesh.geometry.index?.count??mesh.geometry.attributes.position.count)/3;
     }
-    if(!vista)for(const c of selected)hidden.push([c.i,c.m]);
+    if(!vista&&!compact)for(const c of selected)hidden.push([c.i,c.m]);
     state.triangles+=triangles;
     state.woodland68={backgroundTrees:selected.length,maxBackgroundTrees:40,
-      batches:meshes.length,extraTriangles:triangles,indices:selected.map(c=>c.i),
+      batches:meshes.length,extraTriangles:triangles,
+      ...(compact?{positions:state.woodland71.positions}:{indices:selected.map(c=>c.i)}),
       source:'unchanged complete author B LOD1, shared geometry/material/UV/alpha',
       coverageMeters:[360,420],transition:'86–180m x 101–210m elliptical grass feather; local root litter only'};
     if(nativeLOD){
@@ -149,7 +172,7 @@ export async function createWoodland67({terrain,forest,bytes,resources,urls,guar
         baselineExtraTriangles:selected.length*128464,
         savedTriangles:selected.length*128464-triangles,
         instanceMatrixBytes:meshes.length*selected.length*16*4,
-        policy:vista?'fixed middle/far native LOD2, forty existing-site vista placements; eight near LOD1 unchanged; no camera-distance switching':
+        policy:compact?'fixed native LOD2, compact overlapping edge; eight near LOD1 unchanged; no camera-distance switching':vista?'fixed middle/far native LOD2, forty existing-site vista placements; eight near LOD1 unchanged; no camera-distance switching':
           'fixed middle/far native LOD2, same 40 placements; eight near LOD1 unchanged; no camera-distance switching'};
       state.woodland68.source=state.woodland69.source;
     }
