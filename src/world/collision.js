@@ -650,19 +650,53 @@ export function createCollision({
   const projectPosedBody = (position, history) => {
     const proposed = position.clone().sub(history.position);
     const point = new THREE.Vector3(), delta = new THREE.Vector3();
+    const owner = posedPositions.get(position);
+    const sweepClear = move => history.covers.every(s =>
+      contactFraction(s.center, point.copy(s.center).add(move), s.r, s.r, s.support) === 1);
+    // Keep commanded ascent separate from horizontal feasibility. At a finite
+    // lip the closest point can be above AND ahead of a cover; scaling the
+    // entire intent pins ascent below that edge. Resolve the horizontal
+    // clearance at the requested height, then validate the original direct
+    // complete-cover sweep. No extra vertical motion is authored here.
+    if (owner?.finiteSupportLanding && !owner.perched && proposed.y > 0 && !sweepClear(proposed)) {
+      const candidate = proposed.clone();
+      for (let pass = 0; pass < iterations; pass++) {
+        const deepest = new THREE.Vector3();
+        for (const s of history.covers) {
+          point.copy(s.center);
+          const d = nearest(point, s.r + candidate.length() + .002, s.support);
+          if (d < 0 || insideAbove(point)) continue;
+          const correction = point.clone().sub(_point).normalize();
+          const depth = s.r + .002 - d - correction.dot(candidate);
+          if (depth <= 0) continue;
+          correction.y = 0;
+          const horizontal2 = correction.lengthSq();
+          if (horizontal2 < 1e-12) continue; // ceiling owns vertical clearance
+          correction.multiplyScalar(depth / horizontal2);
+          if (correction.lengthSq() > deepest.lengthSq()) deepest.copy(correction);
+        }
+        if (deepest.lengthSq() < 1e-8) break;
+        candidate.add(deepest);
+      }
+      if (candidate.lengthSq() <= proposed.lengthSq() &&
+          (!history.support || history.limbMinimum + history.support.normal.dot(candidate) >= .002) &&
+          sweepClear(candidate)) position.copy(history.position).add(candidate);
+    }
+    const requested = position.clone().sub(history.position);
     let fraction = 1;
     for (const s of history.covers) {
-      point.copy(s.center).add(proposed);
+      point.copy(s.center).add(requested);
       fraction = Math.min(fraction, contactAdvancement.has(posedPositions.get(position)) ?
         contactFraction(s.center, point, s.r, s.r, s.support) : sweptFraction(s.center, point, s.r));
     }
     if (history.support) {
-      const closing = -history.support.normal.dot(proposed);
+      const closing = -history.support.normal.dot(requested);
       if (closing > 0) fraction = Math.min(fraction,
         Math.max(0, (history.limbMinimum - .002) / closing));
     }
-    delta.copy(proposed).multiplyScalar(fraction - 1);
+    delta.copy(requested).multiplyScalar(fraction - 1);
     position.add(delta);
+    if (!requested.equals(proposed)) delta.add(requested).sub(proposed);
     // Preserve full body/head/keel/foot coverage while resolving any overlap
     // already present in the last accepted pose. No body geometry is excluded.
     for (let pass = 0; pass < iterations; pass++) {
