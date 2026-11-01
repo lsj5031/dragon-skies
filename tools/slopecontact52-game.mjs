@@ -8,8 +8,8 @@ const out=resolve(process.argv[2]);mkdirSync(out,{recursive:true});
 const translated=process.argv.includes('translated'),candidate=process.argv.includes('candidate');
 const sequence=process.argv.includes('sequence');
 const floorEdge=process.argv.includes('floor-edge');
-if(sequence&&(!translated||!candidate||process.env.ORIGIN!=='http://127.0.0.1:5326'))
- throw Error('Sequence requires translated candidate and assigned port5326');
+if(sequence&&(!translated||!candidate||!['http://127.0.0.1:5326','http://127.0.0.1:5330'].includes(process.env.ORIGIN)))
+ throw Error('Sequence requires translated candidate and assigned port5326 or5330');
 const hash=b=>createHash('sha256').update(b).digest('hex');
 const root=new URL('../',import.meta.url);
 const files=dir=>readdirSync(dir,{withFileTypes:true}).flatMap(e=>e.isDirectory()?files(new URL(e.name+'/',dir)):[new URL(e.name,dir)]);
@@ -22,7 +22,7 @@ paths.push(new URL('seamdeparture55-regression.mjs',import.meta.url));
 writeFileSync(resolve(out,'provenance.json'),JSON.stringify({started:new Date().toISOString(),
  cwd:root.pathname,branch:execFileSync('git',['-C',root.pathname,'branch','--show-current'],{encoding:'utf8'}).trim(),
  base:execFileSync('git',['-C',root.pathname,'rev-parse','HEAD'],{encoding:'utf8'}).trim(),
- sequence,translated,candidate,origin:process.env.ORIGIN,assignedPort:5326,translation:translated?[-650,100,500]:null,
+ sequence,translated,candidate,origin:process.env.ORIGIN,assignedPort:Number(new URL(process.env.ORIGIN||'http://127.0.0.1:5326').port),translation:translated?[-650,100,500]:null,
  files:Object.fromEntries(paths.map(p=>[p.pathname.slice(root.pathname.length),hash(readFileSync(p))])),
  limits:'Headless SwiftShader; no GPU/FPS/CG claim. Exact original z11/37 and historical gates unchanged.'},null,2));
 for(const p of ['src/dragon/flight.js','src/world/collision.js','tools/slopecontact52-game.mjs'])
