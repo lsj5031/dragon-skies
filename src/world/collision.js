@@ -680,9 +680,23 @@ export function createCollision({
         if (deepest.lengthSq() < 1e-8) break;
         candidate.add(deepest);
       }
-      if (candidate.lengthSq() <= proposed.lengthSq() &&
-          (!history.support || history.limbMinimum + history.support.normal.dot(candidate) >= .002) &&
-          sweepClear(candidate)) position.copy(history.position).add(candidate);
+      const feasible = move => move.lengthSq() <= proposed.lengthSq() &&
+        (!history.support || history.limbMinimum + history.support.normal.dot(move) >= .002) &&
+        sweepClear(move);
+      if (!feasible(candidate)) {
+        // A nearest floor/ceiling can mask the forward lip in the projection.
+        // Remove requested horizontal components, never scale away feasible
+        // ascent or invent lift/reverse travel. Each alternative is a direct
+        // complete-cover sweep, not permission from a staged axis path.
+        const alternatives = [
+          new THREE.Vector3(proposed.x, proposed.y, 0),
+          new THREE.Vector3(0, proposed.y, proposed.z),
+          new THREE.Vector3(0, proposed.y, 0),
+        ].sort((a, b) => b.lengthSq() - a.lengthSq());
+        const fallback = alternatives.find(feasible);
+        if (fallback) candidate.copy(fallback);
+      }
+      if (feasible(candidate)) position.copy(history.position).add(candidate);
     }
     const requested = position.clone().sub(history.position);
     let fraction = 1;
