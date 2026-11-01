@@ -10,7 +10,11 @@ async function load(mutant=false,text=source){
     contactProbe:contactFraction, correctionProbe:signedTangentCorrection,
     nearestProbe:nearest, insideProbe:insideAbove,
     inspectTriangleCovers:`);
- if(mutant)code=code.replace('if (!mayHit(node)) return;', 'if (true) return;');
+ if(mutant){
+  const original=code;
+  code=code.replace('if (!mayHit(node)) continue;', 'if (true) continue;');
+  assert.notEqual(code,original,'disjoint mutant must alter the current traversal');
+ }
  return (await import('data:text/javascript;base64,'+Buffer.from(code).toString('base64'))).createCollision;
 }
 function run(create){

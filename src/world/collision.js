@@ -920,12 +920,15 @@ export function createCollision({
       }
       return false;
     };
-    function* visit(node) {
-      if (!mayHit(node)) return;
+    // A generator per ancestry node repeatedly resumes the whole chain for
+    // each leaf. One depth-first stack keeps the identical ordered traversal.
+    const stack = [...tree.roots].reverse();
+    while (stack.length) {
+      const node = stack.pop();
+      if (!mayHit(node)) continue;
       if (node.index !== undefined) yield node.index;
-      else for (const child of node.children) yield* visit(child);
+      else for (let i = node.children.length - 1; i >= 0; i--) stack.push(node.children[i]);
     }
-    for (const root of tree.roots) yield* visit(root);
   };
   const projectPosedBody = (position, history) => {
     const proposed = position.clone().sub(history.position);
