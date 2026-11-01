@@ -1,5 +1,10 @@
 const iframe=document.querySelector('#game'),status=document.querySelector('#status');
 let trial,game;
+let playing=false;
+function pauseInspection(){
+  playing=false;game.__pause(true);
+  document.querySelector('#play').textContent='Play game';
+}
 const views={whole:[[49,28,626],[24,12,586]],ground:[[31,12,609],[23,8,588]],
   forest:[[38,19,608],[23,13,585]]};
 function label(){
@@ -8,16 +13,18 @@ function label(){
   document.querySelector('#toggle').textContent=trial?.state.showing?'Hide forest':'Show forest';
 }
 function view(name=document.querySelector('#view').value){
+  pauseInspection();
   document.querySelector('#view').value=name;game.__cam(...views[name]);label();
 }
 async function load(options={}){
+  pauseInspection();
   trial?.dispose();
   const next=trial=game.__createCanopy64({scene:game.__three.scene,heightAt:game.__ground,
-    canvas:game.__three.renderer.domElement,...options});
+    canvas:game.__three.renderer.domElement,terrain:game.__world.map.terrain,...options});
   label();await next.ready;label();return next.state;
 }
-function show(on){trial?.show(on);game.__cam();label();}
-function dispose(){trial?.dispose();game?.__cam();label();}
+function show(on){pauseInspection();trial?.show(on);game.__cam();label();}
+function dispose(){trial?.dispose();if(game?.__pause){pauseInspection();game.__cam();}label();}
 let bootTimer;
 const bootStart=performance.now();
 async function boot(){
@@ -37,10 +44,19 @@ async function boot(){
   // cinematic camera implementation is edited, nor advanced between A/B frames.
   game.__teleport(38,game.__ground(38,604)+10,604,Math.PI);
   view();document.querySelector('#load').disabled=false;
+  document.querySelector('#woodland').disabled=false;
+  document.querySelector('#play').disabled=false;
   window.__canopy64={load,show,view,dispose,game,get trial(){return trial;}};
 }
 boot().catch(error=>{status.textContent=error.message;});
 document.querySelector('#load').onclick=()=>void load();
+document.querySelector('#woodland').onclick=()=>void load({woodland66:true});
+document.querySelector('#play').onclick=()=>{
+  playing=!playing;
+  if(playing)game.__resume();else game.__pause(true);
+  document.querySelector('#play').textContent=playing?'Pause game':'Play game';
+  if(playing)game.focus();
+};
 document.querySelector('#toggle').onclick=()=>show(!trial.state.showing);
 document.querySelector('#view').onchange=()=>view();
 document.querySelector('#dispose').onclick=dispose;

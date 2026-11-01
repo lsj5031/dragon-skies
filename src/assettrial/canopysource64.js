@@ -6,7 +6,7 @@ const fernBase='/forestasset63/fern_02/';
 const fernFiles=['fern_02_1k.gltf','fern_02.bin',
   ...['arm','diff','nor_gl'].map(k=>`textures/fern_02_${k}_1k.jpg`)];
 
-export function createCanopy64({scene,heightAt,canvas,timeoutMs=5000}) {
+export function createCanopy64({scene,heightAt,canvas,timeoutMs=5000,woodland66=false,terrain}) {
   const group=new THREE.Group();group.name='canopysource64';group.visible=false;
   const state={status:'loading',showing:false,triangles:0,placements:[],disposals:0,
     collision:'unchanged; passable, isolated source proof only',error:null};
@@ -89,9 +89,72 @@ export function createCanopy64({scene,heightAt,canvas,timeoutMs=5000}) {
           place(canopy.scene.children[0],x,z,yaw,'author-fir-B-LOD1');
         // Overlapping native-scale fronds, not a grid of isolated tiny plants.
         for(let i=0;i<48;i++){
+          if(woodland66)break;
           const angle=i*2.399963,radius=.25+Math.sqrt(i/48)*2.1;
           place(fern.scene.children[i%fern.scene.children.length],
             24+Math.cos(angle)*radius,585.5+Math.sin(angle)*radius,i*1.7,'fern');
+        }
+        if(woodland66){
+          if(!terrain?.geometry)throw Error('Woodland requires original terrain surface');
+          // Reuse acquired native plants, with overlapping pockets and sparse
+          // outliers, leaving an irregular walk-through opening at the front.
+          const pockets=[[20,583,18],[27,580,18],[18,578,12],[29,586,16],[24,588,16]];
+          let plant=0;
+          for(const [cx,cz,count] of pockets)for(let i=0;i<count;i++){
+            const angle=i*2.399963+cx,r=Math.sqrt((i+.5)/count)*(1.5+.3*Math.sin(i*4.7));
+            place(fern.scene.children[plant++%fern.scene.children.length],
+              cx+Math.cos(angle)*r,cz+Math.sin(angle)*r,angle*1.7,'woodland-fern');
+          }
+          for(const [x,z] of [[15.8,582],[31,581],[19,589],[27.8,590.5],[22,575.5]])
+            place(fern.scene.children[plant++%fern.scene.children.length],x,z,plant*1.7,'woodland-edge-fern');
+          const maps=[];
+          for(const channel of ['diff','nor_gl','arm']){
+            const url=URL.createObjectURL(new Blob([await bytes(
+              `/ground-trial/forest_floor/forest_floor_${channel}_1k.jpg`)],{type:'image/jpeg'}));
+            urls.add(url);
+            const texture=await new THREE.TextureLoader().loadAsync(url);
+            resources.add(texture);guard();
+            texture.wrapS=texture.wrapT=THREE.RepeatWrapping;
+            if(channel==='diff')texture.colorSpace=THREE.SRGBColorSpace;
+            maps.push(texture);
+          }
+          // Copy only intersecting original triangles and normals, not a
+          // heightAt plane that can cut through the rendered triangulation.
+          const source=terrain.geometry,p=source.attributes.position,n=source.attributes.normal;
+          const positions=[],normals=[],uv=[];
+          for(let i=0;i<source.index.count;i+=3){
+            const ids=[0,1,2].map(k=>source.index.getX(i+k));
+            const xs=ids.map(id=>p.getX(id)),zs=ids.map(id=>p.getZ(id));
+            if(Math.max(...xs)<11||Math.min(...xs)>37||Math.max(...zs)<572||Math.min(...zs)>597)continue;
+            for(const id of ids){
+              positions.push(p.getX(id),p.getY(id),p.getZ(id));
+              normals.push(n.getX(id),n.getY(id),n.getZ(id));
+              uv.push(p.getX(id)/2.1,-p.getZ(id)/2.1);
+            }
+          }
+          const geometry=new THREE.BufferGeometry();resources.add(geometry);
+          geometry.setAttribute('position',new THREE.Float32BufferAttribute(positions,3));
+          geometry.setAttribute('normal',new THREE.Float32BufferAttribute(normals,3));
+          geometry.setAttribute('uv',new THREE.Float32BufferAttribute(uv,2));
+          const material=new THREE.MeshStandardMaterial({map:maps[0],normalMap:maps[1],
+            aoMap:maps[2],roughnessMap:maps[2],metalnessMap:maps[2],
+            transparent:true,depthWrite:false,polygonOffset:true,polygonOffsetFactor:-2,polygonOffsetUnits:-2});
+          resources.add(material);material.name='woodland66-acquired-forest-floor';
+          material.onBeforeCompile=shader=>{
+            shader.vertexShader='varying vec2 woodlandXZ;\n'+shader.vertexShader.replace(
+              '#include <begin_vertex>','#include <begin_vertex>\nwoodlandXZ=position.xz;');
+            shader.fragmentShader='varying vec2 woodlandXZ;\n'+shader.fragmentShader.replace(
+              '#include <alphamap_fragment>',`#include <alphamap_fragment>
+              vec2 q=(woodlandXZ-vec2(24.,584.))/vec2(11.,10.);
+              float edge=length(q)+.065*sin(woodlandXZ.x*1.7)+.05*sin(woodlandXZ.y*2.1);
+              diffuseColor.a*=1.-smoothstep(.64,1.,edge);`);
+          };
+          material.customProgramCacheKey=()=> 'woodland66-feather-v1';
+          const floor=new THREE.Mesh(geometry,material);floor.name='woodland66-ground';
+          floor.matrix.copy(terrain.matrix);floor.matrixAutoUpdate=false;group.add(floor);
+          state.woodland={plants:plant,groundTriangles:positions.length/9,
+            source:'existing CC0 Poly Haven forest_floor, eye-candy.xyz',tileMeters:2.1,
+            surface:'copied original terrain triangles; feathered polygon-offset overlay'};
         }
       })();
       await Promise.race([work,cancellation,new Promise((_,reject)=>{

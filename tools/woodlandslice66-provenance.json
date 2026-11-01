@@ -1,0 +1,45 @@
+{
+  "trial": "woodlandslice66",
+  "acquisition": "Reuse unchanged acquired CC0 packages. No new downloads, purchase, login or agreement.",
+  "research": {
+    "method": "Tinyfish CLI fetch content get, public read-only",
+    "urls": ["https://polyhaven.com/a/forest_floor", "https://polyhaven.com/license"],
+    "observedAuthor": "eye-candy.xyz",
+    "observedLicense": "CC0, redistribution explicitly permitted",
+    "note": "CLI returned content successfully and an outdated-version notice. No upgrade or installation performed."
+  },
+  "ground": {
+    "source": "public/ground-trial/forest_floor/provenance.json",
+    "page": "https://polyhaven.com/a/forest_floor",
+    "author": "eye-candy.xyz",
+    "license": "CC0-1.0",
+    "licenseURL": "https://polyhaven.com/license",
+    "tileMeters": 2.1,
+    "files": [
+      {
+        "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/1k/forest_floor/forest_floor_diff_1k.jpg",
+        "sha256": "f12e5adea1741f9eb7a528bfc621f8267885b9530b74c3a8afdb823899bdbf0b"
+      },
+      {
+        "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/1k/forest_floor/forest_floor_nor_gl_1k.jpg",
+        "sha256": "681f3de8c756c4d19bcda33039f953295498f38b1425ce9d56b37d6f97f6e518"
+      },
+      {
+        "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/1k/forest_floor/forest_floor_arm_1k.jpg",
+        "sha256": "b9443866b317194651550d6d961413f529a17e85a87e3e0a8289ec022cc39090"
+      }
+    ]
+  },
+  "understory": {
+    "source": "public/forestasset63/fern_02/PROVENANCE.json",
+    "page": "https://polyhaven.com/a/fern_02",
+    "authors": ["Rico Cilliers", "Rob Tuytel"],
+    "license": "CC0-1.0",
+    "assembly": "85 native-scale unmodified acquired plants, five uneven overlapping pockets plus five sparse outliers; native four variants, terrain-grounded and yawed, no replacement foliage"
+  },
+  "canopy": {
+    "source": "public/canopysource64/PROVENANCE.json",
+    "assembly": "Unchanged three intact author B LOD1 trees, exact author UV/source alpha/PBR assets. Preserve 900649b depthWrite fix. Raw18PNG and Blend remain in existing source evidence."
+  },
+  "groundAssembly": "Copy selected actual rendered terrain triangles/normals into owned overlay, original x/-z 2.1m PBR UV scale, polygon offset to prevent coplanar z-fighting, analytic irregular feather only (no generated replacement texture). Original terrain, collision and assets are never edited."
+}
