@@ -94,6 +94,8 @@ export class FlightController {
     this.perchY = 0;
     this.landing = null;
     this.arrivalRevision = 0;
+    // Bounded opt-in: finite nearby supports and their actual triangle normal.
+    this.finiteSupportLanding = false;
     this.controls = createControls();
     this._target = createControls();
     this.wingScale = 3.4 * scale;   // metres of half-span, used for beat frequency
@@ -163,7 +165,9 @@ export class FlightController {
     // look ahead in a fan for the flattest patch: landing on a 45-degree scree
     // slope leaves the dragon standing in the hillside
     let best = null;
-    for (let d = 24; d <= 96; d += 12) {
+    const distances = this.finiteSupportLanding ? [0, 4, 8, 12, 24, 36, 48, 60, 72, 84, 96] :
+      [24, 36, 48, 60, 72, 84, 96];
+    for (const d of distances) {
       for (let a = -0.8; a <= 0.81; a += 0.2) {
         const ang = this.heading + a;
         const x = this.position.x + Math.sin(ang) * d;
@@ -269,7 +273,8 @@ export class FlightController {
 
     const dx = L.x - this.position.x, dz = L.z - this.position.z;
     const dist = Math.hypot(dx, dz);
-    this.heading = dampAngle(this.heading, Math.atan2(dx, dz), 1.5, dt);
+    if (!(this.finiteSupportLanding && dist < 4))
+      this.heading = dampAngle(this.heading, Math.atan2(dx, dz), 1.5, dt);
     this.speed = damp(this.speed, clamp(dist * 0.45, 7, 15), 1.2, dt);
 
     const groundY = this._groundAt(this.position.x, this.position.z);
@@ -277,11 +282,14 @@ export class FlightController {
     this.pitch = damp(this.pitch, clamp((targetY - this.position.y) * 0.09, -0.78, 0.3), 2.4, dt);
     this.roll = damp(this.roll, 0, 2.2, dt);
     if (dist < 18) this.speed = damp(this.speed, 5.5, 1.8, dt);
+    const finalDescent = this.finiteSupportLanding && dist < 4;
+    if (finalDescent) this.speed = damp(this.speed, 0, 8, dt);
 
     const cp = Math.cos(this.pitch);
     this.position.x += Math.sin(this.heading) * cp * this.speed * dt;
     this.position.z += Math.cos(this.heading) * cp * this.speed * dt;
     this.position.y += Math.sin(this.pitch) * this.speed * dt;
+    if (finalDescent) this.position.y = damp(this.position.y, targetY, 1.8, dt);
     // a building in the approach path is solid too
     if (this.collision) this.collision.resolve(this, dt);
 
@@ -335,6 +343,15 @@ export class FlightController {
       if ([fore, aft, left, right].every(Number.isFinite)) {
         pitch += Math.atan2(fore - aft, 2);
         roll = -Math.atan2(left - right, 2);
+      }
+    }
+    if (this.finiteSupportLanding) {
+      this.collision?.alignExactLimbSupport?.(this);
+      const support = this.collision?.contactSurface?.(this.position.x, this.position.z, this.position.y);
+      if (support) {
+        const n = support.normal, sx = Math.sin(this.heading), sz = Math.cos(this.heading);
+        pitch = Math.atan2(-(n.x * sx + n.z * sz), n.y);
+        roll = Math.atan2(n.x * sz - n.z * sx, n.y);
       }
     }
     this.pitch = damp(this.pitch, pitch, 4.5, dt);
