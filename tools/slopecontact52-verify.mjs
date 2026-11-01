@@ -50,7 +50,13 @@ for(const capture of report.captures){
  result.images.push({name:capture.name,sha256:capture.sha256,width:1600,height:900});
  const pose=JSON.parse(readFileSync(resolve(dir,capture.name+'-pose.json'))),check=checkPose(pose);
  assert.equal(check.triangles,79088);assert(check.clear);assert.equal(pose.meshes.length,70);
+ assert.equal(pose.physical.hidden,0);
  if(check.covered)assert(Math.abs(check.minimum-pose.physical.minimum)<1e-7);
+ if(report.sequence&&['01-natural-red','02-sustained','06-second-settle','07-second-sustained'].includes(capture.name))
+  assert(check.allInBand,`all four independent clipped paw minima in unchanged0–30mm band: ${capture.name}`);
+ if(report.sequence&&capture.name==='09-outside'){
+  assert.equal(check.covered,0);assert.equal(check.allInBand,false);
+ }
  const negative=capture.name==='02-sustained'?checkPose(pose,-.5):null;
  if(negative)assert(!negative.clear,'actual lowered complete geometry must be red');
  result.poses.push({name:capture.name,...check,negative});
@@ -59,5 +65,26 @@ const provenance=JSON.parse(readFileSync(resolve(dir,'provenance.json')));
 result.sourceChecks=Object.entries(provenance.files).map(([p,expected])=>{
  const actual=hash(readFileSync(new URL('../'+p,import.meta.url)));assert.equal(actual,expected,p);return p;});
 result.gameStatus=report.status;result.status='PASS';
+if(report.sequence){
+ assert(Math.abs(report.headingChange)>.01,'original turning threshold, never weakened');
+ const observed=report.observations;
+ assert.equal(report.segments.reduce((s,r)=>s+r.steps,0),observed.length);
+ assert.equal(report.captures.length,11);
+ for(const segment of report.segments){
+  const rows=observed.filter(r=>r.phase===segment.phase);
+  assert.equal(segment.steps,rows.length);
+  assert.equal(segment.rejectedProposals,rows.filter(r=>r.envelope.poseRejected).length);
+  assert.equal(segment.unrejectedProposals,rows.filter(r=>!r.envelope.poseRejected).length);
+  assert.equal(segment.proposedWingSignatures,new Set(rows.map(r=>JSON.stringify(r.proposal.wing))).size);
+  assert.equal(segment.presentedWingSignatures,new Set(rows.map(r=>JSON.stringify(r.wing))).size);
+  assert.equal(segment.changedProposalPresentations,rows.filter(r=>JSON.stringify(r.proposal.wing)!==JSON.stringify(r.wing)).length);
+  assert.equal(segment.movingSteps,rows.slice(1).filter((r,i)=>Math.hypot(...r.root.map((v,k)=>v-rows[i].root[k]))>1e-8).length);
+ }
+ assert(observed.some(r=>r.envelope.poseRejected),'rejection is still active');
+ assert(report.segments.find(r=>r.phase==='turn').movingSteps>0);
+ assert(report.segments.find(r=>r.phase==='outside').movingSteps>0);
+ result.sequence={steps:observed.length,rejectedProposals:observed.filter(r=>r.envelope.poseRejected).length,
+  phases:report.segments,scope:'discrete complete triangle captures; per-step membrane-coordinate fingerprints, not continuous swept mesh proof'};
+}
 writeFileSync(resolve(dir,'verification.json'),JSON.stringify(result,null,2));
 console.log(JSON.stringify({status:result.status,gameStatus:report.status,poses:result.poses.length,images:result.images.length,files:result.sourceChecks.length}));
