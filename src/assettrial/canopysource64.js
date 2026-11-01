@@ -7,7 +7,8 @@ const fernBase='/forestasset63/fern_02/';
 const fernFiles=['fern_02_1k.gltf','fern_02.bin',
   ...['arm','diff','nor_gl'].map(k=>`textures/fern_02_${k}_1k.jpg`)];
 
-export function createCanopy64({scene,heightAt,canvas,timeoutMs=5000,woodland66=false,woodland67=false,terrain,forest}) {
+export function createCanopy64({scene,heightAt,canvas,timeoutMs=5000,woodland66=false,woodland67=false,woodland68=false,terrain,forest}) {
+  woodland67=woodland67||woodland68;
   const group=new THREE.Group();group.name='canopysource64';group.visible=false;
   const state={status:'loading',showing:false,triangles:0,placements:[],disposals:0,
     collision:'unchanged; passable, isolated source proof only',error:null};
@@ -108,7 +109,8 @@ export function createCanopy64({scene,heightAt,canvas,timeoutMs=5000,woodland66=
               place(fern.scene.children[plant++%fern.scene.children.length],
                 cx+Math.cos(angle)*r,cz+Math.sin(angle)*r,angle,'woodland67-fern');
             }
-          composition=await createWoodland67({terrain,forest,bytes,resources,urls,guard,state});
+          composition=await createWoodland67({terrain,forest,bytes,resources,urls,guard,state,
+            depth:woodland68,source:canopy.scene.children[0],group,heightAt});
           guard();state.woodland67.plants=plant;
         }
         if(woodland66){

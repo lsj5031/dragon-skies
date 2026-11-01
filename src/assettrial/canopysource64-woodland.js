@@ -2,7 +2,8 @@ import * as THREE from 'three';
 
 // Inspection-only composition. Original geometry, lighting and collision stay owned
 // by the game; only an explicitly shown trial borrows terrain/forest appearance.
-export async function createWoodland67({terrain,forest,bytes,resources,urls,guard,state}) {
+export async function createWoodland67({terrain,forest,bytes,resources,urls,guard,state,
+  depth=false,source,group,heightAt}) {
   const maps={};
   await Promise.all(['grass001','forest_floor'].map(async asset=>{
     maps[asset]=await Promise.all(['diff','nor_gl','arm'].map(async channel=>{
@@ -20,7 +21,7 @@ export async function createWoodland67({terrain,forest,bytes,resources,urls,guar
   guard();
   const original=terrain.material,material=original.clone();
   resources.add(material);material.name='woodland67-continuous-grass-litter';
-  material.customProgramCacheKey=()=>original.customProgramCacheKey()+':woodland67-v1';
+  material.customProgramCacheKey=()=>original.customProgramCacheKey()+':woodland67-v1:'+depth;
   material.onBeforeCompile=(shader,renderer)=>{
     original.onBeforeCompile.call(material,shader,renderer);
     for(const [prefix,asset] of [['grass','grass001'],['litter','forest_floor']])
@@ -66,12 +67,54 @@ export async function createWoodland67({terrain,forest,bytes,resources,urls,guar
       #include <aomap_fragment>
       reflectedLight.indirectDiffuse*=mix(1.,woodlandArm.r,woodlandCoverage);
     `);
+    if(depth)shader.fragmentShader=shader.fragmentShader
+      .replace('vec2(68.,78.)','vec2(180.,210.)')
+      .replace('smoothstep(.72,1.,length(clearing','smoothstep(.48,1.,length(clearing')
+      .replace('smoothstep(2.,8.,bed)','smoothstep(1.,4.5,bed)')
+      .replace('1.-smoothstep(.35,1.,backBed)','0.');
   };
   const hidden=[],matrix=new THREE.Matrix4();
   for(let i=0;i<forest.count;i++){
     forest.getMatrixAt(i,matrix);
     const e=matrix.elements;
     if(Math.hypot(e[12]-24,e[14]-584)<68)hidden.push([i,matrix.clone()]);
+  }
+  if(depth){
+    // Keep the original locations, not a new procedural forest. Each complete
+    // source mesh shares its original geometry/material across at most 40 trees.
+    const candidates=[];
+    for(let i=0;i<forest.count;i++){
+      forest.getMatrixAt(i,matrix);
+      const e=matrix.elements,d=Math.hypot(e[12]-24,e[14]-584);
+      if(d>=68&&d<190&&e[14]<600)candidates.push({i,d,m:matrix.clone()});
+    }
+    candidates.sort((a,b)=>a.d-b.d);
+    const selected=candidates.slice(0,40);
+    source.updateMatrixWorld(true);
+    const bounds=new THREE.Box3().setFromObject(source);
+    const meshes=[];source.traverse(o=>{if(o.isMesh)meshes.push(o);});
+    let triangles=0;
+    for(const mesh of meshes){
+      const batch=new THREE.InstancedMesh(mesh.geometry,mesh.material,selected.length);
+      batch.name='woodland68-shared-author-'+mesh.material.name;
+      // InstancedMesh owns GPU instance attributes, not the shared source maps.
+      resources.add(batch);
+      for(let j=0;j<selected.length;j++){
+        const e=selected[j].m.elements,x=e[12],z=e[14];
+        const placement=new THREE.Matrix4().makeRotationY(Math.atan2(e[8],e[10]));
+        placement.setPosition(x,heightAt(x,z)-.02-bounds.min.y,z);
+        batch.setMatrixAt(j,placement.multiply(mesh.matrixWorld));
+      }
+      batch.instanceMatrix.needsUpdate=true;batch.computeBoundingSphere();
+      group.add(batch);
+      triangles+=selected.length*(mesh.geometry.index?.count??mesh.geometry.attributes.position.count)/3;
+    }
+    for(const c of selected)hidden.push([c.i,c.m]);
+    state.triangles+=triangles;
+    state.woodland68={backgroundTrees:selected.length,maxBackgroundTrees:40,
+      batches:meshes.length,extraTriangles:triangles,indices:selected.map(c=>c.i),
+      source:'unchanged complete author B LOD1, shared geometry/material/UV/alpha',
+      coverageMeters:[360,420],transition:'86–180m x 101–210m elliptical grass feather; local root litter only'};
   }
   const zero=new THREE.Matrix4().makeScale(0,0,0);
   function show(on){
