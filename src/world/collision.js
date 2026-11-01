@@ -770,9 +770,19 @@ export function createCollision({
     const point = new THREE.Vector3(), delta = new THREE.Vector3();
     const owner = posedPositions.get(position);
     const signedSupport = owner?.finiteSupportLanding ? history.support : null;
-    const sweepClear = move => history.covers.every(s =>
-      contactFraction(s.center, point.copy(s.center).add(move), s.r, s.r, s.support,
-        false, null, signedSupport) === 1);
+    // Only this synchronous solve reads these immutable accepted covers.
+    // Retain whole-query answers by exact translation, not rounded coordinates.
+    // No answer survives a pose, arrival, transform or world registration.
+    const sweeps = [];
+    const sweepClear = move => {
+      const known = sweeps.find(s => s.move.equals(move));
+      if (known) return known.clear;
+      const clear = history.covers.every(s =>
+        contactFraction(s.center, point.copy(s.center).add(move), s.r, s.r, s.support,
+          false, null, signedSupport) === 1);
+      sweeps.push({move: move.clone(), clear});
+      return clear;
+    };
     if (geometricCoverRefinement && signedSupport && owner.perched) {
       const candidate = proposed.clone();
       let direction = null;

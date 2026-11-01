@@ -8,8 +8,8 @@ const out=resolve(process.argv[2]);mkdirSync(out,{recursive:true});
 const translated=process.argv.includes('translated'),candidate=process.argv.includes('candidate');
 const sequence=process.argv.includes('sequence');
 const floorEdge=process.argv.includes('floor-edge');
-if(sequence&&(!translated||!candidate||!['http://127.0.0.1:5326','http://127.0.0.1:5330','http://127.0.0.1:5332'].includes(process.env.ORIGIN)))
- throw Error('Sequence requires translated candidate and assigned port5326,5330 or5332');
+if(sequence&&(!translated||!candidate||!['http://127.0.0.1:5326','http://127.0.0.1:5330','http://127.0.0.1:5332','http://127.0.0.1:5334'].includes(process.env.ORIGIN)))
+ throw Error('Sequence requires translated candidate and assigned port5326,5330,5332 or5334');
 const hash=b=>createHash('sha256').update(b).digest('hex');
 const root=new URL('../',import.meta.url);
 const files=dir=>readdirSync(dir,{withFileTypes:true}).flatMap(e=>e.isDirectory()?files(new URL(e.name+'/',dir)):[new URL(e.name,dir)]);
@@ -163,11 +163,27 @@ try{
   };
   return {root:d.flight.position.toArray(),height:c.contactHeight(0,3,28)};
  },{translated,candidate,sequence,floorEdge});
- const step=async(n,phase='legacy')=>page.evaluate(({n,phase})=>{
-  __s52.phase=phase;
-  const r=__three.renderer,draw=r.render;r.render=()=>{};
-  try{__setTime(__setTime(0)+(n-.5)/120);}finally{r.render=draw;}
- },{n,phase});
+ const step=async(n,phase='legacy')=>{
+  const profile=phase==='second-settle'&&process.env.BUDGET_PROFILE==='1'?
+   await page.createCDPSession():null;
+  if(profile){
+   await profile.send('Profiler.enable');
+   await profile.send('Profiler.startPreciseCoverage',{callCount:true,detailed:false});
+   await profile.send('Profiler.start');
+  }
+  try{return await page.evaluate(({n,phase})=>{
+   __s52.phase=phase;
+   const r=__three.renderer,draw=r.render;r.render=()=>{};
+   try{__setTime(__setTime(0)+(n-.5)/120);}finally{r.render=draw;}
+  },{n,phase});}
+  finally{if(profile){
+   const coverage=await profile.send('Profiler.takePreciseCoverage');
+   const cpu=await profile.send('Profiler.stop');
+   writeFileSync(resolve(out,'second-settle-coverage.json'),JSON.stringify(coverage));
+   writeFileSync(resolve(out,'second-settle-cpu.json'),JSON.stringify(cpu));
+   await profile.send('Profiler.stopPreciseCoverage');await profile.detach();
+  }}
+ };
  const capture=async name=>{
   const state=await page.evaluate(()=>{
    const d=__dragon.instance,f=d.flight,T=__three.THREE,s=__s52;
