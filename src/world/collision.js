@@ -698,9 +698,9 @@ export function createCollision({
     for (const [i, triangle] of [[a, ab, ca], [ab, b, bc], [ca, bc, c], [ab, bc, ca]].entries())
       tightContactTriangle(...triangle, node.children[i], leaves);
   };
-  const refitPatch = (node, p, idx, leaves, limit = 0.8) => {
+  const refitPatch = (node, p, idx, leaves, limit = 0.8, supportSplit = null) => {
     if (node.children) {
-      for (const child of node.children) refitPatch(child, p, idx, leaves, limit);
+      for (const child of node.children) refitPatch(child, p, idx, leaves, limit, supportSplit);
       return;
     }
     const center = node.center.set(0, 0, 0);
@@ -716,11 +716,11 @@ export function createCollision({
       r2 = Math.max(r2, x * x + y * y + z * z);
     }
     node.r = Math.sqrt(r2) + 0.03;
-    if (node.r > limit && node.end - node.start > 3) {
+    if ((node.r > limit || supportSplit?.(node)) && node.end - node.start > 3) {
       const mid = node.start + Math.floor((node.end - node.start) / 6) * 3;
       node.children = [makePatch(node.start, mid), makePatch(mid, node.end)];
       for (const child of node.children) child.parent = node;
-      for (const child of node.children) refitPatch(child, p, idx, leaves, limit);
+      for (const child of node.children) refitPatch(child, p, idx, leaves, limit, supportSplit);
     } else leaves.push(node);
   };
   const makePatch = (start, end) => ({ start, end, center: new THREE.Vector3(), r: 0 });
@@ -746,6 +746,13 @@ export function createCollision({
       if (!o.isMesh || !o.visible || !o.geometry?.attributes.position) return;
       const p = o.geometry.attributes.position, idx = o.geometry.index;
       const contactLimb = /^(leg|toe|footclaw)\d/.test(o.name);
+      // A support owner changes the cover's validity context, not the wing
+      // pose. A coarse airborne patch can overhang the support skin despite
+      // clear triangles. Split that patch, retaining every triangle and its
+      // original padding, before publishing it to accepted-pose history.
+      const supportSplit = support && !contactLimb ? node =>
+        support.distanceToPoint(a.copy(node.center).applyMatrix4(o.matrixWorld)) -
+          node.r * o.matrixWorld.getMaxScaleOnAxis() < .002 : null;
       if (support && contactLimb) {
         for (let i = 0; i < p.count; i++) limbMinimum = Math.min(limbMinimum,
           support.distanceToPoint(a.fromBufferAttribute(p, i).applyMatrix4(o.matrixWorld)));
@@ -775,13 +782,13 @@ export function createCollision({
           for (let i = 0; i < n; i += 768) cached.patches.push(makePatch(i, Math.min(n, i + 768)));
           cache.set(o.geometry, cached);
         }
-        if (cached.version !== p.version) {
+        if (cached.version !== p.version || supportSplit) {
           cached.spheres.length = 0;
           // Tight support covers preserve complete-triangle containment and
           // the existing padding, without a coarse belly sphere becoming an
           // invisible landing pedestal above the posed feet.
           const limit = contactLimb ? 0.08 : o.name === 'body' ? 0.12 : 0.8;
-          for (const patch of cached.patches) refitPatch(patch, p, idx, cached.spheres, limit);
+          for (const patch of cached.patches) refitPatch(patch, p, idx, cached.spheres, limit, supportSplit);
           cached.version = p.version;
         }
       } else if (!cached || cached.version !== p.version) {
