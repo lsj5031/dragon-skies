@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { createCoastFamily55 } from './coastfamily55.js';
 import { createCollision, createTerrainEnvelope } from '../world/collision.js';
+import { createShoreCoherence60 } from './shorecoherence60.js';
 
 // A whole scan, not another repeating material on the uniform terrain.
 export function createShoreGround58(args) {
@@ -18,7 +19,7 @@ export function createShoreGround58(args) {
     premise:'Repeated native PBR on uniform ground failed. Trial one complete scan.',
     owners:{scanGeometry:1,scanMaterial:1,scanTextures:3,borrowed:0,terrain:0,forest:0,hero:0},
     contact:'OPEN: existing 74–90 mm foot gaps unchanged' };
-  let disposed = false, baseline, active;
+  let disposed = false, baseline, active, refinement;
   const button=document.querySelector('[data-warmcoast53]'),enter=button.onclick;
   // The inherited entry action rebuilds its own index. Reapply this scan's
   // registered index after entry, so a visible patch never loses collision.
@@ -30,6 +31,7 @@ export function createShoreGround58(args) {
     if (disposed || !active) return;
     state.enabled = !!on;
     group.visible = state.enabled;
+    refinement?.show(state.enabled);
     Object.defineProperties(collision,state.enabled ? active : baseline);
   }
   function release() {
@@ -54,6 +56,7 @@ export function createShoreGround58(args) {
     show(false); disposed = true;
     controller.abort(Error('Shoreground58 cancelled'));
     clearTimeout(timer);
+    refinement?.dispose();
     release();
     group.removeEventListener('removed',dispose);
     coast.group.removeEventListener('removed',coastRemoved);
@@ -175,6 +178,10 @@ export function createShoreGround58(args) {
         if(state.addedTriangles!==state.triangles-state.degenerateTriangles.length)
           throw Error('Exact nondegenerate rendered collision registration required');
         active=Object.getOwnPropertyDescriptors(index);
+        refinement=createShoreCoherence60({map,renderer,coast});
+        state.refinement=await refinement.ready;
+        if(disposed || controller.signal.aborted){refinement.dispose();throw Error('Cancelled');}
+        if(state.refinement.status!=='loaded')throw Error('Coast material prerequisite failed');
         state.status='loaded';show(true);
       } finally { for(const url of urls) URL.revokeObjectURL(url); }
     };
@@ -183,5 +190,5 @@ export function createShoreGround58(args) {
     finally {clearTimeout(timer);controller.signal.removeEventListener('abort',onAbort);}
     return state;
   })();
-  return {group,coast,state,ready,show,dispose};
+  return {group,coast,state,ready,show,dispose,get refinement(){return refinement;}};
 }

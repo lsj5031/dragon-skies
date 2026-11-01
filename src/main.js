@@ -490,6 +490,10 @@ function travelTo(place) {
 
 // ---------------------------------------------------------------- boot
 if (params.get('dragon') !== '0') {
+  // Solid assets have an unchanged five-second load/decode deadline. Finish
+  // that prerequisite before synchronous hero construction and first render
+  // can starve their image-decode completion callbacks on the main thread.
+  await collision.assetsReady;
   const { createDragon } = await import('./dragon/dragon.js');
   const headParam = params.get('head');
   const headGlb = headParam

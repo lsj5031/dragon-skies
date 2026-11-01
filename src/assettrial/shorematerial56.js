@@ -66,7 +66,7 @@ export function createSandMaterial56(terrain, renderer, native = {
     const uniforms = { uSandDiffuse:{value:diffuse}, uSandNormal:{value:normal},
       uSandArm:{value:arm} };
     material.userData.sand56 = uniforms;
-    material.customProgramCacheKey = () => `${original.customProgramCacheKey()}:${native.id}-native-pbr56:${native.tileMeters}`;
+    material.customProgramCacheKey = () => `${original.customProgramCacheKey()}:${native.id}-native-pbr56:${native.tileMeters}:${!!native.wetTransition}`;
     material.onBeforeCompile = (shader, context) => {
       original.onBeforeCompile.call(material, shader, context);
       Object.assign(shader.uniforms, uniforms);
@@ -82,9 +82,14 @@ export function createSandMaterial56(terrain, renderer, native = {
         sandArm = texture2D(uSandArm, sandUv).rgb;
         diffuseColor.rgb = mix(diffuseColor.rgb,
           texture2D(uSandDiffuse, sandUv).rgb, sandWeight);
+        ${native.wetTransition ? `
+        float sandWet = (1.0 - smoothstep(1.2, 6.5, vWPos.y)) * sandWeight;
+        diffuseColor.rgb *= 1.0 - sandWet * 0.42;
+        ` : ''}
         #include <alphamap_fragment>
       `).replace('#include <metalnessmap_fragment>', `
         roughnessFactor = mix(roughnessFactor, sandArm.g, sandWeight);
+        ${native.wetTransition ? 'roughnessFactor = mix(roughnessFactor, 0.38, sandWet);' : ''}
         #include <metalnessmap_fragment>
         metalnessFactor = mix(metalnessFactor, sandArm.b, sandWeight);
       `).replace('#include <clearcoat_normal_fragment_begin>', `
