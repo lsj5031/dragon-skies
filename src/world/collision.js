@@ -845,19 +845,28 @@ export function createCollision({
   };
   // Reuse the permanent refinement ancestry, without coarsening its leaves.
   // Bounds enclose both original endpoint spheres (and their maximum radius).
-  // The tree is transaction-local; accepted histories retain their own tree.
-  const coverHierarchy = (covers, posed = false) => {
-    const roots = [], owners = new Map();
+  // Reuse allocation/identity only, never bounds or support decisions. Proposed
+  // and accepted histories own separate trees; rollback cannot publish either.
+  const coverHierarchy = (covers, posed = false, reusable = null) => {
+    const tree = reusable ?? {owners: new Map(), epoch: 0};
+    const roots = [], owners = tree.owners, epoch = ++tree.epoch;
     for (let i = 0; i < covers.length; i++) {
       const s = covers[i], old = posed ? s.previous : s;
       let nodes = owners.get(s.saved);
       if (!nodes) owners.set(s.saved, nodes = new Map());
       const ensure = source => {
         let node = nodes.get(source);
-        if (node) return node;
-        node = {children: [], min: new THREE.Vector3(Infinity, Infinity, Infinity),
-          max: new THREE.Vector3(-Infinity, -Infinity, -Infinity), start:i, end:i+1, support:s.support};
-        nodes.set(source, node);
+        if (node?.epoch === epoch) return node;
+        if (!node) {
+          node = {children: [], min: new THREE.Vector3(), max: new THREE.Vector3()};
+          nodes.set(source, node);
+        }
+        node.epoch = epoch;
+        node.children.length = 0;
+        node.min.set(Infinity, Infinity, Infinity);
+        node.max.set(-Infinity, -Infinity, -Infinity);
+        node.start = i; node.end = i + 1; node.support = s.support;
+        node.index = undefined;
         if (source?.parent) ensure(source.parent).children.push(node);
         else roots.push(node);
         return node;
@@ -865,10 +874,13 @@ export function createCollision({
       const node = ensure(s.source ?? s);
       node.index = i;
       const r = Math.max(s.r, old?.r ?? s.r) + .002;
-      for (const p of [s.center, old?.center].filter(Boolean)) {
-        node.min.min(new THREE.Vector3(p.x-r,p.y-r,p.z-r));
-        node.max.max(new THREE.Vector3(p.x+r,p.y+r,p.z+r));
-      }
+      const include = p => {
+        node.min.x = Math.min(node.min.x, p.x-r); node.max.x = Math.max(node.max.x, p.x+r);
+        node.min.y = Math.min(node.min.y, p.y-r); node.max.y = Math.max(node.max.y, p.y+r);
+        node.min.z = Math.min(node.min.z, p.z-r); node.max.z = Math.max(node.max.z, p.z+r);
+      };
+      include(s.center);
+      if (old) include(old.center);
     }
     const refit = node => {
       for (const child of node.children) {
@@ -879,7 +891,8 @@ export function createCollision({
       }
     };
     roots.forEach(refit);
-    return {roots, covers};
+    tree.roots = roots; tree.covers = covers;
+    return tree;
   };
   const coverCandidates = function* (tree, move, signedSupport = null, extra = 0) {
     const mayHit = node => {
@@ -1253,7 +1266,8 @@ export function createCollision({
       }
     });
     const built = performance.now();
-    const tree = geometricCoverRefinement ? coverHierarchy(worldCover.slice(0, coverCount), true) : null;
+    const tree = geometricCoverRefinement ?
+      (history.proposalTree = coverHierarchy(worldCover.slice(0, coverCount), true, history.proposalTree)) : null;
     const offset = new THREE.Vector3(), point = new THREE.Vector3(), deepest = new THREE.Vector3();
     // Every sphere contains complete posed triangles, not just rig joints or
     // sampled vertices. Query the rendered heightfield under the entire disk.
@@ -1480,7 +1494,8 @@ export function createCollision({
         ...(geometricCoverRefinement ? {source:s.source, saved:s.saved} : {}),
         meshName: s.meshName, start: s.source.start, end: s.source.end,
         ...(s.triangle ? {triangle:s.triangle, matrix:s.matrix} : {}) }));
-    if (geometricCoverRefinement && history.covers) history.tree = coverHierarchy(history.covers);
+    if (geometricCoverRefinement && history.covers)
+      history.tree = coverHierarchy(history.covers, false, history.tree);
     if (pushes) {
       f.targetAlt = Math.max(f.targetAlt, f.position.y);
       f.verticalSpeed = Math.max(0, f.verticalSpeed);
