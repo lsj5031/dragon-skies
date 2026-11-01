@@ -141,8 +141,13 @@ export class FlightController {
   /** let the ground/water decide: yank up if we are skimming */
   _floor() {
     if (!this.ground) return 11;
-    const here = this._groundAt(this.position.x, this.position.z);
-    const ahead = this._groundAt(
+    const heightAt = (x, z) => {
+      if (!this.collision?.flightClearanceHeight) return this._groundAt(x, z);
+      const height = this.collision.flightClearanceHeight(this, x, z);
+      return Number.isFinite(height) ? height : this.ground(x, z);
+    };
+    const here = heightAt(this.position.x, this.position.z);
+    const ahead = heightAt(
       this.position.x + Math.sin(this.heading) * 36,
       this.position.z + Math.cos(this.heading) * 36
     );
@@ -383,6 +388,7 @@ export class FlightController {
     const man = this.input.manual || inGrace;
     this.manualBlend = damp(this.manualBlend, man ? 1 : 0, man ? 3.2 : 4.2, dt);
     this.manualFlight = this.manualBlend > 0.02;
+    const finiteBlocked = this.collision?.finiteFlightBlocked?.(this, dt);
 
     if (this.behaviour === 'circle') {
       // distant dragons just wheel around, wings mostly locked
@@ -411,6 +417,10 @@ export class FlightController {
         this.mode = p > 0.4 ? MODE.CLIMB : p < -0.4 ? MODE.SWOOP : this.input.sprint ? MODE.GLIDE : MODE.CRUISE;
         this.nextModeIn = 2.5;
       }
+      // A finite-support safety climb owns the actual flight mode as well as
+      // pitch. Do not fly ascent with dive thrust, posture and altitude target.
+      if (finiteBlocked || (this.pitch > 0 && this.collision?.usesFiniteFlightClearance?.(this)))
+        this.mode = MODE.CLIMB;
 
       // the wander: a slow sine-driven steering intent plus a home attraction
       const home = this.position.clone().setY(0);
@@ -453,7 +463,8 @@ export class FlightController {
     }
 
     // hard floor: never kiss the water unless we mean to
-    if (alt < this._floor() + 8) wantClimb = Math.max(wantClimb, 1.25);
+    if (alt < this._floor() + 8 || finiteBlocked)
+      wantClimb = Math.max(wantClimb, 1.25);
     if (this.position.x * this.position.x + this.position.z * this.position.z > 1500 * 1500) wantClimb = Math.max(wantClimb, 0.5);
 
     // ------------------------------------------------------------ coordinated turn
