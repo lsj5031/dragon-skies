@@ -1,0 +1,19 @@
+{
+  "source": "https://polyhaven.com/a/fir_tree_01",
+  "authors": [
+    "Rico Cilliers",
+    "Rob Tuytel"
+  ],
+  "license": "CC0-1.0",
+  "rights": "https://polyhaven.com/license",
+  "modifications": "Unmodified source PNG. Isolated material adaptation applies authored coverage with alphaTest .5, opaque cutout, original UVs. Existing local meshoptimizer fir c derivative reused, no new geometry simplification. Native scale. No correction to existing trunk UV deficiency.",
+  "files": [
+    {
+      "file": "fir_tree_01_twig_alpha_1k.png",
+      "url": "https://dl.polyhaven.org/file/ph-assets/Models/png/1k/fir_tree_01/fir_tree_01_twig_alpha_1k.png",
+      "bytes": 371026,
+      "md5": "02ab808c8b2ff77ad9fdb2f92892db80",
+      "sha256": "3f399629337e7ac3af27a01b08ffb9c0d60224a9dd374a1427761a5c2eea9d6e"
+    }
+  ]
+}

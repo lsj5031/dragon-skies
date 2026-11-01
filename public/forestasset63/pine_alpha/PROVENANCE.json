@@ -1,0 +1,19 @@
+{
+  "source": "https://polyhaven.com/a/pine_sapling_small",
+  "authors": [
+    "Rico Cilliers",
+    "Rob Tuytel"
+  ],
+  "license": "CC0-1.0",
+  "rights": "https://polyhaven.com/license",
+  "files": [
+    {
+      "file": "pine_sapling_small_twig_alpha_1k.png",
+      "url": "https://dl.polyhaven.org/file/ph-assets/Models/png/1k/pine_sapling_small/pine_sapling_small_twig_alpha_1k.png",
+      "bytes": 159896,
+      "md5": "9890eccee0444fd263dad2133338583f",
+      "sha256": "b875969b9df9f9cbf56dca4e2809d8ed1916f5172f173b0389f050c834c5cbed"
+    }
+  ],
+  "modifications": "Source image unmodified. Applied only to isolated trial twig materials as alphaMap, cutoff .5, preserving authored UVs. Original pine geometry and textures remain unchanged."
+}
