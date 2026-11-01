@@ -607,7 +607,7 @@ export function createCollision({
   // floor must not block a separating/tangent path, nor mask a second wall.
   // Test every triangle in the swept bounds; retain the existing skin,
   // stop tolerance and iteration budget. Linear radius growth is included.
-  const contactFraction = (a, b, r, endRadius = r, support = null) => {
+  const contactFraction = (a, b, r, endRadius = r, support = null, upwardOnly = false) => {
     if (insideAbove(a)) return 0;
     const v = b.clone().sub(a), dr = endRadius - r, reach = Math.max(r, endRadius) + .002;
     const stamp = ++query, p = a.clone();
@@ -619,6 +619,7 @@ export function createCollision({
       for (let x=Math.floor(minX/size);x<=Math.floor(maxX/size);x++)
         for (let z=Math.floor(minZ/size);z<=Math.floor(maxZ/size);z++)
           for (const tri of grid.get(key(x,z)) ?? []) {
+            if (upwardOnly && tri[10] < .5) continue;
             if (onSupport(tri, support)) continue;
             if (tri[15] === stamp) continue;
             tri[15] = stamp;
@@ -1199,6 +1200,9 @@ export function createCollision({
     return surface ? new THREE.Plane(surface.normal,
       -surface.normal.dot(new THREE.Vector3(x, surface.height, z))) : null;
   };
+  const usesFiniteFlightClearance = f => !!(f.finiteSupportLanding &&
+    f.input?.manual && f.input.pitch < 0 &&
+    contactAdvancement.has(f) && histories.get(f)?.covers);
 
   return {
     // Derive the plane from an actual registered upward triangle, never from
@@ -1236,6 +1240,23 @@ export function createCollision({
       return true;
     },
     contactHeight, contactSurface,
+    // Finite solids are already owned by the complete accepted-cover sweep.
+    // They remain landing supports, but are not an endless terrain altitude
+    // target. Unowned/default callers retain the historical combined query.
+    flightClearanceHeight: (f, x, z) =>
+      usesFiniteFlightClearance(f) ?
+        (ground ? ground.floor(new THREE.Vector3(x, -Infinity, z), 0) : -Infinity) :
+        contactHeight(x, z, f.position.y),
+    usesFiniteFlightClearance,
+    finiteFlightBlocked: (f, dt) => {
+      const history = histories.get(f);
+      if (!usesFiniteFlightClearance(f)) return false;
+      const distance = Math.cos(f.pitch) * f.speed * dt;
+      const move = new THREE.Vector3(Math.sin(f.heading) * distance, 0, Math.cos(f.heading) * distance);
+      const point = new THREE.Vector3();
+      return history.covers.some(s =>
+        contactFraction(s.center, point.copy(s.center).add(move), s.r, s.r, s.support, true) < 1);
+    },
     handlesTerrain: f => !!ground && previous.has(f),
     beginStep: f => {
       const history = histories.get(f);
