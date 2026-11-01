@@ -20,6 +20,30 @@ export async function open(browser, path, fault) {
     if (process.env.COLLISION_COUNTS && new URL(r.url()).pathname === '/src/world/collision.js') {
       const response=await fetch(r.url());
       let source=await response.text();
+      source=source.replace('    if (ownerClear) return null;',
+        '    if (ownerClear) {const c=globalThis.__collisionCounts??={};c.sharedOwnerClears=(c.sharedOwnerClears??0)+1;return null;}');
+      if (process.env.PERSISTENT_COVERS === '1') {
+        source=source.replace('    const built = performance.now();', `
+    { const counts=globalThis.__collisionCounts, n=counts?.protectObject??0;
+      if(n%32===0) console.log('COLLISION_COUNTS '+JSON.stringify({
+        kind:'persistent-cover-owners',phase:globalThis.__s52?.phase??'setup',
+        owner:pendingPoses.has(f)?'proposal':'accepted-or-rollback',
+        roots:counts?.projectPosedBody,protects:n,coverCount,
+        meshes:globalThis.__persistentMeshes,at:performance.now()}));
+      globalThis.__persistentMeshes=[];
+    }
+    const built = performance.now();`);
+        source=source.replace('      const scale = o.matrixWorld.getMaxScaleOnAxis();', `
+      if((globalThis.__collisionCounts?.protectObject??0)%32===0) {
+        const stack=[...(cached.patches??cached.nodes??[])].filter(Boolean), seen=new Set();
+        while(stack.length){const node=stack.pop();if(seen.has(node))continue;seen.add(node);
+          if(node.children)stack.push(...node.children);if(node.tight)stack.push(node.tight);}
+        (globalThis.__persistentMeshes??=[]).push({mesh:o.name,leaves:cached.spheres.length,nodes:seen.size,
+          version:p.version,owner:cached===tightContactCache.get(o.geometry)?'tight-claw':
+            posedBodies.has(f)?'posed-patch':'ordinary'});
+      }
+      const scale = o.matrixWorld.getMaxScaleOnAxis();`);
+      }
       source=source.replace('inspectRootSweep: (f, proposed) => {',
         `inspectRootSweep: (f, proposed) => {
           const c=globalThis.__collisionCounts??={};c.validation=(c.validation??0)+1;`);
@@ -40,6 +64,7 @@ export async function open(browser, path, fault) {
               if (roots===first[phase]) {
                 const trace='${name}'==='contactFraction' && args[6] ? {} : null, originalArgs=[...args];
                 if ('${name}'==='contactFraction') originalArgs[6]=trace;
+                else originalArgs[6]=false;
                 globalThis.__collisionUnpruned=true;
                 let oracle;
                 try { oracle=${name}Unwrapped(...originalArgs); }

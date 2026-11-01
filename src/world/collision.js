@@ -719,7 +719,45 @@ export function createCollision({
   // Use the same bounded volume for response and rejection. Its entry plane
   // defines a feasible separating direction; a nearest skin point does not.
   // Restrict correction to the already-owned support tangent, never add lift.
-  const signedTangentCorrection = (a, b, r, endRadius, support, direction = null) => {
+  // One finite-volume discovery owner per immutable cover transaction. Pages
+  // retain the original leaf order/ancestry and contain BOTH endpoint spheres.
+  // Only a disjoint original prism AABB can discharge their signed response;
+  // skin/containment and every original acceptance sweep still run unchanged.
+  const signedCoverOwner = (covers, support, posed = false) => {
+    const pages = [], grid = supportPrismGrid(support);
+    for (let i = 0; i < covers.length; i++) {
+      const s = covers[i], old = posed ? s.previous : s;
+      if (!old) continue;
+      const page = pages[Math.floor(i / 64)] ??= {
+        start: new THREE.Box3(), end: new THREE.Box3(), move: new THREE.Vector3(Infinity, Infinity, Infinity),
+      };
+      for (const [box, sphere] of [[page.start, old], [page.end, s]]) {
+        // Match the original prism query's MAX endpoint radius on both ends,
+        // not a tighter linearly varying-radius swept bound.
+        const r = Math.max(old.r, s.r) + .002, p = sphere.center;
+        box.min.min(new THREE.Vector3(p.x-r, p.y-r, p.z-r));
+        box.max.max(new THREE.Vector3(p.x+r, p.y+r, p.z+r));
+      }
+    }
+    return (index, move) => {
+      const page = pages[Math.floor(index / 64)];
+      if (!page) return false;
+      if (page.move.equals(move)) return page.clear;
+      page.move.copy(move);
+      const min = page.start.min.clone().min(page.end.min.clone().add(move));
+      const max = page.start.max.clone().max(page.end.max.clone().add(move));
+      page.clear = true;
+      for (let x=Math.floor(min.x/cell);x<=Math.floor(max.x/cell);x++)
+        for (let z=Math.floor(min.z/cell);z<=Math.floor(max.z/cell);z++)
+          for (const {bounds} of grid.get(key(x,z)) ?? [])
+            if (bounds.min.x<=max.x && bounds.max.x>=min.x && bounds.min.y<=max.y &&
+                bounds.max.y>=min.y && bounds.min.z<=max.z && bounds.max.z>=min.z)
+              return page.clear = false;
+      return true;
+    };
+  };
+  const signedTangentCorrection = (a, b, r, endRadius, support, direction = null, ownerClear = false) => {
+    if (ownerClear) return null;
     if (!sweepMayHit(a, b, r, endRadius, support, support, false)) return null;
     const trace = {response:true};
     if (supportSweepFraction(a, b, r, endRadius, support, trace) === 1 ||
@@ -824,12 +862,13 @@ export function createCollision({
     };
     if (geometricCoverRefinement && signedSupport && owner.perched) {
       const candidate = proposed.clone();
+      const signedOwner = signedCoverOwner(history.covers, signedSupport);
       let direction = null;
       for (let pass = 0; pass < iterations; pass++) {
         const deepest = new THREE.Vector3();
-        for (const s of history.covers) {
+        for (const [index, s] of history.covers.entries()) {
           const correction = signedTangentCorrection(s.center, point.copy(s.center).add(candidate),
-            s.r, s.r, signedSupport, direction);
+            s.r, s.r, signedSupport, direction, signedOwner(index, candidate));
           if (correction && !direction) direction = correction.clone().normalize();
           if (correction && correction.lengthSq() > deepest.lengthSq()) deepest.copy(correction);
         }
@@ -1193,6 +1232,8 @@ export function createCollision({
     // into another solid). Solve both constraints together, not in separate
     // stages which invalidate each other's result.
     let stanceRetreat = null, signedDirection = null;
+    const signedOwner = geometricCoverRefinement && support && f.finiteSupportLanding &&
+      f.perched && pendingPoses.has(f) ? signedCoverOwner(worldCover.slice(0, coverCount), support, true) : null;
     const solidCorrection = () => {
       deepest.set(0, 0, 0);
       if (support && Number.isFinite(limbMinimum)) {
@@ -1209,7 +1250,7 @@ export function createCollision({
         if (geometricCoverRefinement && support && f.finiteSupportLanding &&
             f.perched && pendingPoses.has(f) && s.previous) {
           const correction = signedTangentCorrection(s.previous.center, point,
-            s.previous.r, s.r, support, signedDirection);
+            s.previous.r, s.r, support, signedDirection, signedOwner(i, offset));
           if (correction) {
             signedDirection ??= correction.clone().normalize();
             if (correction.lengthSq() > deepest.lengthSq()) deepest.copy(correction);
