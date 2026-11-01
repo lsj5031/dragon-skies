@@ -8,8 +8,8 @@ const out=resolve(process.argv[2]);mkdirSync(out,{recursive:true});
 const translated=process.argv.includes('translated'),candidate=process.argv.includes('candidate');
 const sequence=process.argv.includes('sequence');
 const floorEdge=process.argv.includes('floor-edge');
-if(sequence&&(!translated||!candidate||process.env.ORIGIN!=='http://127.0.0.1:5324'))
- throw Error('Sequence requires translated candidate and assigned port5324');
+if(sequence&&(!translated||!candidate||process.env.ORIGIN!=='http://127.0.0.1:5326'))
+ throw Error('Sequence requires translated candidate and assigned port5326');
 const hash=b=>createHash('sha256').update(b).digest('hex');
 const root=new URL('../',import.meta.url);
 const files=dir=>readdirSync(dir,{withFileTypes:true}).flatMap(e=>e.isDirectory()?files(new URL(e.name+'/',dir)):[new URL(e.name,dir)]);
@@ -22,7 +22,7 @@ paths.push(new URL('seamdeparture55-regression.mjs',import.meta.url));
 writeFileSync(resolve(out,'provenance.json'),JSON.stringify({started:new Date().toISOString(),
  cwd:root.pathname,branch:execFileSync('git',['-C',root.pathname,'branch','--show-current'],{encoding:'utf8'}).trim(),
  base:execFileSync('git',['-C',root.pathname,'rev-parse','HEAD'],{encoding:'utf8'}).trim(),
- sequence,translated,candidate,origin:process.env.ORIGIN,assignedPort:5324,translation:translated?[-650,100,500]:null,
+ sequence,translated,candidate,origin:process.env.ORIGIN,assignedPort:5326,translation:translated?[-650,100,500]:null,
  files:Object.fromEntries(paths.map(p=>[p.pathname.slice(root.pathname.length),hash(readFileSync(p))])),
  limits:'Headless SwiftShader; no GPU/FPS/CG claim. Exact original z11/37 and historical gates unchanged.'},null,2));
 for(const p of ['src/dragon/flight.js','src/world/collision.js','tools/slopecontact52-game.mjs'])
@@ -240,7 +240,7 @@ try{
  report.trusted=await page.evaluate(()=>__s52trusted);
  report.observations=await page.evaluate(()=>__s52.observations);
  report.moves=await page.evaluate(()=>__s52.moves);
- const firstClip=await page.evaluate(()=>__s52.firstClip);
+ const firstClip=await page.evaluate(()=>__s52.firstClip??null);
  writeFileSync(resolve(out,'first-clip.json'),JSON.stringify(firstClip));
  report.intents=await page.evaluate(()=>__s52.intents);
  report.animation={observations:report.observations.length,
