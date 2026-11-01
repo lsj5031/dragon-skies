@@ -212,6 +212,7 @@ export function createCollision({
   radius = 3.4,
   cell = 24,
   iterations = 12,
+  jawCoverRefinement = false,
 } = {}) {
   const ground = terrain ? createTerrainEnvelope(terrain) : null;
   const previous = new WeakMap();
@@ -839,7 +840,13 @@ export function createCollision({
           // Tight support covers preserve complete-triangle containment and
           // the existing padding, without a coarse belly sphere becoming an
           // invisible landing pedestal above the posed feet.
-          const limit = contactLimb ? 0.08 : o.name === 'body' ? 0.12 : 0.8;
+          // The original jaw/lip obstruction comes from isotropic patch
+          // overhang, not intersecting triangles. Reuse complete fixed-range
+          // subdivision, with unchanged padding and parent history.
+          const refinedJaw = jawCoverRefinement && posedBodies.has(f) &&
+            /^(jaw|chin|mouth|commissures|lowerTeeth|upperTeeth|tongue|skull)$/.test(o.name);
+          const limit = refinedJaw && /^(jaw|chin)$/.test(o.name) ? 0.06 :
+            contactLimb ? 0.08 : o.name === 'body' || refinedJaw ? 0.12 : 0.8;
           for (const patch of cached.patches) refitPatch(patch, p, idx, cached.spheres, limit, supportSplit);
           cached.version = p.version;
         }
@@ -1264,6 +1271,9 @@ export function createCollision({
         (ground ? ground.floor(new THREE.Vector3(x, -Infinity, z), 0) : -Infinity) :
         contactHeight(x, z, f.position.y),
     usesFiniteFlightClearance,
+    inspectTriangleCovers: f => (histories.get(f)?.covers ?? []).map(s => ({
+      mesh: s.meshName, start: s.start, end: s.end, center: s.center.toArray(), radius: s.r,
+    })),
     // Observational only: replay the original direct sweep without changing
     // roots, covers, support ownership or acceptance.
     inspectRootSweep: (f, proposed) => {

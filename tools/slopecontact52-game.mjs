@@ -8,8 +8,8 @@ const out=resolve(process.argv[2]);mkdirSync(out,{recursive:true});
 const translated=process.argv.includes('translated'),candidate=process.argv.includes('candidate');
 const sequence=process.argv.includes('sequence');
 const floorEdge=process.argv.includes('floor-edge');
-if(sequence&&(!translated||!candidate||process.env.ORIGIN!=='http://127.0.0.1:5320'))
- throw Error('Sequence requires translated candidate and assigned port5320');
+if(sequence&&(!translated||!candidate||process.env.ORIGIN!=='http://127.0.0.1:5322'))
+ throw Error('Sequence requires translated candidate and assigned port5322');
 const hash=b=>createHash('sha256').update(b).digest('hex');
 const root=new URL('../',import.meta.url);
 const files=dir=>readdirSync(dir,{withFileTypes:true}).flatMap(e=>e.isDirectory()?files(new URL(e.name+'/',dir)):[new URL(e.name,dir)]);
@@ -22,7 +22,7 @@ paths.push(new URL('seamdeparture55-regression.mjs',import.meta.url));
 writeFileSync(resolve(out,'provenance.json'),JSON.stringify({started:new Date().toISOString(),
  cwd:root.pathname,branch:execFileSync('git',['-C',root.pathname,'branch','--show-current'],{encoding:'utf8'}).trim(),
  base:execFileSync('git',['-C',root.pathname,'rev-parse','HEAD'],{encoding:'utf8'}).trim(),
- sequence,translated,candidate,origin:process.env.ORIGIN,assignedPort:5320,translation:translated?[-650,100,500]:null,
+ sequence,translated,candidate,origin:process.env.ORIGIN,assignedPort:5322,translation:translated?[-650,100,500]:null,
  files:Object.fromEntries(paths.map(p=>[p.pathname.slice(root.pathname.length),hash(readFileSync(p))])),
  limits:'Headless SwiftShader; no GPU/FPS/CG claim. Exact original z11/37 and historical gates unchanged.'},null,2));
 for(const p of ['src/dragon/flight.js','src/world/collision.js','tools/slopecontact52-game.mjs'])
@@ -57,7 +57,8 @@ try{
   const {createCollision}=await import('/src/world/collision.js');
   const added=createCollision({sources:[mesh]});
   // Rebuild with all original descriptors, plus the visible authored fixture.
-  const rebuilt=createCollision({sources:[__world.marks.group,__world.rocks.mesh,mesh],terrain:__world.map.terrain});
+  const rebuilt=createCollision({sources:[__world.marks.group,__world.rocks.mesh,mesh],terrain:__world.map.terrain,
+   jawCoverRefinement:true});
   await rebuilt.assetsReady;
   window.__s52={surfaces,mesh,witness,added,original:c,rebuilt};
   return {ground:f.ground(0,3),coast:__world.map.coast.state,
@@ -177,13 +178,31 @@ try{
    }
    const otherWorld={otherTriangles,overlapTriangles,otherCeiling,actorMinimum:bounds.min.y,
     clear:bounds.min.y>=otherCeiling,highest,method:'Every actual triangle XZ-AABB, conservative full actor lower bound'};
+   const coverProof=[];
+   const covers=__world.collision.inspectTriangleCovers(f);
+   d.group.traverseVisible(o=>{
+    if(!o.isMesh||!/^(jaw|chin|mouth|commissures|lowerTeeth|upperTeeth|tongue|skull)$/.test(o.name))return;
+    const p=o.geometry.attributes.position,idx=o.geometry.index,scale=o.matrixWorld.getMaxScaleOnAxis();
+    const ranges=covers.filter(s=>s.mesh===o.name).sort((a,b)=>a.start-b.start);
+    let end=0,maximumExcess=-Infinity,complete=true;
+    for(const s of ranges){
+     complete&&=s.start===end&&(s.end-s.start)%3===0;end=s.end;
+     const center=new T.Vector3(...s.center);
+     for(let i=s.start;i<s.end;i++){
+      v.fromBufferAttribute(p,idx?idx.getX(i):i).applyMatrix4(o.matrixWorld);
+      maximumExcess=Math.max(maximumExcess,v.distanceTo(center)+.03*scale-s.radius);
+     }
+    }
+    coverProof.push({mesh:o.name,triangles:end/3,covers:ranges.length,
+     complete:complete&&end===(idx?.count??p.count),maximumExcess});
+   });
    const objects=[],meshes=[];d.group.traverse(o=>{
     objects.push({name:o.name,type:o.type,p:o.position.toArray(),q:o.quaternion.toArray(),s:o.scale.toArray(),visible:o.visible});
     if(o.isMesh)meshes.push({name:o.name,position:Array.from(o.geometry.attributes.position.array),
      index:o.geometry.index?Array.from(o.geometry.index.array):null,matrix:o.matrixWorld.toArray()});});
    return {root:p.toArray(),perched:f.perched,landing:f.landing,heading:f.heading,pitch:f.pitch,roll:f.roll,
     physical,otherWorld,paws,allInBand:paws.every(p=>p.covered&&p.minimum>=0&&p.minimum<=.03),
-    envelope:__world.collision.lastEnvelope,support:JSON.parse(JSON.stringify(s.exact.state)),
+    envelope:__world.collision.lastEnvelope,coverProof,support:JSON.parse(JSON.stringify(s.exact.state)),
     controls:{...f.controls},objects,meshes};
   });
   writeFileSync(resolve(out,name+'-pose.json'),JSON.stringify(state));
