@@ -3,7 +3,7 @@ import * as THREE from 'three';
 // Inspection-only composition. Original geometry, lighting and collision stay owned
 // by the game; only an explicitly shown trial borrows terrain/forest appearance.
 export async function createWoodland67({terrain,forest,bytes,resources,urls,guard,state,
-  depth=false,source,nativeLOD=false,group,heightAt}) {
+  depth=false,source,nativeLOD=false,vista=false,group,heightAt}) {
   const maps={};
   await Promise.all(['grass001','forest_floor'].map(async asset=>{
     maps[asset]=await Promise.all(['diff','nor_gl','arm'].map(async channel=>{
@@ -89,7 +89,36 @@ export async function createWoodland67({terrain,forest,bytes,resources,urls,guar
       if(d>=68&&d<190&&e[14]<600)candidates.push({i,d,m:matrix.clone()});
     }
     candidates.sort((a,b)=>a.d-b.d);
-    const selected=candidates.slice(0,40);
+    let selected=candidates.slice(0,40);
+    if(vista){
+      // Reuse forty complete native trees across the bounded view, rather than
+      // spending them all on the nearest ring and leaving mint cones behind.
+      const available=[];
+      for(let i=0;i<forest.count;i++){
+        forest.getMatrixAt(i,matrix);
+        const e=matrix.elements;
+        if(Math.hypot(e[12]-24,e[14]-584)>=68&&
+          Math.hypot((e[12]-24)/180,(e[14]-440)/220)<1&&e[14]<600)
+          available.push({i,m:matrix.clone()});
+      }
+      selected=[];
+      for(let row=0;row<5;row++)for(let col=0;col<8;col++){
+        const x=24+(col-3.5)*34+(row%2)*13,z=545-row*57;
+        available.sort((a,b)=>{
+          const distance=c=>Math.hypot(c.m.elements[12]-x,c.m.elements[14]-z);
+          return distance(a)-distance(b)||a.i-b.i;
+        });
+        if(available.length)selected.push(available.shift());
+      }
+      if(selected.length!==40)throw Error('Woodland vista requires forty existing forest positions');
+      const alreadyHidden=new Set(hidden.map(([i])=>i));
+      for(const c of [...selected,...available])if(!alreadyHidden.has(c.i)){
+        hidden.push([c.i,c.m]);alreadyHidden.add(c.i);
+      }
+      state.woodland70={backgroundTrees:40,indices:selected.map(c=>c.i),
+        subtractedCoarseTrees:hidden.length,ellipse:{center:[24,440],radii:[180,220],maxZ:600},
+        policy:'bounded procedural subtraction; forty reused native LOD2 trees at existing x/z/yaw; eight near LOD1 unchanged'};
+    }
     source.updateMatrixWorld(true);
     const bounds=new THREE.Box3().setFromObject(source);
     const meshes=[];source.traverse(o=>{if(o.isMesh)meshes.push(o);});
@@ -109,7 +138,7 @@ export async function createWoodland67({terrain,forest,bytes,resources,urls,guar
       group.add(batch);
       triangles+=selected.length*(mesh.geometry.index?.count??mesh.geometry.attributes.position.count)/3;
     }
-    for(const c of selected)hidden.push([c.i,c.m]);
+    if(!vista)for(const c of selected)hidden.push([c.i,c.m]);
     state.triangles+=triangles;
     state.woodland68={backgroundTrees:selected.length,maxBackgroundTrees:40,
       batches:meshes.length,extraTriangles:triangles,indices:selected.map(c=>c.i),
@@ -120,7 +149,8 @@ export async function createWoodland67({terrain,forest,bytes,resources,urls,guar
         baselineExtraTriangles:selected.length*128464,
         savedTriangles:selected.length*128464-triangles,
         instanceMatrixBytes:meshes.length*selected.length*16*4,
-        policy:'fixed middle/far native LOD2, same 40 placements; eight near LOD1 unchanged; no camera-distance switching'};
+        policy:vista?'fixed middle/far native LOD2, forty existing-site vista placements; eight near LOD1 unchanged; no camera-distance switching':
+          'fixed middle/far native LOD2, same 40 placements; eight near LOD1 unchanged; no camera-distance switching'};
       state.woodland68.source=state.woodland69.source;
     }
   }

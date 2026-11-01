@@ -13,6 +13,7 @@ aside{position:fixed;right:16px;top:16px;background:#15251fed;padding:12px;width
 <button id="coherence" disabled>Load woodland clearing 67</button>
 <button id="depth" disabled>Load woodland depth 68</button>
 <button id="lod" disabled>Load woodland native LOD 69</button>
+<button id="vista" disabled>Load coherent native vista 70</button>
 <select id="view" aria-label="Matched view"><option>whole</option><option>ground</option><option>forest</option></select>
 <button id="dispose">Dispose</button><div id="status" role="status">Waiting for original game</div>
 <button id="play" disabled>Play / pause game</button>
@@ -21,6 +22,7 @@ aside{position:fixed;right:16px;top:16px;background:#15251fed;padding:12px;width
 <p>Clearing 67: intact firs frame a grassy approach and linked litter beds. Existing Grass001 (ambientCG CC0) and Forest Floor. Showing this opt-in proof hides coarse trees within 68m only; Hide/Dispose restores the original terrain and trees. No new collision.</p>
 <p>Native LOD 69: same 40 background placements as depth 68, complete author B LOD2 instead of LOD1. Eight near LOD1 trees unchanged. Fixed background detail, no runtime switching or performance claim.</p>
 <a href="/woodlandlod69/PROVENANCE.json">Native LOD2 source / correspondence</a>
+<p>Vista 70: reuse the same eight near LOD1 and forty background native LOD2 trees. Subtract conflicting procedural trees only inside the bounded woodland ellipse. Hide/Dispose restores every original instance. No extra asset, material, collision or camera changes.</p>
 </aside>
 <script type="module" src="./canopysource64-entry.js"></script>
 </html>
