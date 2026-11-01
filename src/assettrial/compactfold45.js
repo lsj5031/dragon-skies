@@ -1,8 +1,11 @@
 import { Vector3 } from 'three';
 import { resample, smoothstep } from '../dragon/util.js';
+import { createReferenceWingPose } from './wingreference49-pose.js';
 
 /** DEV-only, per-instance folded hand. Leaves the inherited arm and hinge intact. */
-export function createCompactFoldTrial(dragon, { membraneFold = false } = {}) {
+export function createCompactFoldTrial(dragon, { membraneFold = false, fullWingFold = false } = {}) {
+  if (membraneFold && fullWingFold) throw Error('Choose one folded-wing candidate');
+  const referencePose = fullWingFold ? createReferenceWingPose() : null;
   const rig = dragon.rig, original = rig._poseWing;
   const owned = Object.hasOwn(rig, '_poseWing');
   const target = new Vector3(), tip = new Vector3(), bend = new Vector3();
@@ -57,6 +60,10 @@ export function createCompactFoldTrial(dragon, { membraneFold = false } = {}) {
     original.call(this, w, side, controls, time, shoulder, bodyQ);
     const blend = smoothstep(.70, .96, controls.wingFold);
     if (!blend) return;
+    if (referencePose) {
+      referencePose(w, side, bodyQ, shoulder, blend);
+      return;
+    }
     for (let f = 0; f < 5; f++) {
       const [x, y, z] = tips[f], finger = w.fingers[f];
       tip.set(side * x, y, z).applyQuaternion(bodyQ).add(shoulder);
@@ -102,4 +109,8 @@ export function createCompactFoldTrial(dragon, { membraneFold = false } = {}) {
 /** Same compact owner, opt-in geometric cloth experiment. */
 export function createMembraneReadTrial(dragon) {
   return createCompactFoldTrial(dragon, { membraneFold: true });
+}
+
+export function createWingReferenceTrial(dragon) {
+  return createCompactFoldTrial(dragon, { fullWingFold: true });
 }

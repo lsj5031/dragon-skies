@@ -7,6 +7,7 @@ if (import.meta.env.DEV) {
   const exact = installStanceFeedbackWithExactSupport(dragon, canvas);
   const fold = createCompactFoldTrial(dragon, {
     membraneFold: new URLSearchParams(location.search).get('membrane') === 'pleat',
+    fullWingFold: new URLSearchParams(location.search).get('wing') === 'reference',
   });
   const collision = dragon.flight.collision, registration = collision.useExactLimbSupport;
   const state = { disposed: false, unavailable: null };
