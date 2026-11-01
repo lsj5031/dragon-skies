@@ -1,0 +1,49 @@
+{
+  "asset": "sand_01",
+  "author": "Rob Tuytel",
+  "page": "https://polyhaven.com/a/sand_01",
+  "license": "CC0-1.0",
+  "licenseURL": "https://polyhaven.com/license",
+  "legalCode": "https://creativecommons.org/publicdomain/zero/1.0/",
+  "research": "Tinyfish search query and fetch content get only; binary acquisition via Python urllib from exact official metadata URLs",
+  "metadataURLs": [
+    "https://api.polyhaven.com/files/sand_01",
+    "https://api.polyhaven.com/info/sand_01"
+  ],
+  "downloadedAt": "2026-11-01T08:18:23.119738+00:00",
+  "tileMeters": 1.5,
+  "dimensionsSource": "Official metadata dimensions [1500,1500] millimeters",
+  "cost": 0,
+  "channels": {
+    "diff": "sRGB diffuse",
+    "nor_gl": "linear OpenGL tangent-space normal",
+    "arm": "linear R=AO G=roughness B=metalness"
+  },
+  "unused": "No displacement, specular, DX normal, synthesized textures or edits",
+  "downloads": [
+    {
+      "channel": "diff",
+      "file": "sand_01_diff_1k.jpg",
+      "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/1k/sand_01/sand_01_diff_1k.jpg",
+      "bytes": 485088,
+      "md5": "c914c8edb419f040e04224081a3f79a5",
+      "sha256": "a73b90eaa6d675ef57e7d48a8cf23e1f412e353ab2e29cf73930b8ecd4e76875"
+    },
+    {
+      "channel": "nor_gl",
+      "file": "sand_01_nor_gl_1k.jpg",
+      "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/1k/sand_01/sand_01_nor_gl_1k.jpg",
+      "bytes": 877821,
+      "md5": "369b82aa417c77ec85c4c07c4c7b60a0",
+      "sha256": "73984aecdc35b1ffbc322d64b7f8d8165b06970d11f37dd47010609fcb532704"
+    },
+    {
+      "channel": "arm",
+      "file": "sand_01_arm_1k.jpg",
+      "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/1k/sand_01/sand_01_arm_1k.jpg",
+      "bytes": 131275,
+      "md5": "3ab2b7731c0430662bdc4d12425411a3",
+      "sha256": "7a331aae0c26cfdba9096fc4fd0b8601d556b3e3ab92ddf4832a1c6a24a7292c"
+    }
+  ]
+}
