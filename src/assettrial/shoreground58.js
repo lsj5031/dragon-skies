@@ -97,6 +97,12 @@ export function createShoreGround58(args) {
       await coast.ready;
       if(disposed || controller.signal.aborted)throw controller.signal.reason || Error('Cancelled');
       if(coast.state.status!=='loaded')throw Error(coast.state.error || 'Complete coast prerequisite failed');
+      // Settle native image callbacks before the complete scan's synchronous
+      // collision work can starve them. Keep materials hidden until registration.
+      refinement=createShoreCoherence60({map,renderer,coast,ocean:args.ocean});
+      state.refinement=await refinement.ready;
+      if(disposed || controller.signal.aborted){refinement.dispose();throw Error('Cancelled');}
+      if(state.refinement.status!=='loaded')throw Error('Coast material prerequisite failed');
       const base='/shoreground58/coast_land_rocks_03/';
       const get=async path => {
         const response=await fetch(base+path,{signal:controller.signal});
@@ -178,10 +184,6 @@ export function createShoreGround58(args) {
         if(state.addedTriangles!==state.triangles-state.degenerateTriangles.length)
           throw Error('Exact nondegenerate rendered collision registration required');
         active=Object.getOwnPropertyDescriptors(index);
-        refinement=createShoreCoherence60({map,renderer,coast});
-        state.refinement=await refinement.ready;
-        if(disposed || controller.signal.aborted){refinement.dispose();throw Error('Cancelled');}
-        if(state.refinement.status!=='loaded')throw Error('Coast material prerequisite failed');
         state.status='loaded';show(true);
       } finally { for(const url of urls) URL.revokeObjectURL(url); }
     };

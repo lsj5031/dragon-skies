@@ -107,9 +107,9 @@ export function createSandMaterial56(terrain, renderer, native = {
         #endif
       `);
     };
-    state.status = 'loaded'; show(true); return state;
+    state.status = 'loaded'; show(!native.startHidden); return state;
   });
-  return {state, ready, show, dispose};
+  return {state, ready, show, dispose, get material(){return material;}};
 }
 
 export function createShoreMaterial56(args) {
