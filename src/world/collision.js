@@ -213,6 +213,7 @@ export function createCollision({
   cell = 24,
   iterations = 12,
   jawCoverRefinement = false,
+  geometricCoverRefinement = false,
 } = {}) {
   const ground = terrain ? createTerrainEnvelope(terrain) : null;
   const previous = new WeakMap();
@@ -740,20 +741,21 @@ export function createCollision({
   // Existing claw patches can add ~3cm of isotropic overhang beyond their
   // unchanged 3cm safety padding. Partition, do not shrink, their triangles:
   // each child sphere still contains its whole subtriangle plus that padding.
-  const tightContactTriangle = (a, b, c, node, leaves) => {
+  const tightContactTriangle = (a, b, c, node, leaves, split = null) => {
     node.center ??= new THREE.Vector3();
     node.center.copy(a).add(b).add(c).multiplyScalar(1 / 3);
     node.r = Math.max(node.center.distanceTo(a), node.center.distanceTo(b), node.center.distanceTo(c)) + .03;
-    if (node.r <= .04) { leaves.push(node); return; }
+    if (split) node.triangle = [a.toArray(), b.toArray(), c.toArray()];
+    if (!(split && node.children) && (node.r <= .04 || (split && !split(node)))) { leaves.push(node); return; }
     const ab = a.clone().add(b).multiplyScalar(.5), bc = b.clone().add(c).multiplyScalar(.5),
       ca = c.clone().add(a).multiplyScalar(.5);
     node.children ??= Array.from({ length: 4 }, () => ({ parent: node }));
     for (const [i, triangle] of [[a, ab, ca], [ab, b, bc], [ca, bc, c], [ab, bc, ca]].entries())
-      tightContactTriangle(...triangle, node.children[i], leaves);
+      tightContactTriangle(...triangle, node.children[i], leaves, split);
   };
-  const refitPatch = (node, p, idx, leaves, limit = 0.8, supportSplit = null) => {
+  const refitPatch = (node, p, idx, leaves, limit = 0.8, supportSplit = null, geometrySplit = null) => {
     if (node.children) {
-      for (const child of node.children) refitPatch(child, p, idx, leaves, limit, supportSplit);
+      for (const child of node.children) refitPatch(child, p, idx, leaves, limit, supportSplit, geometrySplit);
       return;
     }
     const center = node.center.set(0, 0, 0);
@@ -769,11 +771,23 @@ export function createCollision({
       r2 = Math.max(r2, x * x + y * y + z * z);
     }
     node.r = Math.sqrt(r2) + 0.03;
-    if ((node.r > limit || supportSplit?.(node)) && node.end - node.start > 3) {
+    if ((node.r > limit || supportSplit?.(node) || geometrySplit?.(node)) && node.end - node.start > 3) {
       const mid = node.start + Math.floor((node.end - node.start) / 6) * 3;
       node.children = [makePatch(node.start, mid), makePatch(mid, node.end)];
       for (const child of node.children) child.parent = node;
-      for (const child of node.children) refitPatch(child, p, idx, leaves, limit, supportSplit);
+      for (const child of node.children) refitPatch(child, p, idx, leaves, limit, supportSplit, geometrySplit);
+    } else if (geometrySplit && node.end - node.start === 3) {
+      if (node.tightVersion === p.version && node.tightLeaves?.every(s => s.r <= .04)) {
+        leaves.push(...node.tightLeaves);
+        return;
+      }
+      const vertices=[0,1,2].map(k=>new THREE.Vector3().fromBufferAttribute(p,idx?idx.getX(node.start+k):node.start+k));
+      node.tight ??= {parent:node};
+      const refined=[];
+      tightContactTriangle(...vertices,node.tight,refined,geometrySplit);
+      for(const child of refined){child.start=node.start;child.end=node.end;leaves.push(child);}
+      node.tightVersion = p.version;
+      node.tightLeaves = refined;
     } else leaves.push(node);
   };
   const makePatch = (start, end) => ({ start, end, center: new THREE.Vector3(), r: 0 });
@@ -806,13 +820,18 @@ export function createCollision({
       const supportSplit = support && !contactLimb ? node =>
         support.distanceToPoint(a.copy(node.center).applyMatrix4(o.matrixWorld)) -
           node.r * o.matrixWorld.getMaxScaleOnAxis() < .002 : null;
+      // Accuracy follows actual finite geometry, not an anatomical mesh name.
+      // Preserve the original padding and existing exact limb support owner.
+      const geometrySplit = geometricCoverRefinement && posedBodies.has(f) ? node =>
+        nearest(a.copy(node.center).applyMatrix4(o.matrixWorld),
+          node.r * o.matrixWorld.getMaxScaleOnAxis() + .25, contactLimb ? support : null) >= 0 : null;
       if (support && contactLimb) {
         for (let i = 0; i < p.count; i++) limbMinimum = Math.min(limbMinimum,
           support.distanceToPoint(a.fromBufferAttribute(p, i).applyMatrix4(o.matrixWorld)));
       }
       const cache = posedBodies.has(f) ? posedCoverCache : coverCache;
       let cached = cache.get(o.geometry);
-      if (posedBodies.has(f) && /^footclaw\d/.test(o.name)) {
+      if (!geometricCoverRefinement && posedBodies.has(f) && /^footclaw\d/.test(o.name)) {
         cached = tightContactCache.get(o.geometry);
         if (!cached) {
           cached = { version: -1, nodes: [], spheres: [] };
@@ -835,7 +854,7 @@ export function createCollision({
           for (let i = 0; i < n; i += 768) cached.patches.push(makePatch(i, Math.min(n, i + 768)));
           cache.set(o.geometry, cached);
         }
-        if (cached.version !== p.version || supportSplit) {
+        if (cached.version !== p.version || supportSplit || geometrySplit) {
           cached.spheres.length = 0;
           // Tight support covers preserve complete-triangle containment and
           // the existing padding, without a coarse belly sphere becoming an
@@ -843,11 +862,11 @@ export function createCollision({
           // The original jaw/lip obstruction comes from isotropic patch
           // overhang, not intersecting triangles. Reuse complete fixed-range
           // subdivision, with unchanged padding and parent history.
-          const refinedJaw = jawCoverRefinement && posedBodies.has(f) &&
+          const refinedJaw = !geometricCoverRefinement && jawCoverRefinement && posedBodies.has(f) &&
             /^(jaw|chin|mouth|commissures|lowerTeeth|upperTeeth|tongue|skull)$/.test(o.name);
-          const limit = refinedJaw && /^(jaw|chin)$/.test(o.name) ? 0.06 :
+          const limit = geometrySplit ? .8 : refinedJaw && /^(jaw|chin)$/.test(o.name) ? 0.06 :
             contactLimb ? 0.08 : o.name === 'body' || refinedJaw ? 0.12 : 0.8;
-          for (const patch of cached.patches) refitPatch(patch, p, idx, cached.spheres, limit, supportSplit);
+          for (const patch of cached.patches) refitPatch(patch, p, idx, cached.spheres, limit, supportSplit, geometrySplit);
           cached.version = p.version;
         }
       } else if (!cached || cached.version !== p.version) {
@@ -868,6 +887,7 @@ export function createCollision({
         cache.set(o.geometry, cached);
       }
       const scale = o.matrixWorld.getMaxScaleOnAxis();
+      const evidenceMatrix = geometrySplit ? o.matrixWorld.clone() : null;
       let saved = history.meshes.get(o);
       if (!saved) history.meshes.set(o, saved = new WeakMap());
       for (const s of cached.spheres) {
@@ -875,6 +895,8 @@ export function createCollision({
         world.saved = saved;
         world.meshName = o.name;
         world.source = s;
+        world.triangle = s.triangle;
+        world.matrix = evidenceMatrix;
         world.support = support && contactLimb ? support : null;
         world.previous = saved.get(s);
         for (let parent=s.parent; !world.previous && parent; parent=parent.parent) world.previous=saved.get(parent);
@@ -1081,9 +1103,13 @@ export function createCollision({
     history.position.copy(f.position);
     history.support = support;
     history.limbMinimum = limbMinimum + (support ? support.normal.dot(offset) : 0);
+    for (const matrix of new Set(worldCover.slice(0, coverCount).map(s => s.matrix).filter(Boolean))) {
+      matrix.elements[12] += offset.x; matrix.elements[13] += offset.y; matrix.elements[14] += offset.z;
+    }
     if (posedBodies.has(f)) history.covers = worldCover.slice(0, coverCount).map(s =>
       ({ center: s.center.clone().add(offset), r: s.r, support: s.support,
-        meshName: s.meshName, start: s.source.start, end: s.source.end }));
+        meshName: s.meshName, start: s.source.start, end: s.source.end,
+        ...(s.triangle ? {triangle:s.triangle, matrix:s.matrix} : {}) }));
     if (pushes) {
       f.targetAlt = Math.max(f.targetAlt, f.position.y);
       f.verticalSpeed = Math.max(0, f.verticalSpeed);
@@ -1273,6 +1299,7 @@ export function createCollision({
     usesFiniteFlightClearance,
     inspectTriangleCovers: f => (histories.get(f)?.covers ?? []).map(s => ({
       mesh: s.meshName, start: s.start, end: s.end, center: s.center.toArray(), radius: s.r,
+      ...(s.triangle ? {triangle:s.triangle.map(p=>new THREE.Vector3(...p).applyMatrix4(s.matrix).toArray())} : {}),
     })),
     // Observational only: replay the original direct sweep without changing
     // roots, covers, support ownership or acceptance.
