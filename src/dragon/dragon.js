@@ -1725,6 +1725,7 @@ export class Dragon {
 
   update(dt) {
     const state = this.flight.update(dt);
+    this.flight.collision?.beginPose?.(this);
     this._applyPose(dt);
     return state;
   }
