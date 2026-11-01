@@ -18,7 +18,7 @@ const sameStamp = (a, b) => a.length === b.length && a.every((v, i) => v === b[i
 // Static rendered terrain is a triangulated heightfield, not a closed solid.
 // Bake it separately so its open boundary never participates in containment.
 export function createTerrainEnvelope(mesh, cell = 12) {
-  mesh.updateMatrixWorld(true);
+  mesh.updateWorldMatrix(true, false);
   const stamp = [...geometryStamp(mesh.geometry), ...mesh.matrixWorld.elements, cell];
   const cached = terrainCache.get(mesh.geometry);
   if (cached && sameStamp(cached.stamp, stamp)) return cached.envelope;
@@ -351,7 +351,9 @@ export function createCollision({
     }
   };
   const bake = (root) => {
-    root.updateMatrixWorld(true);
+    // A registered subtree may have moved through an unrendered ancestor.
+    // Refresh that chain before stamping or baking world-space triangles.
+    root.updateWorldMatrix(true, true);
     root.traverse((o) => {
       if (!o.isMesh || !o.geometry?.attributes?.position) return;
       const pos = o.geometry.attributes.position;
