@@ -873,4 +873,12 @@ if (import.meta.env.DEV && params.get('sceneAsset') === 'sandcandidate57' && dra
   });
 }
 
+if (import.meta.env.DEV && params.get('sceneAsset') === 'shoreground58' && dragon) {
+  import('./assettrial/shoreground58.js').then(async ({ createShoreGround58 }) => {
+    await collision.assetsReady;
+    window.__shoreGround58 = createShoreGround58({ scene, renderer, dragon, map, collision, ocean, marks, rocks });
+    import.meta.hot?.dispose(() => window.__shoreGround58.dispose());
+  });
+}
+
 requestAnimationFrame((t) => { last = t; frame(t); });

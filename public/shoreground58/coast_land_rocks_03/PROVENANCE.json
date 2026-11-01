@@ -1,0 +1,51 @@
+{
+  "asset": "Coast Land Rocks 03",
+  "authors": {
+    "Rob Tuytel": "Photography, processing",
+    "Rico Cilliers": "cleanup"
+  },
+  "license": "CC0-1.0",
+  "licenseURL": "https://polyhaven.com/license",
+  "source": "https://polyhaven.com/a/coast_land_rocks_03",
+  "cost": 0,
+  "format": "glTF 2.0 + native BIN and 1k JPG PBR maps",
+  "modifications": "None",
+  "acquiredAt": "2026-11-01T09:21:57.607382+00:00",
+  "files": [
+    {
+      "file": "coast_land_rocks_03_1k.gltf",
+      "url": "https://dl.polyhaven.org/file/ph-assets/Models/gltf/1k/coast_land_rocks_03/coast_land_rocks_03_1k.gltf",
+      "bytes": 2853,
+      "md5": "218ad8a37f294954470335a162140f03",
+      "sha256": "b71ea37f8dd72785c0a90b99d52190f7bee3731439bb1d53750a4482fa1b938c"
+    },
+    {
+      "file": "coast_land_rocks_03.bin",
+      "url": "https://dl.polyhaven.org/file/ph-assets/Models/gltf/8k/coast_land_rocks_03/coast_land_rocks_03.bin",
+      "bytes": 31202420,
+      "md5": "d2a834f2d0121d0f54b4a4486ceeb362",
+      "sha256": "69692370dbf2f19ee39eea284397663ce99373c153bb477fea3cbe087f9fec38"
+    },
+    {
+      "file": "textures/coast_land_rocks_03_diff_1k.jpg",
+      "url": "https://dl.polyhaven.org/file/ph-assets/Models/jpg/1k/coast_land_rocks_03/coast_land_rocks_03_diff_1k.jpg",
+      "bytes": 862003,
+      "md5": "c4412cb86659cd86371e601d53bd1284",
+      "sha256": "958ff17d27b19d831acb83d6990b3e51908c762d3f14ff4d209427b1ba07dd38"
+    },
+    {
+      "file": "textures/coast_land_rocks_03_nor_gl_1k.jpg",
+      "url": "https://dl.polyhaven.org/file/ph-assets/Models/jpg/1k/coast_land_rocks_03/coast_land_rocks_03_nor_gl_1k.jpg",
+      "bytes": 1085592,
+      "md5": "b92530f0738745623fe2eee5c3553aac",
+      "sha256": "a290423f001ab8029cf1dc9d88ea159eef21c882e6efc7018f753fa7d06d2d33"
+    },
+    {
+      "file": "textures/coast_land_rocks_03_arm_1k.jpg",
+      "url": "https://dl.polyhaven.org/file/ph-assets/Models/jpg/1k/coast_land_rocks_03/coast_land_rocks_03_arm_1k.jpg",
+      "bytes": 843102,
+      "md5": "10923f172c940b452c2cc3a257f7b163",
+      "sha256": "b28392c9e7befc67e70d39a2e71e37539029a7c8eb91451bd9eb134b696d00cc"
+    }
+  ]
+}
