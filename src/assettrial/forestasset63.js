@@ -80,8 +80,8 @@ export function createForest63({scene,heightAt,canvas,timeoutMs=5000}) {
           });
         }
         await coverage(fern,fernBase+'textures/fern_02_alpha_1k.png','fern_02');
-        await coverage(pine,'/forestasset63/pine_alpha/pine_sapling_small_twig_alpha_1k.png','pine_sapling_small_twig');
-        await coverage(fir,'/forestasset63/fir_alpha/fir_tree_01_twig_alpha_1k.png','fir_tree_01_twig');
+        // Rejected trial: do not infer derivative UV correspondence from the
+        // original texture's name. Retain both acquired maps, unassigned.
         const place=(source,x,z,yaw,kind)=>{
           const tree=source.clone(true);tree.position.set(0,0,0);tree.updateMatrixWorld(true);
           const bounds=new THREE.Box3().setFromObject(tree);
