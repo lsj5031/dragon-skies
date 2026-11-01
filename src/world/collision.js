@@ -1143,7 +1143,6 @@ export function createCollision({
   };
   const makePatch = (start, end) => ({ start, end, center: new THREE.Vector3(), r: 0 });
   const worldCover = [];
-  const restoredResponses = new WeakMap();
   const protectObject = (group, f, restored = false) => {
     const started = performance.now();
     const nearSolid = nearest(f.position, 24) >= 0;
@@ -1390,29 +1389,10 @@ export function createCollision({
         if (delta.lengthSq() > deepest.lengthSq()) deepest.copy(delta);
       }
     };
-    // Only restored transaction presentations may reuse a solid response.
-    // Refit/publication and terrain above, and the complete final sweep below,
-    // still run. These are the exact effective inputs consumed by this solve,
-    // not geometry versions (rollback increments them) or rounded pose keys.
-    const responseInput = restored && geometricCoverRefinement && poseTransactions.has(f) &&
-      posedBodies.has(f) ? [history, triCount, componentCount, nearSolid,
-        f.position.x, f.position.y, f.position.z, f.finiteSupportLanding, f.perched,
-        offset.x, offset.y, offset.z, limbMinimum, support,
-        support?.normal.x, support?.normal.y, support?.normal.z, support?.constant,
-        ...worldCover.slice(0, coverCount).flatMap(s => [s.source, s.saved,
-          s.center.x, s.center.y, s.center.z, s.r, s.support,
-          s.support?.normal.x, s.support?.normal.y, s.support?.normal.z, s.support?.constant,
-          s.previous?.center.x, s.previous?.center.y, s.previous?.center.z, s.previous?.r])] : null;
-    const savedResponse = responseInput && restoredResponses.get(f);
-    const reuseResponse = savedResponse && responseInput.length === savedResponse.input.length &&
-      responseInput.every((value, i) => Object.is(value, savedResponse.input[i]));
+    // Do not build a full-cover cache key for this small response. The restored
+    // transaction still owns a fresh solve and the complete final sweep.
     let pushes = 0, bodyPushes = 0;
-    if (reuseResponse) {
-      offset.copy(savedResponse.offset);
-      pushes = savedResponse.pushes;
-      bodyPushes = savedResponse.bodyPushes;
-    }
-    for (let pass = 0; !reuseResponse && nearSolid && pass < iterations; pass++) {
+    for (let pass = 0; nearSolid && pass < iterations; pass++) {
       solidCorrection();
       if (deepest.lengthSq() < 1e-8) break;
       offset.add(deepest); pushes++;
@@ -1431,15 +1411,12 @@ export function createCollision({
     }
     // Hitting the budget is not proof of clearance. Report residual recovery
     // honestly; never label a truncated alternating projection as settled.
-    let solidResidual = reuseResponse ? savedResponse.solidResidual : 0;
-    if (!reuseResponse && nearSolid && pushes === iterations) {
+    let solidResidual = 0;
+    if (nearSolid && pushes === iterations) {
       solidCorrection();
       solidResidual = deepest.length();
     }
     recovering ||= solidResidual >= 1e-4;
-    if (responseInput && !reuseResponse) restoredResponses.set(f, {
-      input: responseInput, offset: offset.clone(), pushes, bodyPushes, solidResidual,
-    });
     // The dev contract also observes linear posed-cover sweeps against solids,
     // including changing radius. Root-only translation cannot undo an unsafe
     // animation channel. Expose that exact boundary as a red rejection, never
