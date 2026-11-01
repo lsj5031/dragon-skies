@@ -1,14 +1,15 @@
 import {mkdirSync,writeFileSync,readFileSync,readdirSync} from 'node:fs';
 import {resolve} from 'node:path';
 import {createHash} from 'node:crypto';
+import {execFileSync} from 'node:child_process';
 import {launch,open} from './atrium36-browser.mjs';
 import {closeOwnedBrowser} from './supportsequence53-close.mjs';
 const out=resolve(process.argv[2]);mkdirSync(out,{recursive:true});
 const translated=process.argv.includes('translated'),candidate=process.argv.includes('candidate');
 const sequence=process.argv.includes('sequence');
 const floorEdge=process.argv.includes('floor-edge');
-if(sequence&&(!translated||!candidate||process.env.ORIGIN!=='http://127.0.0.1:5306'))
- throw Error('Sequence requires translated candidate and assigned port5306');
+if(sequence&&(!translated||!candidate||process.env.ORIGIN!=='http://127.0.0.1:5308'))
+ throw Error('Sequence requires translated candidate and assigned port5308');
 const hash=b=>createHash('sha256').update(b).digest('hex');
 const root=new URL('../',import.meta.url);
 const files=dir=>readdirSync(dir,{withFileTypes:true}).flatMap(e=>e.isDirectory()?files(new URL(e.name+'/',dir)):[new URL(e.name,dir)]);
@@ -16,9 +17,10 @@ const paths=[...files(new URL('src/',root)),...files(new URL('public/',root)),
  new URL(import.meta.url),new URL('slopecontact52-witness.mjs',import.meta.url),
  new URL('supportsequence53-close.mjs',import.meta.url),new URL('slopecontact52-verify.mjs',import.meta.url),
  new URL('supportsequence53-regression.mjs',import.meta.url),new URL('atrium36-browser.mjs',import.meta.url)];
+paths.push(new URL('seamrepair54-regression.mjs',import.meta.url));
 writeFileSync(resolve(out,'provenance.json'),JSON.stringify({started:new Date().toISOString(),
- cwd:root.pathname,branch:sequence?'cg/supportsequence53-20261101':'cg/slopecontact52-20261101',
- base:sequence?'5f8ff8ae5e38f21fb5fbfe22cb242de4d7cc8510':'5c27635a13994d7b7c8e579caa8aaaf8113e8312',
+ cwd:root.pathname,branch:execFileSync('git',['-C',root.pathname,'branch','--show-current'],{encoding:'utf8'}).trim(),
+ base:execFileSync('git',['-C',root.pathname,'rev-parse','HEAD'],{encoding:'utf8'}).trim(),
  sequence,translated,candidate,translation:translated?[-650,100,500]:null,
  files:Object.fromEntries(paths.map(p=>[p.pathname.slice(root.pathname.length),hash(readFileSync(p))])),
  limits:'Headless SwiftShader; no GPU/FPS/CG claim. Exact original z11/37 and historical gates unchanged.'},null,2));

@@ -43,7 +43,7 @@ function checkPose(pose,dy=0){
  return {triangles,minimum,worst,covered,paws,clear:minimum>=-1e-7,
   allInBand:paws.every(p=>p.covered&&p.minimum>=0&&p.minimum<=.03)};
 }
-const result={status:'RUNNING',method:'Independent actor triangle clipping against each actual Float32 support triangle, not collision covers or the rectangle oracle',poses:[],images:[]};
+const result={status:'RUNNING',failures:[],method:'Independent actor triangle clipping against each actual Float32 support triangle, not collision covers or the rectangle oracle',poses:[],images:[]};
 for(const capture of report.captures){
  const bytes=readFileSync(capture.path);assert.equal(hash(bytes),capture.sha256);
  assert.equal(bytes.readUInt32BE(16),1600);assert.equal(bytes.readUInt32BE(20),900);
@@ -55,7 +55,8 @@ for(const capture of report.captures){
  if(report.sequence&&['01-natural-red','02-sustained','06-second-settle','07-second-sustained'].includes(capture.name))
   assert(check.allInBand,`all four independent clipped paw minima in unchanged0–30mm band: ${capture.name}`);
  if(report.sequence&&capture.name==='09-outside'){
-  assert.equal(check.covered,0);assert.equal(check.allInBand,false);
+  if(check.covered!==0)result.failures.push('09-outside: complete finite footprint must be zero');
+  if(check.allInBand!==false)result.failures.push('09-outside: outside cannot receive contact');
  }
  const negative=capture.name==='02-sustained'?checkPose(pose,-.5):null;
  if(negative)assert(!negative.clear,'actual lowered complete geometry must be red');
@@ -64,7 +65,7 @@ for(const capture of report.captures){
 const provenance=JSON.parse(readFileSync(resolve(dir,'provenance.json')));
 result.sourceChecks=Object.entries(provenance.files).map(([p,expected])=>{
  const actual=hash(readFileSync(new URL('../'+p,import.meta.url)));assert.equal(actual,expected,p);return p;});
-result.gameStatus=report.status;result.status='PASS';
+result.gameStatus=report.status;result.status=result.failures.length?'FAIL':'PASS';
 if(report.sequence){
  assert(Math.abs(report.headingChange)>.01,'original turning threshold, never weakened');
  const observed=report.observations;
@@ -88,3 +89,4 @@ if(report.sequence){
 }
 writeFileSync(resolve(dir,'verification.json'),JSON.stringify(result,null,2));
 console.log(JSON.stringify({status:result.status,gameStatus:report.status,poses:result.poses.length,images:result.images.length,files:result.sourceChecks.length}));
+if(result.status==='FAIL')process.exitCode=1;

@@ -816,6 +816,7 @@ export function createCollision({
       for (const s of cached.spheres) {
         const world = worldCover[coverCount] ??= { center: new THREE.Vector3(), r: 0 };
         world.saved = saved;
+        world.meshName = o.name;
         world.source = s;
         world.support = support && contactLimb ? support : null;
         world.previous = saved.get(s);
@@ -887,6 +888,7 @@ export function createCollision({
     // The posed envelope can push the root back through a body contact (or
     // into another solid). Solve both constraints together, not in separate
     // stages which invalidate each other's result.
+    let stanceRetreat = null;
     const solidCorrection = () => {
       deepest.set(0, 0, 0);
       if (support && Number.isFinite(limbMinimum)) {
@@ -900,11 +902,34 @@ export function createCollision({
       for (let i = 0; i < coverCount; i++) {
         const s = worldCover[i];
         point.copy(s.center).add(offset);
-        const d = nearest(point, s.r, s.support);
+        // Include the existing response skin in discovery. Otherwise the
+        // stricter sweep stops at its 1mm skin before an overlap query can
+        // produce any separating correction, permanently freezing the pose.
+        const d = nearest(point, s.r + (support ? .002 : 0), s.support);
         if (d < 0) continue;
         // nearest already supplied the surface point and normal. Containment
         // does not overwrite them; do not repeat the same triangle search.
         const delta = sphereDelta(point, s.r, d, insideAbove(point));
+        // A standing actor must retreat along its owned support instead of
+        // riding a neighbouring raised edge as an invisible pedestal. Retreat
+        // from its finite contact point in the owned support tangent plane;
+        // all padded covers and the final endpoint/sweep tests still apply.
+        if (support && f.finiteSupportLanding && f.perched && !s.support && pendingPoses.has(f)) {
+          if (!stanceRetreat && Math.abs(support.distanceToPoint(_point)) > 1e-6) {
+            stanceRetreat = f.position.clone().sub(_point);
+            stanceRetreat.addScaledVector(support.normal, -stanceRetreat.dot(support.normal));
+            stanceRetreat.setLength(.25);
+          }
+          const depth = delta.length();
+          if (depth > 0) {
+            const direction = delta.clone().multiplyScalar(1 / depth);
+            const tangent = direction.clone().addScaledVector(support.normal, -direction.dot(support.normal));
+            if (stanceRetreat)
+              delta.copy(stanceRetreat).setLength(Math.min(.25, Math.max(depth, .03)));
+            else if (tangent.lengthSq() > 1e-6)
+              delta.copy(tangent).multiplyScalar(depth / tangent.lengthSq());
+          }
+        }
         if (delta.lengthSq() > deepest.lengthSq()) deepest.copy(delta);
       }
     };
@@ -938,15 +963,18 @@ export function createCollision({
     // including changing radius. Root-only translation cannot undo an unsafe
     // animation channel. Expose that exact boundary as a red rejection, never
     // silently call clear endpoints continuous protection.
-    let solidSweepBlocked = false, newCoverHistory = 0;
+    let solidSweepBlocked = false, newCoverHistory = 0, blockedCover = null;
     if (posedBodies.has(f)) {
       for (let i = 0; i < coverCount; i++) {
         const s = worldCover[i], old = s.previous;
         if (!old) { newCoverHistory++; continue; }
         point.copy(s.center).add(offset);
         if ((contactAdvancement.has(f) ? contactFraction(old.center, point, old.r, s.r, s.support) :
-          sweptFraction(old.center, point, Math.max(old.r, s.r))) < 1 - 1e-7)
+          sweptFraction(old.center, point, Math.max(old.r, s.r))) < 1 - 1e-7) {
+          blockedCover ??= { mesh: s.meshName, before: old.center.toArray(), after: point.toArray(),
+            radiusBefore: old.r, radiusAfter: s.r, offset: offset.toArray() };
           solidSweepBlocked = true;
+        }
       }
       recovering ||= solidSweepBlocked || newCoverHistory > 0;
       history.rejectedSweeps = (history.rejectedSweeps ?? 0) + Number(solidSweepBlocked);
@@ -957,8 +985,29 @@ export function createCollision({
       // No candidate mesh/cover history has been committed yet. Refit the
       // restored presentation against the same accepted history, including
       // any persistent cover splits (which retain their parent identity).
-      const rejected = { solidSweepBlocked, newCoverHistory, solidResidual, terrainLift };
+      const rejected = { solidSweepBlocked, newCoverHistory, solidResidual, terrainLift, blockedCover };
       transaction.rollback();
+      if (support && f.finiteSupportLanding && f.perched) {
+        // A rejected animation still needs a way out of the obstruction.
+        // Move only the restored accepted pose along the requested support
+        // tangent, clipped by its complete accepted-cover sweep. Otherwise
+        // rollback repeats the identical blocked proposal forever.
+        const retreat = stanceRetreat ?? offset.clone().addScaledVector(support.normal, -offset.dot(support.normal));
+        retreat.clampLength(0, .25);
+        if (retreat.lengthSq() > 1e-16) {
+          const root = f.position.clone();
+          f.position.add(retreat);
+          projectPosedBody(f.position, history);
+          if (stanceRetreat && f.position.clone().sub(root).dot(retreat) < retreat.lengthSq() * .25) {
+            // The accepted pose can straddle the raised finite lip. Lift that
+            // unchanged pose before retreating, rather than pushing it through
+            // the lip or repeatedly restoring the same trapped presentation.
+            f.position.copy(root).addScaledVector(support.normal, .25);
+            projectPosedBody(f.position, history);
+          }
+          group.position.add(f.position.clone().sub(root));
+        }
+      }
       const fallback = protectObject(group, f);
       return { ...fallback, poseRejected: true, candidate: rejected,
         accepted: !fallback.recovering, snapshotMs: transaction.snapshotMs,
