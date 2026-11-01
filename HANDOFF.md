@@ -1,5 +1,115 @@
 # Handoff — Dragon Skies
 
+## Shadowfootprint47, 2026-11-01
+
+**Retained rejected candidate, not a shadow/contact/CG acceptance.**
+Verified cwd `/Users/liu/Code/wingsoffire-cg-shadowfootprint47-20261101`,
+branch `cg/shadowfootprint47-20261101`, HEAD
+`b816bfddec7f739578fa66a42b4364d8cc11aaab`. No remotes/fetch/push.
+
+One default-off dev entry reuses groundshadow46, its exact natural E landing,
+warm identity and real 2048² directional pass. After inspecting maintained
+Three shadow/CSM facilities, it uses Three posed geometry bounds, the unchanged
+light-space basis, 10% padding per side and CSM-style texel snapping for one
+fixed grid. All 464 real caster/receiver meshes, including complete authored
+receiver and upstream architecture, remain covered. No cropping of occluders,
+new light/pass/blob/overlay/anatomy/material/target/bias/resolution change.
+This conservative full-fixture fit is not a tight clipped local floor patch.
+
+Sampling is **112.305×112.305 → 104.135×131.000 mm/texel**: Y regresses.
+The 15 mm foot minima and full dragon geometry are identical. Root clearance
+**1.2530040831984017 m**, exact **3.39 m gate FAIL**. No self-award or second
+candidate. Static inspection still shows upcurled claws, unsupported-looking
+legs and weak diffuse contact. No obvious broad new static acne; no global
+or continuous-motion acne/popping guarantee.
+
+Evidence:
+`/Users/liu/Code/.task-runs/wingsoffire-cg-20261031/B/shadowfootprint47`.
+First original appeared at 03:20:45 UTC, 145 seconds after first tool-log
+completion, not measured from wrapper launch. `pair/` preserves that early
+run but its startup source manifest predates edits, so it is not final integrity.
+`final/` preserves a verified 13-original pair/restore plus first ordered
+motion attempt, including the real fixed-close-camera cutoff at 0.35 s.
+That capture defect warranted `framed/`, restoring the maintained tracking
+camera only before the identical E/D sequence, not changing the candidate.
+At 0/.12 s the inspected tracking originals show the complete centered animal,
+its floor shadow and retained architecture; the shadow change remains slight.
+Final `framed/` acquisition and combined PNG/source/lifecycle verification
+**PASS**, with explicit `REJECTED_SAMPLING_REGRESSION`, `accepted:false`.
+All 13 originals have hashes and executed sources. Inspected the later
+.35/.7/1.2 s before/after originals too: complete subject remains framed,
+shadow follows the ascent, retained architectural shade has no obvious
+new cutoff or broad acne outbreak. The soft coarse shadow is still weak.
+The thin rib-led early unfold is unchanged, not repaired. Sparse samples do
+not establish absence of sub-frame popping. The real held-D heading changes
+1.5707963 → 1.453847 rad (about 6.7°), with root rising 5.29 m. This is only
+a 1.2 s modest-turn fixture check, not general moving-shadow acceptance.
+Grid bounds stay exact throughout; all 464 casters/receivers remain covered.
+Tracking-view calls vary naturally 414/415/413/410/407 and match each pair;
+resources stay 637 geometries, 35 textures and 65 programs throughout.
+
+Focused checks already completed: new geometry/ownership/lifecycle unit PASS,
+existing groundshadow46 lifecycle PASS; original final pair and five motion
+state matches PASS, byte-identical disable PNG, source/PNG integrity PASS;
+production build PASS with existing >500 kB warning and no trial module names
+in dist. Perch both sides: 359 calls, 3,343,936 rendered triangles,
+637 geometries / 35 textures / 65 programs. No owned GPU resource increase.
+Headless SwiftShader is **not GPU/FPS**.
+
+Real browser context loss/restoration and actual missing-pass/failed-load
+fallbacks pass. `lifecycle-final/` retains an actual failed duplicate-owner
+test: importing a second Vite module URL after an edit created a second
+module-local WeakMap. The corrected test imports the exact executed dependency
+URL, without weakening assertions. `lifecycle-identity/` PASS additionally
+covers actual duplicate rejection, renderer identity on disable, real
+courtyard removal and repeated dispose. Unit escape control restores the
+original frustum when a meaningful blocker leaves the bounded grid.
+
+Exact commands from this checkout (all browser calls only port5293):
+
+```sh
+node node_modules/vite/bin/vite.js --host 127.0.0.1 --port 5293 --strictPort
+ORIGIN=http://127.0.0.1:5293 node tools/shadowfootprint47-trial.mjs /Users/liu/Code/.task-runs/wingsoffire-cg-20261031/B/shadowfootprint47/pair
+ORIGIN=http://127.0.0.1:5293 node tools/shadowfootprint47-trial.mjs /Users/liu/Code/.task-runs/wingsoffire-cg-20261031/B/shadowfootprint47/final
+ORIGIN=http://127.0.0.1:5293 node tools/shadowfootprint47-trial.mjs /Users/liu/Code/.task-runs/wingsoffire-cg-20261031/B/shadowfootprint47/framed
+ORIGIN=http://127.0.0.1:5293 node tools/shadowfootprint47-browser-lifecycle.mjs /Users/liu/Code/.task-runs/wingsoffire-cg-20261031/B/shadowfootprint47/lifecycle
+ORIGIN=http://127.0.0.1:5293 node tools/shadowfootprint47-browser-lifecycle.mjs /Users/liu/Code/.task-runs/wingsoffire-cg-20261031/B/shadowfootprint47/lifecycle-final
+ORIGIN=http://127.0.0.1:5293 node tools/shadowfootprint47-browser-lifecycle.mjs /Users/liu/Code/.task-runs/wingsoffire-cg-20261031/B/shadowfootprint47/lifecycle-identity
+node tools/shadowfootprint47-verify.mjs /Users/liu/Code/.task-runs/wingsoffire-cg-20261031/B/shadowfootprint47/final
+node tools/shadowfootprint47-verify.mjs /Users/liu/Code/.task-runs/wingsoffire-cg-20261031/B/shadowfootprint47/framed /Users/liu/Code/.task-runs/wingsoffire-cg-20261031/B/shadowfootprint47/lifecycle-identity
+node tools/shadowfootprint47-lifecycle.mjs
+node tools/groundshadow46-lifecycle.mjs
+npm run build
+git diff --check
+```
+
+Detailed algorithm, exact reproduction and limitations:
+`tools/shadowfootprint47.md`. No broad suites, acquisition loop, dependency,
+public/assets/main1.0/gameplay, old assertions/red evidence, scheduler,
+credentials, desktop or outside writes. Historical strict3.39rootFAIL/dense244/
+membrane/open negatives stay unchanged. Changes remain uncommitted.
+Parent sole integrator/publisher. Existing halfhour collector
+`fa2b4824-f17d-415d-8923-30102f3f4683` retains completion ownership;
+total20min/stale8min and all wrapper-owned outputs remain untouched.
+
+Closure: `lsof -nP -iTCP:5293 -sTCP:LISTEN` identified owned IPv4 listener
+PID26786; `kill -TERM 26786` stopped it (server exit143, intentional).
+The same lsof check then returned exit1 with no listener. Its unrelated
+Time Machine SMB stat warning remains; an additional actual local TCP
+connection independently returned **ECONNREFUSED**:
+
+```sh
+node --input-type=module -e 'import net from "node:net"; const s=net.connect({host:"127.0.0.1",port:5293}); s.setTimeout(2000); s.on("connect",()=>{s.destroy();process.exitCode=1;console.error("FAIL: port5293 still accepts connections");}); s.on("error",e=>{if(e.code!=="ECONNREFUSED")throw e;console.log("PASS: port5293 ECONNREFUSED");}); s.on("timeout",()=>{s.destroy();process.exitCode=1;console.error("FAIL: indeterminate connection timeout");});'
+```
+
+Final tracked `src/public/tools/index/package/lock` diff against the exact base
+is empty; only this existing handoff and new experiment files are changed.
+The pre-existing untracked `node_modules` remains untouched by git operations.
+All browser jobs are finished, no executor or server is left running, no
+commit was made. Authoritative rejection:
+`framed/verdict.json`; authoritative real lifecycle:
+`lifecycle-identity/browser-lifecycle.json`.
+
 _Last updated: 2026-10-30_
 
 ## Dragon33: high-detail acquired static sculpture, research only
