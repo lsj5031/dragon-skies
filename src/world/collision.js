@@ -221,6 +221,7 @@ export function createCollision({
   // the complete rendered-triangle covers, never with an arbitrary small root.
   const posedBodies = new WeakSet(), posedPositions = new WeakMap();
   const poseTransactions = new WeakSet(), pendingPoses = new WeakMap();
+  const contactAdvancement = new WeakSet();
   const snapshotRig = object => {
     const restore = Object.entries(object).map(([key, value]) => {
       if (value?.clone && value?.copy) {
@@ -584,13 +585,58 @@ export function createCollision({
     }
     return t; // budget exhaustion is conservative rejection, not clearance
   };
+  // Distance to one convex triangle has a supporting plane at its closest
+  // point. Advance by directional closing speed, not total speed: a nearby
+  // floor must not block a separating/tangent path, nor mask a second wall.
+  // Test every triangle in the swept bounds; retain the existing skin,
+  // stop tolerance and iteration budget. Linear radius growth is included.
+  const contactFraction = (a, b, r, endRadius = r) => {
+    if (insideAbove(a)) return 0;
+    const v = b.clone().sub(a), dr = endRadius - r, reach = Math.max(r, endRadius) + .002;
+    const stamp = ++query, p = a.clone();
+    let fraction = 1;
+    const minX = Math.min(a.x,b.x)-reach, maxX = Math.max(a.x,b.x)+reach;
+    const minY = Math.min(a.y,b.y)-reach, maxY = Math.max(a.y,b.y)+reach;
+    const minZ = Math.min(a.z,b.z)-reach, maxZ = Math.max(a.z,b.z)+reach;
+    for (const [grid,size] of reach+v.length()<=4 ? localGrids : [[cells,cell]]) {
+      for (let x=Math.floor(minX/size);x<=Math.floor(maxX/size);x++)
+        for (let z=Math.floor(minZ/size);z<=Math.floor(maxZ/size);z++)
+          for (const tri of grid.get(key(x,z)) ?? []) {
+            if (tri[15] === stamp) continue;
+            tri[15] = stamp;
+            if (tri[13]>maxY || tri[14]<minY ||
+                Math.min(tri[0],tri[3],tri[6])>maxX || Math.max(tri[0],tri[3],tri[6])<minX ||
+                Math.min(tri[2],tri[5],tri[8])>maxZ || Math.max(tri[2],tri[5],tri[8])<minZ) continue;
+            let t=0;
+            for (let i=0;i<64;i++) {
+              p.copy(a).addScaledVector(v,t);
+              closestOnTri(tri,p.x,p.y,p.z,_q);
+              const nx=p.x-_q[0],ny=p.y-_q[1],nz=p.z-_q[2],d=Math.hypot(nx,ny,nz);
+              const gap=d-r-dr*t-.001;
+              if (gap<0 || d<1e-12) break;
+              const closing=dr-(nx*v.x+ny*v.y+nz*v.z)/d;
+              // The entire remaining segment is on this supporting plane's
+              // safe side, including a growing sphere's final radius.
+              if (closing<=0 || gap>=closing*(fraction-t)) { t=fraction; break; }
+              if (gap<1e-6) break;
+              // Stop on the clear side of the existing tolerance instead of
+              // rounding an exact planar hit into a tiny initial overlap.
+              t+=Math.max(0,gap-1e-6)/closing;
+            }
+            fraction=Math.min(fraction,t);
+            if (fraction===0) return 0;
+          }
+    }
+    return fraction;
+  };
   const projectPosedBody = (position, history) => {
     const proposed = position.clone().sub(history.position);
     const point = new THREE.Vector3(), delta = new THREE.Vector3();
     let fraction = 1;
     for (const s of history.covers) {
       point.copy(s.center).add(proposed);
-      fraction = Math.min(fraction, sweptFraction(s.center, point, s.r));
+      fraction = Math.min(fraction, contactAdvancement.has(posedPositions.get(position)) ?
+        contactFraction(s.center, point, s.r) : sweptFraction(s.center, point, s.r));
     }
     delta.copy(proposed).multiplyScalar(fraction - 1);
     position.add(delta);
@@ -855,7 +901,8 @@ export function createCollision({
         const s = worldCover[i], old = s.previous;
         if (!old) { newCoverHistory++; continue; }
         point.copy(s.center).add(offset);
-        if (sweptFraction(old.center, point, Math.max(old.r, s.r)) < 1 - 1e-7)
+        if ((contactAdvancement.has(f) ? contactFraction(old.center, point, old.r, s.r) :
+          sweptFraction(old.center, point, Math.max(old.r, s.r))) < 1 - 1e-7)
           solidSweepBlocked = true;
       }
       recovering ||= solidSweepBlocked || newCoverHistory > 0;
@@ -1019,11 +1066,16 @@ export function createCollision({
     projectSphere,
     protectObject,
     beginPose,
+    useContactAwareAdvancement: f => {
+      if (!poseTransactions.has(f)) throw Error('Accepted pose transactions are required');
+      contactAdvancement.add(f);
+      return () => contactAdvancement.delete(f);
+    },
     useAcceptedPoseTransaction: f => {
       if (!posedBodies.has(f) || !histories.get(f)?.covers)
         throw Error('Complete posed covers are required before enabling pose transactions');
       poseTransactions.add(f);
-      return () => { poseTransactions.delete(f); pendingPoses.delete(f); };
+      return () => { poseTransactions.delete(f); pendingPoses.delete(f); contactAdvancement.delete(f); };
     },
     // Caller owns this default-off trial and its lifetime. Registration requires
     // a real posed history; arrival invalidation restores the nominal fallback.
@@ -1032,7 +1084,7 @@ export function createCollision({
       posedBodies.add(f); posedPositions.set(f.position, f);
       return () => {
         posedBodies.delete(f); posedPositions.delete(f.position);
-        poseTransactions.delete(f); pendingPoses.delete(f);
+        poseTransactions.delete(f); pendingPoses.delete(f); contactAdvancement.delete(f);
       };
     },
     clipCamera,
