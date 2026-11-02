@@ -55,14 +55,17 @@ export function createSubjectCamera({ camera, sources }) {
     });
     view.position.copy(start); view.quaternion.copy(startQuaternion); view.updateMatrixWorld(true);
     const startFramed = framed();
-    let visibilityOrigin = null, visibilityResult = null;
+    let visibilityOrigin = null, visibilityResult = null, witness = 0;
     const visible = () => {
       if (visibilityOrigin?.equals(view.position)) return visibilityResult;
       visibilityOrigin = view.position.clone();
       let checked = 0;
-      for (const point of points) {
+      for (let n = 0; n < points.length; n++) {
+        const i = (witness + n) % points.length, point = points[i];
         checked++;
-        if (!unobstructed(view.position, point, .02)) return visibilityResult = { clear: false, checked };
+        if (!unobstructed(view.position, point, .02)) {
+          witness = i; return visibilityResult = { clear: false, checked };
+        }
       }
       return visibilityResult = { clear: true, checked };
     };
@@ -88,18 +91,55 @@ export function createSubjectCamera({ camera, sources }) {
     state.steps++; state.attempts = 0; state.complete = false; state.samples = points.length;
     state.queryLimit = Math.max(2048, 2 * (points.length + 1));
     state.deferred = false;
+    const advanceOrientation = position => {
+      orient(position);
+      view.quaternion.copy(startQuaternion.clone().rotateTowards(view.quaternion, Math.PI * Math.max(0, dt)));
+      view.updateMatrixWorld(true);
+      // Fit the bounded orientation that can actually be published.
+      view.position.add(new THREE.Vector3(0, 0, retreatToFit()).applyQuaternion(view.quaternion));
+      view.position.sub(start).clampLength(0, maxStep).add(start);
+      view.updateMatrixWorld(true);
+    };
+    let selection = null, recovery = null, rejection = null;
     let destination = goal ? target.clone().add(goal) : preferred.clone(), goalFailure = null;
+    const chooseStep = destination => {
+      const next = destination.clone().sub(start).clampLength(0, maxStep).add(start);
+      const candidates = [1, .5, 0].map(step => {
+      advanceOrientation(start.clone().lerp(next, step));
+      return { step, position: view.position.clone(), quaternion: view.quaternion.clone(), framed: framed() };
+    });
+    candidates.sort((a, b) => Number(b.framed) - Number(a.framed));
+    for (const candidate of candidates) {
+      const step = candidate.step;
+      view.position.copy(candidate.position); view.quaternion.copy(candidate.quaternion); view.updateMatrixWorld(true);
+      const atStart = view.position.equals(start);
+      if (!atStart && index.stats.queries - queriesBefore + points.length + 1 > state.queryLimit) {
+        state.deferred = true; rejection ??= 'query-budget'; continue;
+      }
+      const candidatePath = atStart || pathClear(view.position);
+      if (!candidatePath) { rejection ??= 'scenery-contact'; continue; }
+      if (startFramed && !framed()) { rejection ??= 'preserve-framing'; continue; }
+      // Rotation cannot change a ray to an endpoint. At this exact origin the
+      // current update already measured these same posed points and scenery.
+      const candidateVisibility = atStart ? startVisibility : visible();
+      if (!candidateVisibility.clear) {
+        recovery ??= { position: view.position.clone(), quaternion: view.quaternion.clone(), visibility: candidateVisibility, step };
+        rejection ??= 'preserve-visibility'; continue;
+      }
+      selection = { position: view.position.clone(), quaternion: view.quaternion.clone(), visibility: candidateVisibility, step };
+      goalFailure = null; return true;
+    }
+      goalFailure = rejection ?? 'subject-occlusion'; return false;
+    };
     const testGoal = position => {
-      // Reserve this goal and the mandatory bounded pose, not every optional
-      // fallback. Reserving all fallbacks here can starve a reachable goal.
-      if (index.stats.queries - queriesBefore + 2 * (points.length + 1) > state.queryLimit) {
+      // Only the bounded pose is published. A distant goal supplies direction,
+      // not visibility or contact authority over that actual rendered pose.
+      if (index.stats.queries - queriesBefore + points.length + 1 > state.queryLimit) {
         state.deferred = true; goalFailure = 'query-budget'; return null;
       }
       state.attempts++; fit(position);
       if (!framed()) { goalFailure = 'goal-framing'; return false; }
-      if (!pathClear(position)) { goalFailure = 'scenery-contact'; return false; }
-      if (!visible().clear) { goalFailure = 'subject-occlusion'; return false; }
-      goalFailure = null; return true;
+      goalFailure = null; return chooseStep(position);
     };
     if (!testGoal(destination)) {
       goal = null;
@@ -122,44 +162,10 @@ export function createSubjectCamera({ camera, sources }) {
       if (found) goal = destination.clone().sub(target);
       else destination.copy(start);
     }
-    const next = destination.clone().sub(start).clampLength(0, maxStep).add(start);
-    const advanceOrientation = position => {
-      orient(position);
-      view.quaternion.copy(startQuaternion.clone().rotateTowards(view.quaternion, Math.PI * Math.max(0, dt)));
-      view.updateMatrixWorld(true);
-      // Fit the bounded orientation that can actually be published.
-      view.position.add(new THREE.Vector3(0, 0, retreatToFit()).applyQuaternion(view.quaternion));
-      view.position.sub(start).clampLength(0, maxStep).add(start);
-      view.updateMatrixWorld(true);
-    };
-    let visibility = startVisibility, accepted = false, fraction = 0, rejection = goalFailure, clearPath = true;
-    // A feasible endpoint does not make every intermediate view feasible.
-    // Preserve each already-satisfied constraint; an infeasible starting view
-    // may still recover, but is never labelled complete until both gates pass.
-    const candidates = [1, .5, 0].map(step => {
-      advanceOrientation(start.clone().lerp(next, step));
-      return { step, position: view.position.clone(), quaternion: view.quaternion.clone(), framed: framed() };
-    });
-    candidates.sort((a, b) => Number(b.framed) - Number(a.framed));
-    for (const candidate of candidates) {
-      const step = candidate.step;
-      view.position.copy(candidate.position); view.quaternion.copy(candidate.quaternion); view.updateMatrixWorld(true);
-      const atStart = view.position.equals(start);
-      if (!atStart && index.stats.queries - queriesBefore + points.length + 1 > state.queryLimit) {
-        state.deferred = true; rejection ??= 'query-budget'; continue;
-      }
-      const candidatePath = atStart || pathClear(view.position);
-      if (!candidatePath) { rejection ??= 'scenery-contact'; continue; }
-      if (startFramed && !framed()) { rejection ??= 'preserve-framing'; continue; }
-      // Rotation cannot change a ray to an endpoint. At this exact origin the
-      // current update already measured these same posed points and scenery.
-      const candidateVisibility = atStart ? startVisibility : visible();
-      if (startVisibility.clear && !candidateVisibility.clear) { rejection ??= 'preserve-visibility'; continue; }
-      visibility = candidateVisibility; clearPath = candidatePath; accepted = true; fraction = step; break;
-    }
-    if (!accepted) {
-      view.position.copy(start); view.quaternion.copy(startQuaternion); view.updateMatrixWorld(true);
-    }
+    const chosen = selection ?? recovery;
+    const visibility = chosen?.visibility ?? startVisibility, fraction = chosen?.step ?? 0, clearPath = true;
+    view.position.copy(chosen?.position ?? start); view.quaternion.copy(chosen?.quaternion ?? startQuaternion);
+    view.updateMatrixWorld(true);
     Object.assign(state, { complete: framed() && visibility.clear, checked: visibility.checked,
       framed: framed(), visible: visibility.clear, recovering: !startFramed || !startVisibility.clear,
       held: fraction === 1 ? goalFailure : rejection, clearPath, fraction,
