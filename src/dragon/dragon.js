@@ -1733,7 +1733,7 @@ export class Dragon {
   /**
    * After update(dt, { captureEvaluation: true }) and caller acceptance, capture
    * an owned endpoint evaluator. Membranes, fingers, leading bones, tendons and
-   * wing claws are recomputed; other meshes are snapshots, NOT a flight/
+   * wing claws and leg tubes are recomputed; other meshes are snapshots, NOT a flight/
    * support replay or intra-tick path.
    */
   captureEvaluation() {
@@ -1768,10 +1768,11 @@ export class Dragon {
       triangleCount += count;
     });
     const metadata = Object.freeze({ time: pose.time, dt: pose.dt, controls: pose.controls,
+      legSupportApplied: pose.legSupportApplied,
       rootPosition: Object.freeze(this.flight.position.toArray()),
       rootQuaternion: Object.freeze(this.flight.quaternion.toArray()),
       meshes: Object.freeze(meshes), triangleCount,
-      scope: 'Captured endpoint inputs: membranes, wing tubes and claws, other geometry snapshots; no trajectory' });
+      scope: 'Wing evaluation and leg tubes from owned post-support joints; other snapshots, no support/root replay' });
     // First argument overrides named membrane options. Scoped wingControls uses
     // one pose for membranes, wing tubes and claws; fingerControls remains finger-only.
     return Object.freeze({ metadata, evaluate(membraneOptions = {}, options = {}) {
@@ -1780,9 +1781,21 @@ export class Dragon {
           throw new TypeError(`Expected a captured membrane mesh name, not whole-actor control: ${key}`);
       }
       for (const key of Object.keys(options)) {
-        if (!['fingerControls', 'wingControls'].includes(key))
-          throw new TypeError(`Only scoped fingerControls or wingControls are supported: ${key}`);
+        if (!['fingerControls', 'wingControls', 'legControls'].includes(key))
+          throw new TypeError(`Only scoped fingerControls, wingControls or legControls are supported: ${key}`);
       }
+      if (options.legControls !== undefined) {
+        if (!options.legControls || typeof options.legControls !== 'object' || Array.isArray(options.legControls))
+          throw new TypeError('legControls must be a controls object');
+        if (options.wingControls || options.fingerControls || Object.keys(membraneOptions).length)
+          throw new TypeError('legControls cannot be mixed with other scoped overrides');
+        if (pose.legSupportApplied)
+          throw new TypeError('Leg controls require inactive support fitting; captured fitted joints remain evaluable');
+        for (const key of Object.keys(options.legControls))
+          if (!['frontLegTuck', 'hindLegTuck', 'frontLegReach'].includes(key))
+            throw new TypeError(`Unsupported scoped leg control: ${key}`);
+      }
+      const legPose = options.legControls ? pose.rigEvaluation(options.legControls) : null;
       if (options.wingControls !== undefined && (!options.wingControls ||
         typeof options.wingControls !== 'object' || Array.isArray(options.wingControls)))
         throw new TypeError('wingControls must be a controls object');
@@ -1807,7 +1820,9 @@ export class Dragon {
       for (const record of records) {
         const claw = record.claw ? evaluateWingClaw(record.claw, basePose.wings[record.claw.side]) : null;
         const geometry = claw?.geometry ?? (record.tube
-          ? evaluateWingTube(record.tube,
+          ? record.tube.kind === 'leg'
+            ? evaluateLegTube(record.tube, legPose?.legs[record.tube.leg].joints ?? record.tube.joints)
+            : evaluateWingTube(record.tube,
             (record.tube.kind === 'finger' ? rigPose : basePose).wings[record.tube.side], controls)
           : record.evaluate?.(membraneOptions[record.name],
             targets?.[record.membrane.side][record.membrane.arm ? 1 : 0]));
@@ -1824,7 +1839,7 @@ export class Dragon {
     } });
   }
 
-  _supportPose(j, dt) {
+  _supportPose(j, dt, captured = null) {
     const f = this.flight;
     const height = f.collision?.contactHeight ? (x, z) => f._groundAt(x, z) : null;
     // Arrival breaks pose continuity; ordinary takeoff keeps its smooth release.
@@ -1836,6 +1851,7 @@ export class Dragon {
     this._supportBlend = (this._supportBlend ?? 0) +
       ((f.perched ? 1 : 0) - (this._supportBlend ?? 0)) * (1 - Math.exp(-8 * dt));
     if (this._supportBlend < 1e-5) return;
+    if (captured) captured.legSupportApplied = true;
     // Load the forelimb sockets down the chest wall. In the airborne rig the
     // tucked shoulder sits high inside the torso; retaining that socket while
     // standing makes the short forelimb unable to clear the keel at full reach.
@@ -1907,7 +1923,7 @@ export class Dragon {
 
   _applyPose(dt, captureEvaluation = false) {
     this._poseEvaluation = null;
-    const captured = captureEvaluation ? { membranes: new Map(), tubes: new Map(), claws: new Map(),
+    const captured = captureEvaluation ? { membranes: new Map(), tubes: new Map(), claws: new Map(), legSupportApplied: false,
       rigEvaluation: this.rig.captureEvaluation(this.flight.controls, this.flight.t), time: this.flight.t, dt,
       controls: Object.freeze({ ...this.flight.controls }) } : null;
     const state = this.flight.state ?? { position: this.flight.position, quaternion: this.flight.quaternion, speed: this.flight.speed };
@@ -1917,7 +1933,7 @@ export class Dragon {
     const pivot = _posePivot.copy(this._chestOffset).applyQuaternion(state.quaternion);
     this.group.position.copy(state.position).sub(pivot);
     this.group.quaternion.copy(state.quaternion);
-    this._supportPose(j, dt);
+    this._supportPose(j, dt, captured);
 
     // ---------------------------------------------------------- body tube
     const R = this.rig.rings;
@@ -2039,7 +2055,7 @@ export class Dragon {
         };
         w.lead.set(leadPts, leadOpts);
       }
-      if (captured) captured.tubes.set(w.lead.geometry, captureWingTube(w.lead,
+      if (captured) captured.tubes.set(w.lead.geometry, captureTube(w.lead,
         fine ? this._leadOpts24 : this._leadOpts9, { side: s, kind: 'leading', fine }));
 
       const fingerOpts = fine
@@ -2058,7 +2074,7 @@ export class Dragon {
         w.fingers[f].set(pts, fingerOpts);
         if (captured) {
           const tube = w.fingers[f];
-          captured.tubes.set(tube.geometry, captureWingTube(tube, fingerOpts,
+          captured.tubes.set(tube.geometry, captureTube(tube, fingerOpts,
             { side: s, kind: 'finger', finger: f, fine }));
         }
       }
@@ -2104,7 +2120,7 @@ export class Dragon {
         };
         w.tendon.set(seam, tendonOpts);
         if (captured) captured.tubes.set(w.tendon.geometry,
-          captureWingTube(w.tendon, tendonOpts, { side: s, kind: 'tendon', fine }));
+          captureTube(w.tendon, tendonOpts, { side: s, kind: 'tendon', fine }));
       }
 
       writeWingClaw(w.claw, jw, fine);
@@ -2122,23 +2138,9 @@ export class Dragon {
     for (let i = 0; i < 4; i++) {
       const leg = this.legs[i];
       const jl = j.legs[i];
-      const [hip, knee, ankle, paw] = jl.joints;
+      const paw = jl.joints[3];
       if (fine) {
-        // Root the upper limb inside the pectoral/pelvic torso wall (|x| + r < 0.24)
-        // and curve over a muscular shoulder/haunch dome through the anatomical hip
-        // so no flat cylinder cap is ever exposed outside the flank.
-        if (i < 2) {
-          _legCtrl6[0].set(hip.x * 0.45, hip.y + 0.14, hip.z - 0.01);
-          _legCtrl6[1].set(hip.x * 0.68, hip.y + 0.08, hip.z - 0.01);
-        } else {
-          _legCtrl6[0].set(hip.x * 0.36, hip.y + 0.24, hip.z - 0.02);
-          _legCtrl6[1].set(hip.x * 0.76, hip.y + 0.11, hip.z - 0.01);
-        }
-        _legCtrl6[2].copy(hip);
-        _legCtrl6[3].copy(knee);
-        _legCtrl6[4].copy(ankle);
-        _legCtrl6[5].copy(paw);
-        const pts = sampleSegments(_legCtrl6, _LEG_SEG_STEPS, 0.24, _legPts18);
+        const pts = legPath(jl.joints, i, true, _legCtrl6, _legPts18);
         const legOpts = i < 2
           ? (this._legOptsForeFine ??= {
               radii: _LEG_RR_FORE_FINE, radiiY: _LEG_RRY_FORE_FINE,
@@ -2153,6 +2155,7 @@ export class Dragon {
               stripe: _LEG_STRIPE_FINE,
             });
         leg.tube.set(pts, legOpts);
+        if (captured) captured.tubes.set(leg.tube.geometry, captureLegTube(leg.tube, legOpts, jl, i, fine));
         const toeScale = i < 2 ? 0.78 : 1.08;
         const toeOpts = i < 2
           ? (this._toeOptsFore ??= {
@@ -2182,7 +2185,7 @@ export class Dragon {
           leg.claws[k].scale.setScalar(i < 2 ? 0.75 : 1.1);
         }
       } else {
-        const pts = resample(jl.joints, 8, _legPts8);
+        const pts = legPath(jl.joints, i, false, _legCtrl6, _legPts8);
         const legOpts = i < 2
           ? (this._legOptsForeCoarse ??= {
               radii: _LEG_RR_FORE_COARSE, radiiY: _LEG_RRY_FORE_COARSE,
@@ -2195,6 +2198,7 @@ export class Dragon {
               stripe: _LEG_STRIPE_COARSE,
             });
         leg.tube.set(pts, legOpts);
+        if (captured) captured.tubes.set(leg.tube.geometry, captureLegTube(leg.tube, legOpts, jl, i, fine));
         for (let k = 0; k < 3; k++) {
           const cj = jl.claws[k];
           const splay = (k - 1) * 0.22;
@@ -2284,7 +2288,7 @@ function tendonPath(wing, normal, out) {
   return seam;
 }
 
-function captureWingTube(tube, options, family) {
+function captureTube(tube, options, family) {
   // Materialize the live instance's ramp now; never retain its closure.
   const ramp = options.ramp ? Array.from({ length: tube.rings },
     (_, k) => options.ramp(k).map(([at, color]) => [at, color.clone()])) : null;
@@ -2293,7 +2297,7 @@ function captureWingTube(tube, options, family) {
       capStart: tube.capStart, capEnd: tube.capEnd },
     options: { radii: options.radii.slice(), radiiY: options.radiiY.slice(),
       top: options.top.clone(), side: options.side.clone(), belly: options.belly.clone(),
-      stripe: options.stripe.slice(), ramp: ramp ? k => ramp[k] : undefined },
+      stripe: options.stripe.slice(), flatten: options.flatten?.slice(), ramp: ramp ? k => ramp[k] : undefined },
     uv: tube.geometry.attributes.uv.clone(), index: tube.geometry.index.clone() };
 }
 
@@ -2311,6 +2315,36 @@ function evaluateWingTube(captured, wing, controls) {
   const options = { ...captured.options, stripe: captured.options.stripe.slice() };
   if (captured.kind === 'leading') writeLeadingStripe(options.stripe, controls.flapPhase, captured.fine);
   tube.set(points, options);
+  return tube.geometry;
+}
+
+function legPath(joints, leg, fine, control, out) {
+  if (!fine) return resample(joints, 8, out);
+  const [hip, knee, ankle, paw] = joints;
+  // Bury the upper root inside the pectoral/pelvic wall, preserving its dome.
+  if (leg < 2) {
+    control[0].set(hip.x * 0.45, hip.y + 0.14, hip.z - 0.01);
+    control[1].set(hip.x * 0.68, hip.y + 0.08, hip.z - 0.01);
+  } else {
+    control[0].set(hip.x * 0.36, hip.y + 0.24, hip.z - 0.02);
+    control[1].set(hip.x * 0.76, hip.y + 0.11, hip.z - 0.01);
+  }
+  control[2].copy(hip); control[3].copy(knee);
+  control[4].copy(ankle); control[5].copy(paw);
+  return sampleSegments(control, _LEG_SEG_STEPS, 0.24, out);
+}
+
+function captureLegTube(tube, options, leg, index, fine) {
+  return captureTube(tube, options, { kind: 'leg', leg: index, fine,
+    joints: leg.joints.map(point => point.clone()) });
+}
+
+function evaluateLegTube(captured, joints) {
+  const tube = new Tube(captured.layout);
+  tube.geometry.setAttribute('uv', captured.uv.clone());
+  tube.geometry.setIndex(captured.index.clone());
+  const control = Array.from({ length: 6 }, () => new THREE.Vector3());
+  tube.set(legPath(joints, captured.leg, captured.fine, control, []), captured.options);
   return tube.geometry;
 }
 
