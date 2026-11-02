@@ -1723,10 +1723,67 @@ export class Dragon {
   /** re-run the rig + mesh writes at the current control values */
   repose(dt = 1 / 120) { this._applyPose(dt); }
 
-  update(dt) {
+  update(dt, { captureEvaluation = false } = {}) {
+    this._poseEvaluation = null;
     const state = this.flight.update(dt);
-    this._applyPose(dt);
+    this._applyPose(dt, captureEvaluation);
     return state;
+  }
+
+  /**
+   * After update(dt, { captureEvaluation: true }) and caller acceptance, capture
+   * an owned endpoint evaluator. Membranes are recomputed; other meshes are
+   * accepted-geometry snapshots, NOT a flight/support replay or intra-tick path.
+   */
+  captureEvaluation() {
+    const pose = this._poseEvaluation;
+    if (!pose) throw new Error('Capture requires update(dt, { captureEvaluation: true })');
+    const matrices = new Map(), records = [], meshes = [];
+    const matrixFor = node => {
+      if (matrices.has(node)) return matrices.get(node);
+      const matrix = !node.matrixWorldAutoUpdate ? node.matrixWorld.clone()
+        : node.matrixAutoUpdate
+          ? new THREE.Matrix4().compose(node.position, node.quaternion, node.scale)
+          : node.matrix.clone();
+      if (node.matrixWorldAutoUpdate && node.parent) matrix.premultiply(matrixFor(node.parent));
+      matrices.set(node, matrix);
+      return matrix;
+    };
+    let triangleCount = 0;
+    this.group.traverseVisible(node => {
+      if (!node.isMesh) return;
+      const geometry = node.geometry, evaluate = pose.membranes.get(geometry);
+      const position = evaluate ? null : geometry.attributes.position.clone();
+      const index = geometry.index?.clone() ?? null, matrix = matrixFor(node);
+      const count = (index?.count ?? geometry.attributes.position.count) / 3;
+      records.push({ evaluate, position, index, matrix, name: node.name });
+      meshes.push(Object.freeze({ name: node.name, firstTriangle: triangleCount,
+        triangleCount: count, ownership: evaluate ? 'membrane-recomputed' : 'accepted-snapshot',
+        matrixWorld: Object.freeze(matrix.elements.slice()) }));
+      triangleCount += count;
+    });
+    const metadata = Object.freeze({ time: pose.time, dt: pose.dt, controls: pose.controls,
+      rootPosition: Object.freeze(this.flight.position.toArray()),
+      rootQuaternion: Object.freeze(this.flight.quaternion.toArray()),
+      meshes: Object.freeze(meshes), triangleCount,
+      scope: 'Captured endpoint inputs: membrane evaluation, non-membrane geometry snapshots; no trajectory' });
+    // Overrides are membrane options keyed by captured mesh name, not a replay
+    // of flight controls, rib pose, support, or the non-membrane meshes.
+    return Object.freeze({ metadata, evaluate(membraneOptions = {}) {
+      const worldTriangles = new Float64Array(triangleCount * 9), v = new THREE.Vector3();
+      let at = 0;
+      for (const record of records) {
+        const geometry = record.evaluate?.(membraneOptions[record.name]);
+        const position = geometry?.attributes.position ?? record.position;
+        const index = geometry ? geometry.index : record.index;
+        for (let i = 0; i < (index?.count ?? position.count); i++) {
+          v.fromBufferAttribute(position, index ? index.getX(i) : i).applyMatrix4(record.matrix);
+          worldTriangles[at++] = v.x; worldTriangles[at++] = v.y; worldTriangles[at++] = v.z;
+        }
+        geometry?.dispose();
+      }
+      return { worldTriangles, metadata };
+    } });
   }
 
   _supportPose(j, dt) {
@@ -1810,7 +1867,10 @@ export class Dragon {
     }
   }
 
-  _applyPose(dt) {
+  _applyPose(dt, captureEvaluation = false) {
+    this._poseEvaluation = null;
+    const captured = captureEvaluation ? { membranes: new Map(), time: this.flight.t, dt,
+      controls: Object.freeze({ ...this.flight.controls }) } : null;
     const state = this.flight.state ?? { position: this.flight.position, quaternion: this.flight.quaternion, speed: this.flight.speed };
     const j = this.rig.pose(this.flight.controls, this.flight.t);
 
@@ -1992,6 +2052,7 @@ export class Dragon {
       o.sag = (0.22 + 0.10 * c.flapAmp + 0.30 * c.flapAmp * Math.max(0, Math.sin(c.flapPhase + Math.PI))) * (1 - 0.97 * folded);
       o.scallop = 0.15 * (1 - 0.85 * folded);
       o.lagFrac = this.rig.j.wings[s].lagFrac;
+      if (captured) captured.membranes.set(w.mem.geometry, w.mem.captureEvaluation(jw.ribPoints, o, dt));
       w.mem.update(jw.ribPoints, o, dt);
 
       const oa = this._memArmOpts ??= {
@@ -2008,21 +2069,20 @@ export class Dragon {
       oa.sag = o.sag * 0.90;
       oa.ripple = 0.13 * (1 - 0.96 * folded);
       oa.lagFrac = null;
+      if (captured) {
+        const evaluate = w.memArm.captureEvaluation(jw.armRibs, oa, dt);
+        const { totalCols, spans } = w.memArm;
+        captured.membranes.set(w.memArm.geometry, overrides => {
+          const geometry = evaluate(overrides);
+          retractArmRoot(geometry, totalCols, spans);
+          return geometry;
+        });
+      }
       w.memArm.update(jw.armRibs, oa, dt);
       // The innermost arm-sheet edge used to project beyond the torso as a
       // pale point below the humerus. Retract that existing edge into the
       // flank, leaving the distal arm and wrist/fan boundary untouched.
-      const armPos = w.memArm.geometry.attributes.position;
-      for (let col = 0; col < w.memArm.totalCols; col++) {
-        for (let row = 0; row < 3; row++) {
-          const at = col * w.memArm.spans + row;
-          const root = 1 - smoothstep(0, 0.14, row / (w.memArm.spans - 1));
-          armPos.setX(at, armPos.getX(at) * (1 - 0.28 * root));
-        }
-      }
-      armPos.needsUpdate = true;
-      w.memArm.geometry.computeVertexNormals();
-      w.memArm.geometry.computeBoundingSphere();
+      retractArmRoot(w.memArm.geometry, w.memArm.totalCols, w.memArm.spans);
 
       // the seam tendon, riding in the sheet on the shared wrist -> hip edge
       if (w.tendon) {
@@ -2146,6 +2206,7 @@ export class Dragon {
         }
       }
     }
+    this._poseEvaluation = captured;
   }
 
   /** mean up-normal of a wing, used to keep the bones on the top surface */
@@ -2162,6 +2223,20 @@ export class Dragon {
   get state() { return this.flight.state ?? { position: this.flight.position, quaternion: this.flight.quaternion, speed: this.flight.speed, roll: this.flight.roll, pitch: this.flight.pitch }; }
   flapBurst() { this.flight.flapBurst(); }
   newMood() { this.flight.reseed(this.flight.seed + 3.77); }
+}
+
+function retractArmRoot(geometry, totalCols, spans) {
+  const armPos = geometry.attributes.position;
+  for (let col = 0; col < totalCols; col++) {
+    for (let row = 0; row < 3; row++) {
+      const at = col * spans + row;
+      const root = 1 - smoothstep(0, 0.14, row / (spans - 1));
+      armPos.setX(at, armPos.getX(at) * (1 - 0.28 * root));
+    }
+  }
+  armPos.needsUpdate = true;
+  geometry.computeVertexNormals();
+  geometry.computeBoundingSphere();
 }
 
 /** orientation whose +Z is `z` and whose +Y is `y` projected off it */
