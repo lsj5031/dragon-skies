@@ -1681,8 +1681,8 @@ export class Dragon {
 
   /**
    * After update(dt, { captureEvaluation: true }) and caller acceptance, capture
-   * an owned endpoint evaluator. Wing, limb and head articulation writers are
-   * reevaluated; other meshes are snapshots, NOT flight/support/intra-tick replay.
+   * an owned endpoint evaluator. Crest, wing, limb and head writers are rerun;
+   * the body template and parent frames are NOT spine/flight/support/intra-tick replay.
    */
   captureEvaluation() {
     const pose = this._poseEvaluation;
@@ -1706,6 +1706,7 @@ export class Dragon {
       const geometry = node.geometry, membrane = pose.membranes.get(geometry), evaluate = membrane?.evaluate;
       const tube = pose.tubes.get(geometry);
       const neck = pose.neck?.geometry === geometry ? pose.neck.evaluate : null;
+      const crest = pose.crest?.geometry === geometry ? pose.crest.evaluate : null;
       const claw = pose.claws.has(node) ? { ...pose.claws.get(node), name: node.name,
         geometry: geometry.clone(), parentMatrix: matrixFor(node.parent) } : null;
       const oral = pose.oral?.names.get(geometry);
@@ -1717,12 +1718,12 @@ export class Dragon {
         localMatrix: new THREE.Matrix4().compose(node.position, node.quaternion, node.scale),
         pivotPosition: this.jawPivot.position.clone(), pivotRotation: this.jawPivot.rotation.clone(),
         pivotScale: this.jawPivot.scale.clone(), parentMatrix: matrixFor(this.jawPivot.parent) } : null;
-      const position = evaluate || tube || claw || jaw || oral || head || neck ? null : geometry.attributes.position.clone();
+      const position = evaluate || tube || claw || jaw || oral || head || neck || crest ? null : geometry.attributes.position.clone();
       const index = geometry.index?.clone() ?? null, matrix = matrixFor(node);
       const count = (index?.count ?? geometry.attributes.position.count) / 3;
-      records.push({ evaluate, membrane, tube, claw, jaw, oral, head, neck, position, index, matrix, name: node.name });
+      records.push({ evaluate, membrane, tube, claw, jaw, oral, head, neck, crest, position, index, matrix, name: node.name });
       meshes.push(Object.freeze({ name: node.name, firstTriangle: triangleCount,
-        triangleCount: count, ownership: neck ? 'neck-stitch-recomputed' : evaluate ? 'membrane-recomputed'
+        triangleCount: count, ownership: crest ? 'crest-recomputed' : neck ? 'neck-stitch-recomputed' : evaluate ? 'membrane-recomputed'
           : oral ? 'oral-recomputed' : jaw ? 'jaw-rigid-recomputed'
           : head ? 'upper-head-recomputed'
           : tube ? `${tube.kind}-recomputed` : claw ? (claw.kind === 'foot' ? 'foot-claw-recomputed' : 'wing-claw-recomputed') : 'accepted-snapshot',
@@ -1735,20 +1736,27 @@ export class Dragon {
       rootQuaternion: Object.freeze(this.flight.quaternion.toArray()),
       meshes: Object.freeze(meshes), triangleCount,
       scope: headFrame
-        ? 'Wing/limb/head and exact neck stitching; pre-stitch body template and crest frozen, no spine/root/support replay'
-        : 'Wing/limb evaluation; nonprocedural head snapshots, no support/root replay' });
+        ? 'Crest/wing/limb/head writers and exact neck stitching; pre-stitch body template frozen, no spine/root/support replay'
+        : 'Crest/wing/limb evaluation; nonprocedural head snapshots, no spine/support/root replay' });
     // First argument overrides named membrane options. Scoped wingControls uses
     // one pose for membranes, wing tubes and claws; fingerControls remains finger-only.
     // headControls also reruns exact neck stitching on an owned pre-stitch body template.
+    // crestInputs supplies explicit spine positions/frames/profile to the crest ONLY,
+    // not a general spine control: body, wings and accepted parent frames stay frozen.
     return Object.freeze({ metadata, evaluate(membraneOptions = {}, options = {}) {
       for (const key of Object.keys(membraneOptions)) {
         if (!records.some(r => r.evaluate && r.name === key))
           throw new TypeError(`Expected a captured membrane mesh name, not whole-actor control: ${key}`);
       }
       for (const key of Object.keys(options)) {
-        if (!['fingerControls', 'wingControls', 'legControls', 'jawControls', 'headControls'].includes(key))
-          throw new TypeError(`Only scoped fingerControls, wingControls, legControls, jawControls or headControls are supported: ${key}`);
+        if (!['fingerControls', 'wingControls', 'legControls', 'jawControls', 'headControls', 'crestInputs'].includes(key))
+          throw new TypeError(`Only scoped fingerControls, wingControls, legControls, jawControls, headControls or crestInputs are supported: ${key}`);
       }
+      if (options.crestInputs !== undefined &&
+        (Object.keys(options).length !== 1 || Object.keys(membraneOptions).length))
+        throw new TypeError('crestInputs cannot be mixed with other scoped overrides');
+      const crestInputs = options.crestInputs === undefined ? undefined
+        : copyCrestInputs(options.crestInputs, pose.crest.rings);
       if (options.headControls !== undefined) {
         if (!options.headControls || typeof options.headControls !== 'object' || Array.isArray(options.headControls))
           throw new TypeError('headControls must be a controls object');
@@ -1811,7 +1819,7 @@ export class Dragon {
         const jaw = record.jaw ? evaluateJaw(record.jaw, jawValue, headMatrix ?? record.jaw.parentMatrix) : null;
         const headGeometry = record.head?.geometry?.clone();
         if (headGeometry) headGeometry.name = record.name;
-        const geometry = record.neck ? record.neck(neckHead) : jaw?.geometry ?? (record.oral ? oralGeometries[record.oral] : null) ?? headGeometry ?? claw?.geometry ?? (record.tube
+        const geometry = record.crest ? record.crest(crestInputs) : record.neck ? record.neck(neckHead) : jaw?.geometry ?? (record.oral ? oralGeometries[record.oral] : null) ?? headGeometry ?? claw?.geometry ?? (record.tube
           ? record.tube.kind === 'leg'
             ? evaluateLegTube(record.tube, legPose?.legs[record.tube.leg].joints ?? record.tube.joints)
             : record.tube.kind === 'toe'
@@ -1968,31 +1976,11 @@ export class Dragon {
       this._neckPoint, this._neckNormal);
 
     // ---------------------------------------------------------- dorsal blades
-    const count = this.spikes.count;
-    for (let i = 0; i < count; i++) {
-      const u = 1 + (i / Math.max(1, count - 1)) * (R - 3);
-      const k0 = Math.floor(u), k1 = Math.min(R - 1, k0 + 1), fr = u - k0;
-      const p0 = j.body[Math.max(0, k0 - 1)], p1 = j.body[k0], p2 = j.body[k1], p3 = j.body[Math.min(R - 1, k1 + 1)];
-      const b = this._spikeBases[i];
-      catmullVec3(p0, p1, p2, p3, fr, b);
-      const up = this._spikeDirs[i].copy(j.bodyUp[k0]).lerp(j.bodyUp[k1], fr).normalize();
-      this._spikeAcross[i].copy(j.bodySide[k0]).lerp(j.bodySide[k1], fr).normalize();
-      const tang = _tmpTang.copy(j.bodyTangent[k0]).lerp(j.bodyTangent[k1], fr).normalize();
-      const t = u / (R - 1);
-      const ry = lerpArr(this._prof.radiiY, k0, k1, fr);
-      b.addScaledVector(up, ry * 0.93);
-      const lean = 0.62;
-      up.multiplyScalar(1 - lean * 0.4).addScaledVector(tang, -lean).normalize();
-      const crest = Math.exp(-Math.pow((t - 0.78) / 0.30, 2))
-        + 0.62 * Math.exp(-Math.pow((t - 0.22) / 0.26, 2))
-        + 0.46 * Math.exp(-Math.pow((t - 0.50) / 0.22, 2));
-      const jitter = 1 + 0.14 * Math.sin(i * 2.399) + 0.07 * Math.sin(i * 5.13);
-      const want = (0.026 + 0.070 * crest) * (1 - 0.30 * Math.max(0, t - 0.45)) * jitter;
-      this._spikeH[i] = Math.min(want, ry * 1.15);
-      this._spikeW[i] = Math.min(this._spikeH[i] * 1.45, 0.175);
-    }
-    this.spikes.set(this._spikeBases, this._spikeDirs, this._spikeAcross,
-      this._spikeH, this._spikeW, this._spikeCol, this._spikeTip);
+    if (captured) captured.crest = { geometry: this.spikes.geometry, rings: R,
+      evaluate: captureCrestEvaluation(this.spikes, j, this._prof.radiiY, this._spikeCol, this._spikeTip) };
+    writeCrest(this.spikes, j, this._prof.radiiY, this._spikeCol, this._spikeTip, {
+      bases: this._spikeBases, dirs: this._spikeDirs, across: this._spikeAcross,
+      heights: this._spikeH, widths: this._spikeW, tangent: _tmpTang });
 
     // ---------------------------------------------------------- head
     if (captured && this.headAssetStatus === 'procedural') captured.headInputs = {
@@ -2409,6 +2397,77 @@ function writeJawPose(pivot, jaw) {
   pivot.rotation.x = jawAngle(jaw);
 }
 
+function writeCrest(spikes, j, radiiY, color, colorTip, work) {
+  const R = j.body.length;
+  const count = spikes.count;
+  for (let i = 0; i < count; i++) {
+    const u = 1 + (i / Math.max(1, count - 1)) * (R - 3);
+    const k0 = Math.floor(u), k1 = Math.min(R - 1, k0 + 1), fr = u - k0;
+    const p0 = j.body[Math.max(0, k0 - 1)], p1 = j.body[k0], p2 = j.body[k1], p3 = j.body[Math.min(R - 1, k1 + 1)];
+    const b = work.bases[i];
+    catmullVec3(p0, p1, p2, p3, fr, b);
+    const up = work.dirs[i].copy(j.bodyUp[k0]).lerp(j.bodyUp[k1], fr).normalize();
+    work.across[i].copy(j.bodySide[k0]).lerp(j.bodySide[k1], fr).normalize();
+    const tang = work.tangent.copy(j.bodyTangent[k0]).lerp(j.bodyTangent[k1], fr).normalize();
+    const t = u / (R - 1);
+    const ry = lerpArr(radiiY, k0, k1, fr);
+    b.addScaledVector(up, ry * 0.93);
+    const lean = 0.62;
+    up.multiplyScalar(1 - lean * 0.4).addScaledVector(tang, -lean).normalize();
+    const crest = Math.exp(-Math.pow((t - 0.78) / 0.30, 2))
+      + 0.62 * Math.exp(-Math.pow((t - 0.22) / 0.26, 2))
+      + 0.46 * Math.exp(-Math.pow((t - 0.50) / 0.22, 2));
+    const jitter = 1 + 0.14 * Math.sin(i * 2.399) + 0.07 * Math.sin(i * 5.13);
+    const want = (0.026 + 0.070 * crest) * (1 - 0.30 * Math.max(0, t - 0.45)) * jitter;
+    work.heights[i] = Math.min(want, ry * 1.15);
+    work.widths[i] = Math.min(work.heights[i] * 1.45, 0.175);
+  }
+  spikes.set(work.bases, work.dirs, work.across,
+    work.heights, work.widths, color, colorTip);
+}
+
+function copyCrestInputs(input, rings) {
+  const vectors = ['body', 'bodyUp', 'bodySide', 'bodyTangent'];
+  if (!input || typeof input !== 'object' || Array.isArray(input) ||
+    Object.keys(input).some(key => ![...vectors, 'radiiY'].includes(key)))
+    throw new TypeError('crestInputs requires explicit spine positions, frames and radiiY');
+  const owned = {};
+  for (const key of vectors) {
+    if (!Array.isArray(input[key]) || input[key].length !== rings)
+      throw new TypeError('crestInputs spine topology must match the captured rig');
+    owned[key] = Array.from(input[key], point => {
+      if (!point || !['x', 'y', 'z'].every(axis => Number.isFinite(point[axis])))
+        throw new TypeError('crestInputs requires finite spine vectors');
+      return new THREE.Vector3(point.x, point.y, point.z);
+    });
+  }
+  if (!Array.isArray(input.radiiY) || input.radiiY.length !== rings ||
+    !Array.from(input.radiiY).every(Number.isFinite))
+    throw new TypeError('crestInputs requires finite radiiY matching the captured rig');
+  owned.radiiY = input.radiiY.slice();
+  return owned;
+}
+
+function captureCrestEvaluation(spikes, j, radiiY, color, colorTip) {
+  const owned = copyCrestInputs({ body: j.body, bodyUp: j.bodyUp, bodySide: j.bodySide,
+    bodyTangent: j.bodyTangent, radiiY }, j.body.length);
+  const template = spikes.geometry.clone(), local = spikes.local.slice();
+  const count = spikes.count, sides = spikes.sidesN, rings = spikes.ringsN;
+  const ownedColor = color.clone(), ownedTip = colorTip.clone();
+  return inputs => {
+    const source = inputs ?? owned;
+    const replay = new SpikeStrip(count, 'crest', { sides, rings });
+    replay.geometry.dispose();
+    replay.geo = replay.geometry = template.clone();
+    replay.geometry.name = 'crest';
+    replay.local = local.slice();
+    const vectors = () => Array.from({ length: count }, () => new THREE.Vector3());
+    const work = { bases: vectors(), dirs: vectors(), across: vectors(),
+      heights: new Array(count), widths: new Array(count), tangent: new THREE.Vector3() };
+    writeCrest(replay, source, source.radiiY, ownedColor, ownedTip, work);
+    return replay.geometry;
+  };
+}
 function writeNeckStitching(geometry, head, ports, rings, sides, blendRings,
   point = new THREE.Vector3(), normal = new THREE.Vector3()) {
   const neck = geometry.attributes;
