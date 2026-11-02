@@ -35,6 +35,7 @@ try{
   await page.evaluate(()=>__forestScene.load());d=await snapshot('loaded-'+i);assert.equal(d.state.status,'loaded',d.state.error);
   await page.evaluate(()=>__forestScene.show(false));assert.equal(await page.evaluate(()=>__forestScene.root.visible),false);
   await page.evaluate(()=>__forestScene.show(true));assert.equal(await page.evaluate(()=>__forestScene.root.visible),true);
+  if(process.argv.includes('--water'))await page.evaluate(()=>__forestScene.setWater(true));
   if(i===0){
    await page.evaluate(async()=>{
     const canvas=__forestScene.renderer.domElement,extension=__forestScene.renderer.getContext().getExtension('WEBGL_lose_context');
@@ -57,7 +58,17 @@ try{
   report.checks.push('render-layer HTTP/decode failure retains loaded base fallback');
   sliceFault='hold';await page.evaluate(async()=>{const p=__forestScene.loadRenderSlice();__forestScene.dispose();await p;});for(const r of held)await r.abort().catch(()=>{});held=[];await clean('slice-pending-off');report.checks.push('render-layer pending cancellation retains no late owner');
   sliceFault=undefined;await page.evaluate(()=>__forestScene.load());await page.evaluate(()=>__forestScene.setVolumeExcluded(true));await page.evaluate(()=>__forestScene.loadRenderSlice());d=await snapshot('render-quality-loaded');assert(d.state.renderSlice,d.state.error);
+  if(process.argv.includes('--water')){
+   await page.evaluate(()=>{__forestScene.setWater(true);window.waterOwner=__forestScene.water;__forestScene.setWater(false);if(!waterOwner.originalsIntact())throw Error('Original river material not restored');__forestScene.setWater(true);if(__forestScene.water!==waterOwner)throw Error('Water owner stacked on toggle');});
+   await snapshot('water-enabled');report.checks.push('water toggles idempotently and restores exact source materials');
+   await page.evaluate(async()=>{
+    const canvas=__forestScene.renderer.domElement,extension=__forestScene.renderer.getContext().getExtension('WEBGL_lose_context');
+    await new Promise((resolve,reject)=>{const timer=setTimeout(()=>reject(Error('Water context recovery timeout (60s)')),60000);canvas.addEventListener('webglcontextrestored',()=>{clearTimeout(timer);resolve();},{once:true});canvas.addEventListener('webglcontextlost',()=>setTimeout(()=>extension.restoreContext(),50),{once:true});extension.loseContext();});
+   });
+   assert(await page.evaluate(()=>__forestScene.state.water&&__forestScene.water!==window.waterOwner&&waterOwner.disposed));await snapshot('water-context-restored');report.checks.push('context restoration rebuilds owned reflection/depth resources');
+  }
   await page.evaluate(()=>__forestScene.setView('ground'));await clean('render-quality-disposed');assert(report.snapshots['render-quality-disposed'].disposed.instancedMeshes>0);report.checks.push('real render-quality layer and instance buffers dispose to zero baseline');
+  if(process.argv.includes('--water')){assert(await page.evaluate(()=>waterOwner.disposed));report.checks.push('water resources and original materials dispose with scene to zero texture baseline');}
   await page.evaluate(()=>__forestScene.load());await page.evaluate(()=>{window.pendingRender=__forestScene.loadRenderSlice();});
   await page.waitForFunction("__forestScene.state.renderSlicePhase==='parsing'",{polling:10,timeout:25000});
   await page.evaluate(async()=>{__forestScene.dispose();await window.pendingRender;});await clean('render-quality-parse-cancel');report.checks.push('actual render-quality parse cancellation releases decoded resources');

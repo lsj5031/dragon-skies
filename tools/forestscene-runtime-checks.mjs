@@ -18,6 +18,7 @@ try{
  report.firstRenderEpoch=Date.now()/1000;save();
  assert.equal(report.firstLoad.state.status,'loaded',report.firstLoad.state.error);
  async function capture(name){
+  if(process.argv.includes('--water'))name='water0908-'+name;
   const data=await page.evaluate(()=>__forestScene.capture());
   writeFileSync(resolve(out,name+'.png'),Buffer.from(data.split(',')[1],'base64'));
   report.captures.push({name,at:Date.now()/1000,view:await page.evaluate(()=>({camera:__forestScene.camera.position.toArray(),target:__forestScene.controls.target.toArray(),state:{...__forestScene.state}}))});save();
@@ -48,6 +49,16 @@ try{
   assert(await page.evaluate(()=>__forestScene.renderRoot.children.every(o=>o.isInstancedMesh)));assert(report.renderSlice.state.renderSliceSummary.batches<report.renderSlice.state.renderSliceSummary.sourceMeshes);
   report.checks.push('three original before/after pairs, camera/light/dragon/time exact');
   report.checks.push('shared InstancedMesh render owners, no proxy geometry');
+  if(process.argv.includes('--water')){
+   report.waterBefore=await page.evaluate(()=>__forestScene.inventory());
+   await page.evaluate(()=>{const a=__forestScene;window.riverRefs=[];a.root.traverse(o=>{if(o.isMesh&&[o.material].flat().some(m=>m.name==='river_flow'))riverRefs.push({o,material:o.material,geometry:o.geometry});});a.setWater(true);});
+   report.waterAfter=await page.evaluate(()=>__forestScene.inventory());assert(report.waterAfter.state.water);report.waterPairs={};
+   for(const v of views){await view(v);const after=await parity();assert.deepEqual(after,report.after[v.name]);report.waterPairs[v.name]={before:report.after[v.name],after};await capture(v.name+'-translated-after');}
+   await page.evaluate(()=>__forestScene.setWater(false));
+   assert(await page.evaluate(()=>riverRefs.every(r=>r.o.material===r.material&&r.o.geometry===r.geometry)));report.checks.push('water swaps only material on exact authored river geometry, reference identities restored');
+   await view(views[2]);await capture('above-restored-reference');
+   report.checks.push('three water before/after original pairs, matched camera/light/dragon/time');
+  }
   await page.evaluate(()=>__forestScene.showRenderSlice(false));await view(views[1]);await capture('orbit-layer-hidden');await page.evaluate(()=>__forestScene.showRenderSlice(true));
   report.checks.push('render layer hide/show retains original base and shared resources');
  }

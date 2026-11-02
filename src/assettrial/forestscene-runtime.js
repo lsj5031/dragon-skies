@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js';
 import {OrbitControls} from 'three/addons/controls/OrbitControls.js';
 import {instanceAuthoredRenderScene} from './forestscene-render-layer.js';
+import {createRiverTranslation} from './forestscene-water.js';
 const renderer=new THREE.WebGLRenderer({canvas:document.querySelector('canvas'),antialias:true,alpha:false,stencil:false});
 renderer.setPixelRatio(1);renderer.outputColorSpace=THREE.SRGBColorSpace;renderer.toneMapping=THREE.NoToneMapping;renderer.setClearColor('#64717e');
 const scene=new THREE.Scene(),camera=new THREE.PerspectiveCamera(50,innerWidth/innerHeight,.1,2000);
@@ -12,7 +13,7 @@ scene.add(new THREE.HemisphereLight('#f7d8e4','#b3a894',1.5));
 const bounce=new THREE.DirectionalLight('#e4e0cc',.42);bounce.position.set(.2,-1,.3).multiplyScalar(300);scene.add(bounce);
 const rim=new THREE.DirectionalLight('#ffcf9a',.85);rim.position.set(.9,.25,-.5).multiplyScalar(300);scene.add(rim);
 const status=document.querySelector('#status'),state={status:'OFF',showing:false,error:null,revision:0,view:'orbit',angle:0,dragon:false,time:0,volumeExcluded:false};
-let root,sourceCamera,controller,subsetController,subsetRoot,renderController,renderRoot,dragon,dragonModule,bounds=new THREE.Box3(),disposed=false;
+let root,sourceCamera,controller,subsetController,subsetRoot,renderController,renderRoot,water,dragon,dragonModule,bounds=new THREE.Box3(),disposed=false;
 const lifetime={geometries:0,materials:0,textures:0,bitmaps:0,instancedMeshes:0};
 function release(object){
  if(!object)return;
@@ -42,6 +43,7 @@ function setView(view='orbit',angle=0){
  camera.updateProjectionMatrix();controls.update();render();
 }
 function dispose(){
+ water?.dispose();water=null;state.water=false;state.waterReport=null;
  state.revision++;controller?.abort();subsetController?.abort();renderController?.abort();controller=null;subsetController=null;renderController=null;release(root);root=null;subsetRoot=null;renderRoot=null;state.renderSlice=false;state.renderSlicePhase='idle';state.renderSliceSummary=null;state.subset=false;sourceCamera=null;bounds.makeEmpty();state.showing=false;state.status='OFF';state.phase='idle';state.error=null;
  if(dragon)dragon.group.visible=false;state.dragon=false;renderer.renderLists.dispose();render();
 }
@@ -90,6 +92,12 @@ async function loadRenderSlice(){
  finally{clearTimeout(timer);if(renderController===abort)renderController=null;}
 }
 function showRenderSlice(on=true){if(renderRoot){renderRoot.visible=on;state.renderSlice=on;}render();}
+function setWater(on=true){
+ if(!root||state.status!=='loaded')throw Error('Load the authored scene first');
+ if(renderer.getContext().isContextLost())throw Error('Water unavailable during WebGL context loss');
+ if(on&&!water)water=createRiverTranslation({root,scene,renderer,time:state.time,sourceCamera});
+ water?.update(state.time);water?.show(on);state.water=!!water?.enabled;state.waterReport=water?.report??null;render();
+}
 function setVolumeExcluded(on=false){state.volumeExcluded=on;const fog=root?.getObjectByName('fog');if(fog)fog.visible=!on;document.querySelector('#volume').checked=on;render();}
 async function showDragon(on=true,{nearSource=false}={}){
  if(!root||state.status!=='loaded')throw Error('Load the authored scene first');
@@ -114,6 +122,7 @@ function capture(){render();renderer.getContext().finish();return renderer.domEl
 function destroy(){if(disposed)return;dispose();disposed=true;release(dragon?.group);dragon=null;controls.dispose();renderer.dispose();removeEventListener('resize',resize);}
 function resize(){renderer.setSize(innerWidth,innerHeight,false);camera.aspect=innerWidth/innerHeight;camera.updateProjectionMatrix();render();}
 controls.addEventListener('change',render);
+renderer.domElement.addEventListener('webglcontextrestored',()=>{if(water){const enabled=water.enabled;water.dispose();water=null;state.water=false;state.waterReport=null;if(enabled)setWater(true);}});
 document.querySelector('#load').onclick=()=>void load();document.querySelector('#dispose').onclick=dispose;
 document.querySelector('#toggle').onclick=()=>show(!state.showing);
 document.querySelector('#dragon').onclick=()=>{void showDragon(!state.dragon).catch(e=>{state.error=e.message;render();});};
@@ -121,6 +130,7 @@ document.querySelector('#volume').onchange=e=>setVolumeExcluded(e.target.checked
 document.querySelector('#subset').onclick=()=>void loadSubset().catch(e=>{state.error=e.message;render();});
 document.querySelector('#render-slice').onclick=()=>void loadRenderSlice().catch(e=>{state.error=e.message;render();});
 document.querySelector('#render-toggle').onclick=()=>showRenderSlice(!state.renderSlice);
+document.querySelector('#water').onclick=()=>{try{setWater(!state.water);}catch(e){state.error=e.message;render();}};
 document.querySelector('#view').onchange=e=>setView(e.target.value);
 addEventListener('resize',resize);addEventListener('pagehide',destroy,{once:true});
-window.__forestScene={scene,camera,renderer,controls,state,load,show,dispose,destroy,setView,showDragon,setVolumeExcluded,loadSubset,loadRenderSlice,showRenderSlice,capture,inventory,get root(){return root;},get dragon(){return dragon;},get renderRoot(){return renderRoot;}};resize();setView();
+window.__forestScene={scene,camera,renderer,controls,state,load,show,dispose,destroy,setView,showDragon,setVolumeExcluded,loadSubset,loadRenderSlice,showRenderSlice,setWater,capture,inventory,get root(){return root;},get dragon(){return dragon;},get renderRoot(){return renderRoot;},get water(){return water;}};resize();setView();
