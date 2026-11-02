@@ -49,6 +49,12 @@ export function createTerrainEnvelope(mesh, cell = 12) {
         for (const t of grid.get(key(x,z)) ?? []) if (t[11] + r >= p.y) return true;
     return false;
   };
+  const mayReach = (minX, maxX, minZ, maxZ, lowerY) => {
+    for (let x = Math.floor(minX/cell); x <= Math.floor(maxX/cell); x++)
+      for (let z = Math.floor(minZ/cell); z <= Math.floor(maxZ/cell); z++)
+        for (const t of grid.get(key(x,z)) ?? []) if (t[11] >= lowerY) return true;
+    return false;
+  };
   const floor = (p, r) => {
     let top = -Infinity;
     for (let x = Math.floor((p.x-r)/cell); x <= Math.floor((p.x+r)/cell); x++)
@@ -162,7 +168,7 @@ export function createTerrainEnvelope(mesh, cell = 12) {
         }
     return true;
   };
-  const envelope = { floor, near, sweep };
+  const envelope = { floor, near, sweep, mayReach };
   terrainCache.set(mesh.geometry, { stamp, envelope });
   return envelope;
 }
@@ -1163,6 +1169,7 @@ export function createCollision({
     const support = registeredSupport && registeredSupport.revision === f.arrivalRevision ?
       registeredSupport.plane : null;
     let limbMinimum = Infinity;
+    const terrainBounds = ground ? new THREE.Box3() : null;
     group.traverseVisible(o => {
       if (!o.isMesh || !o.visible || !o.geometry?.attributes.position) return;
       const p = o.geometry.attributes.position, idx = o.geometry.index;
@@ -1264,6 +1271,14 @@ export function createCollision({
         for (let parent=s.parent; !world.previous && parent; parent=parent.parent) world.previous=saved.get(parent);
         world.center.copy(s.center).applyMatrix4(o.matrixWorld);
         world.r = s.r * scale;
+        if (terrainBounds) {
+          terrainBounds.min.x = Math.min(terrainBounds.min.x, world.center.x-world.r);
+          terrainBounds.min.y = Math.min(terrainBounds.min.y, world.center.y-world.r);
+          terrainBounds.min.z = Math.min(terrainBounds.min.z, world.center.z-world.r);
+          terrainBounds.max.x = Math.max(terrainBounds.max.x, world.center.x+world.r);
+          terrainBounds.max.y = Math.max(terrainBounds.max.y, world.center.y+world.r);
+          terrainBounds.max.z = Math.max(terrainBounds.max.z, world.center.z+world.r);
+        }
         maxRadius = Math.max(maxRadius, world.r);
         coverCount++;
       }
@@ -1275,6 +1290,16 @@ export function createCollision({
     // Every sphere contains complete posed triangles, not just rig joints or
     // sampled vertices. Query the rendered heightfield under the entire disk.
     const terrainDepth = (shift) => {
+      // Every current cover participates in this fresh translated bound.
+      // Disjoint terrain cannot contribute positive depth; animation, rollback
+      // and every changed offset get their own proof. Sweeps remain complete.
+      const {min, max} = terrainBounds;
+      const margin = 1e-7 + 16 * Number.EPSILON * Math.max(1,
+        Math.abs(min.x), Math.abs(min.y), Math.abs(min.z),
+        Math.abs(max.x), Math.abs(max.y), Math.abs(max.z),
+        Math.abs(shift.x), Math.abs(shift.y), Math.abs(shift.z));
+      if (!ground.mayReach(min.x+shift.x-margin, max.x+shift.x+margin,
+        min.z+shift.z-margin, max.z+shift.z+margin, min.y+shift.y-.015-margin)) return 0;
       let depth = 0;
       for (let i = 0; i < coverCount; i++) {
         const s = worldCover[i];

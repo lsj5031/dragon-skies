@@ -132,12 +132,23 @@ try{
    __s52.phase=phase;
    await diagnostic?.begin(phase);
    const started=performance.now(),before={...receipt.counts};
-   const row={phase,requestedSteps:n,completedSteps:0,boundMs:180000,status:'running'};
+   const row={phase,requestedSteps:n,completedSteps:0,boundMs:180000,status:'running',
+    rejected:0,rejectionReasons:{},rejectionExamples:[]};
    receipt.segments.push(row);save();
    try{for(let i=0;i<n;i++){
     const profiling=diagnostic?.beforeStep(phase,i);
     if(profiling)await profiling;
     p.step(1/120);row.completedSteps++;
+    const envelope=p.collision.lastEnvelope;
+    if(envelope?.poseRejected){
+     row.rejected++;
+     const candidate=envelope.candidate??{};
+     for(const k of ['solidSweepBlocked','newCoverHistory','solidResidual','terrainLift'])
+      if(candidate[k])row.rejectionReasons[k]=(row.rejectionReasons[k]??0)+1;
+     if(row.rejectionExamples.length<4)row.rejectionExamples.push({
+      step:row.completedSteps,root:d.flight.position.toArray(),candidate,
+      controls:{...d.flight.controls},accepted:envelope.accepted,recovering:envelope.recovering});
+    }
     row.elapsedMs=performance.now()-started;
     if(row.elapsedMs>180000){
      row.status='TIMEOUT_180000MS';save();throw Error(phase+' exceeded original 180000ms bound');
