@@ -1,0 +1,49 @@
+{
+  "asset": "Bark Debris01",
+  "source": "https://polyhaven.com/a/bark_debris_01",
+  "authors": [
+    "Greg Zaal",
+    "Jenelle van Heerden"
+  ],
+  "license": "CC0-1.0",
+  "rights": "https://polyhaven.com/license",
+  "files": [
+    {
+      "file": "bark_debris_01_1k.gltf",
+      "url": "https://dl.polyhaven.org/file/ph-assets/Models/gltf/1k/bark_debris_01/bark_debris_01_1k.gltf",
+      "bytes": 7646,
+      "md5": "fb8033c97ecda56330815ca1e8d944ae",
+      "sha256": "478d222823c79a48c3eb58c2bbb91c81073dd28ce5f307b0d5a1467bd2e4e28b"
+    },
+    {
+      "file": "bark_debris_01.bin",
+      "url": "https://dl.polyhaven.org/file/ph-assets/Models/gltf/8k/bark_debris_01/bark_debris_01.bin",
+      "bytes": 4869268,
+      "md5": "2ccb9e30747a8e33b354b0e242386e96",
+      "sha256": "c22b98d6c42741cf9002b237c386d62e10fb90ce11210d974ae179bba9490a17"
+    },
+    {
+      "file": "textures/bark_debris_01_diff_1k.jpg",
+      "url": "https://dl.polyhaven.org/file/ph-assets/Models/jpg/1k/bark_debris_01/bark_debris_01_diff_1k.jpg",
+      "bytes": 967420,
+      "md5": "35ede1acf485d0b70bee810829ea977e",
+      "sha256": "43cd69bf736a3847e09b5454684c0ec5acc20c1d1d5a96401a9bac5be98378bf"
+    },
+    {
+      "file": "textures/bark_debris_01_arm_1k.jpg",
+      "url": "https://dl.polyhaven.org/file/ph-assets/Models/jpg/1k/bark_debris_01/bark_debris_01_arm_1k.jpg",
+      "bytes": 1006457,
+      "md5": "6eaf9f99f8e4c9f8d7a5424c1ad276ee",
+      "sha256": "14984c21e543b977837200faee33bdf4da8cbe1b7c0019b3f6254cf75dcd7c4c"
+    },
+    {
+      "file": "textures/bark_debris_01_nor_gl_1k.jpg",
+      "url": "https://dl.polyhaven.org/file/ph-assets/Models/jpg/1k/bark_debris_01/bark_debris_01_nor_gl_1k.jpg",
+      "bytes": 1216990,
+      "md5": "466940d4520a89476211446a451e9271",
+      "sha256": "ab9ba2ba5c99a1ac56055c3d2a91e986e597e86fc270ebb4ba6707f2fab2ccf6"
+    }
+  ],
+  "downloadedAt": 1793611054.440554,
+  "modifications": "Original source files; intact authored component selection only, no mesh edits"
+}
