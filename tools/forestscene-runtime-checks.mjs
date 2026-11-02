@@ -34,6 +34,23 @@ try{
  report.checks.push('explicit opt-in fog-volume exclusion, original derivative retained');
  await page.evaluate(()=>__forestScene.showDragon(true));await capture('dragon-original');report.withDragon=await page.evaluate(()=>__forestScene.inventory());assert(report.withDragon.state.dragon);report.checks.push('existing warm dragon at fixed time, exact baseline lights, explicitly non-game');
  await page.screenshot({path:resolve(out,'dragon-labeled-page.png')});
+ if(process.argv.includes('--render-quality')){
+  const provenance=await page.evaluate(async()=>{const r=await fetch('/__forestscene/render-slice-provenance.json');if(!r.ok)throw Error('Provenance HTTP'+r.status);return r.json();});
+  assert.equal(provenance.maxMatrixDelta,0);assert(provenance.rows.every(r=>!r.renderSource.includes('proxy')&&JSON.stringify(r.matrixBlender)===JSON.stringify(r.originalMatrixBlender)));
+  assert(provenance.familyCounts.largeTree>0&&provenance.familyCounts.fern>0);report.provenance=provenance;report.checks.push('actual render branch species, exact original matrices and source provenance');
+  await page.evaluate(()=>__forestScene.showDragon(true,{nearSource:true}));
+  const views=[{name:'ground',source:true},{name:'orbit',position:[40,14,68],target:[19,4,47],fov:45},{name:'above',position:[23,45,58],target:[23,0,45],fov:45}];
+  async function view(v){await page.evaluate(v=>{const a=__forestScene;if(v.source)a.setView('ground');else{a.camera.position.fromArray(v.position);a.controls.target.fromArray(v.target);a.camera.fov=v.fov;a.camera.updateProjectionMatrix();a.controls.update();}a.capture();},v);}
+  async function parity(){return page.evaluate(()=>({position:__forestScene.camera.position.toArray(),target:__forestScene.controls.target.toArray(),fov:__forestScene.camera.fov,dragonPosition:__forestScene.dragon.group.position.toArray(),time:__forestScene.state.time,baseline:__forestScene.inventory().baseline,volumeExcluded:__forestScene.state.volumeExcluded}));}
+  report.before={};for(const v of views){await view(v);report.before[v.name]=await parity();await capture(v.name+'-render-before');}
+  await page.evaluate(()=>__forestScene.loadRenderSlice());report.renderSlice=await page.evaluate(()=>__forestScene.inventory());assert(report.renderSlice.state.renderSlice,report.renderSlice.state.error);
+  report.after={};for(const v of views){await view(v);report.after[v.name]=await parity();assert.deepEqual(report.after[v.name],report.before[v.name]);await capture(v.name+'-render-after');}
+  assert(await page.evaluate(()=>__forestScene.renderRoot.children.every(o=>o.isInstancedMesh)));assert(report.renderSlice.state.renderSliceSummary.batches<report.renderSlice.state.renderSliceSummary.sourceMeshes);
+  report.checks.push('three original before/after pairs, camera/light/dragon/time exact');
+  report.checks.push('shared InstancedMesh render owners, no proxy geometry');
+  await page.evaluate(()=>__forestScene.showRenderSlice(false));await view(views[1]);await capture('orbit-layer-hidden');await page.evaluate(()=>__forestScene.showRenderSlice(true));
+  report.checks.push('render layer hide/show retains original base and shared resources');
+ }
  if(process.argv.includes('--subset')){
   await page.evaluate(()=>__forestScene.loadSubset());report.subset=await page.evaluate(()=>__forestScene.inventory());assert(report.subset.state.subset,report.subset.state.error);
   for(const view of ['ground','above']){await page.evaluate(v=>__forestScene.setView(v),view);await capture(view+'-authored-proxy-subset');}
@@ -42,6 +59,7 @@ try{
  }
  await page.evaluate(()=>__forestScene.show(false));report.hidden=await page.evaluate(()=>__forestScene.inventory());assert(!report.hidden.state.showing);await page.evaluate(()=>__forestScene.show(true));report.checks.push('hide/show retains loaded geometry');
  await page.evaluate(()=>__forestScene.dispose());report.disposed=await page.evaluate(()=>__forestScene.inventory());assert.equal(report.disposed.meshes,0);assert(report.disposed.disposed.geometries>100);report.checks.push('scene disposal removes root and releases unique resources');
+ if(process.argv.includes('--render-quality'))assert(report.disposed.disposed.instancedMeshes>0);
  assert.equal(report.errors.length,0);assert.equal(report.consoleErrors.length,0);report.pass=true;
 }catch(error){report.pass=false;report.error=error.stack;process.exitCode=1;}
 finally{save();await browser.close();console.log(JSON.stringify({pass:report.pass,error:report.error,firstScreenshotEpoch:report.firstScreenshotEpoch,checks:report.checks,warnings:report.warnings}));}

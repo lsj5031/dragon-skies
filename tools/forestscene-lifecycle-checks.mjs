@@ -7,9 +7,14 @@ const browser=await launch();let held=[];
 try{
  const page=await browser.newPage();await page.setViewport({width:1600,height:900,deviceScaleFactor:1});
  page.on('pageerror',e=>report.errors.push(e.stack));
- let fault;
+ let fault,sliceFault;
  await page.setRequestInterception(true);
  page.on('request',r=>{
+  if(r.url().includes('/__forestscene/authored-render-slice.glb')){
+   if(sliceFault==='http')return void r.respond({status:503,body:'Injected render-slice HTTP503'});
+   if(sliceFault==='decode')return void r.respond({status:200,body:'Injected invalid render GLB'});
+   if(sliceFault==='hold'){held.push(r);return;}
+  }
   if(r.url().includes('/__forestscene/pine-forest-scene.glb')){
    if(fault==='http')return void r.respond({status:503,body:'Injected HTTP503 for fallback test'});
    if(fault==='decode')return void r.respond({status:200,body:'Injected invalid GLB'});
@@ -44,6 +49,19 @@ try{
  await page.waitForFunction("__forestScene.state.phase==='parsing'",{polling:10,timeout:20000});
  report.parseCancelPhase=await page.evaluate(()=>__forestScene.state.phase);await page.evaluate(async()=>{__forestScene.dispose();await window.pendingLoad;});
  await clean('parse-cancel');report.checks.push('dispose during actual image/GLB parse disposes late decoded resources');
+ if(process.argv.includes('--render-quality')){
+  await page.evaluate(()=>__forestScene.load());await page.evaluate(()=>__forestScene.setVolumeExcluded(true));
+  for(const mode of ['http','decode']){
+   sliceFault=mode;await page.evaluate(()=>__forestScene.loadRenderSlice());const s=await snapshot('slice-'+mode);assert.equal(s.state.status,'loaded');assert.equal(s.state.renderSlice,false);assert(s.state.error);
+  }
+  report.checks.push('render-layer HTTP/decode failure retains loaded base fallback');
+  sliceFault='hold';await page.evaluate(async()=>{const p=__forestScene.loadRenderSlice();__forestScene.dispose();await p;});for(const r of held)await r.abort().catch(()=>{});held=[];await clean('slice-pending-off');report.checks.push('render-layer pending cancellation retains no late owner');
+  sliceFault=undefined;await page.evaluate(()=>__forestScene.load());await page.evaluate(()=>__forestScene.setVolumeExcluded(true));await page.evaluate(()=>__forestScene.loadRenderSlice());d=await snapshot('render-quality-loaded');assert(d.state.renderSlice,d.state.error);
+  await page.evaluate(()=>__forestScene.setView('ground'));await clean('render-quality-disposed');assert(report.snapshots['render-quality-disposed'].disposed.instancedMeshes>0);report.checks.push('real render-quality layer and instance buffers dispose to zero baseline');
+  await page.evaluate(()=>__forestScene.load());await page.evaluate(()=>{window.pendingRender=__forestScene.loadRenderSlice();});
+  await page.waitForFunction("__forestScene.state.renderSlicePhase==='parsing'",{polling:10,timeout:25000});
+  await page.evaluate(async()=>{__forestScene.dispose();await window.pendingRender;});await clean('render-quality-parse-cancel');report.checks.push('actual render-quality parse cancellation releases decoded resources');
+ }
  await page.evaluate(()=>__forestScene.destroy());const destroyed=await page.evaluate(async()=>{try{await __forestScene.load();return false;}catch(e){return e.message==='Sample destroyed';}});assert(destroyed);report.checks.push('terminal destroy rejects reload and disposes renderer/controls');
  assert.equal(report.errors.length,0);report.pass=true;
 }catch(error){report.pass=false;report.error=error.stack;process.exitCode=1;}

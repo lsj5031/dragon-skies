@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js';
 import {OrbitControls} from 'three/addons/controls/OrbitControls.js';
+import {instanceAuthoredRenderScene} from './forestscene-render-layer.js';
 const renderer=new THREE.WebGLRenderer({canvas:document.querySelector('canvas'),antialias:true,alpha:false,stencil:false});
 renderer.setPixelRatio(1);renderer.outputColorSpace=THREE.SRGBColorSpace;renderer.toneMapping=THREE.NoToneMapping;renderer.setClearColor('#64717e');
 const scene=new THREE.Scene(),camera=new THREE.PerspectiveCamera(50,innerWidth/innerHeight,.1,2000);
@@ -11,13 +12,13 @@ scene.add(new THREE.HemisphereLight('#f7d8e4','#b3a894',1.5));
 const bounce=new THREE.DirectionalLight('#e4e0cc',.42);bounce.position.set(.2,-1,.3).multiplyScalar(300);scene.add(bounce);
 const rim=new THREE.DirectionalLight('#ffcf9a',.85);rim.position.set(.9,.25,-.5).multiplyScalar(300);scene.add(rim);
 const status=document.querySelector('#status'),state={status:'OFF',showing:false,error:null,revision:0,view:'orbit',angle:0,dragon:false,time:0,volumeExcluded:false};
-let root,sourceCamera,controller,subsetController,subsetRoot,dragon,dragonModule,bounds=new THREE.Box3(),disposed=false;
-const lifetime={geometries:0,materials:0,textures:0,bitmaps:0};
+let root,sourceCamera,controller,subsetController,subsetRoot,renderController,renderRoot,dragon,dragonModule,bounds=new THREE.Box3(),disposed=false;
+const lifetime={geometries:0,materials:0,textures:0,bitmaps:0,instancedMeshes:0};
 function release(object){
  if(!object)return;
  object.removeFromParent();
  const geometry=new Set(),material=new Set(),texture=new Set(),bitmap=new Set();
- object.traverse(o=>{if(o.geometry)geometry.add(o.geometry);for(const m of [o.material].flat().filter(Boolean)){material.add(m);for(const t of Object.values(m))if(t?.isTexture)texture.add(t);}});
+ object.traverse(o=>{if(o.isInstancedMesh){o.dispose();lifetime.instancedMeshes++;}if(o.geometry)geometry.add(o.geometry);for(const m of [o.material].flat().filter(Boolean)){material.add(m);for(const t of Object.values(m))if(t?.isTexture)texture.add(t);}});
  for(const t of texture){if(t.source?.data?.close)bitmap.add(t.source.data);t.dispose();}
  for(const r of [...geometry,...material])r.dispose();
  for(const b of bitmap)b.close();
@@ -41,7 +42,7 @@ function setView(view='orbit',angle=0){
  camera.updateProjectionMatrix();controls.update();render();
 }
 function dispose(){
- state.revision++;controller?.abort();subsetController?.abort();controller=null;subsetController=null;release(root);root=null;subsetRoot=null;state.subset=false;sourceCamera=null;bounds.makeEmpty();state.showing=false;state.status='OFF';state.phase='idle';state.error=null;
+ state.revision++;controller?.abort();subsetController?.abort();renderController?.abort();controller=null;subsetController=null;renderController=null;release(root);root=null;subsetRoot=null;renderRoot=null;state.renderSlice=false;state.renderSlicePhase='idle';state.renderSliceSummary=null;state.subset=false;sourceCamera=null;bounds.makeEmpty();state.showing=false;state.status='OFF';state.phase='idle';state.error=null;
  if(dragon)dragon.group.visible=false;state.dragon=false;renderer.renderLists.dispose();render();
 }
 async function load({url='/__forestscene/pine-forest-scene.glb',timeoutMs=90000}={}){
@@ -72,8 +73,25 @@ async function loadSubset(){
  finally{clearTimeout(timer);if(subsetController===abort)subsetController=null;}
 }
 function show(on=true){if(root){root.visible=on;state.showing=on;}render();}
+async function loadRenderSlice(){
+ if(!root||state.status!=='loaded')throw Error('Load the base scene first');
+ if(renderRoot||renderController)return;
+ const revision=state.revision,parent=root,abort=new AbortController();renderController=abort;
+ const timer=setTimeout(()=>abort.abort(new Error('Render slice timeout')),90000);
+ try{
+  state.renderSlicePhase='fetching';
+  const response=await fetch('/__forestscene/authored-render-slice.glb',{signal:abort.signal});if(!response.ok)throw Error('Render slice HTTP '+response.status);
+  const buffer=await response.arrayBuffer();if(revision!==state.revision)return;
+  state.renderSlicePhase='parsing';const asset=await new GLTFLoader().parseAsync(buffer,'');
+  if(revision!==state.revision||parent!==root){release(asset.scene);return;}
+  if(abort.signal.aborted){release(asset.scene);throw abort.signal.reason;}
+  renderRoot=instanceAuthoredRenderScene(asset.scene);root.add(renderRoot);state.renderSlice=true;state.renderSliceSummary=renderRoot.userData.summary;state.renderSlicePhase='ready';state.error=null;render();
+ }catch(error){if(revision===state.revision){state.renderSlicePhase='failed';state.error=String(error.message??error);render();}}
+ finally{clearTimeout(timer);if(renderController===abort)renderController=null;}
+}
+function showRenderSlice(on=true){if(renderRoot){renderRoot.visible=on;state.renderSlice=on;}render();}
 function setVolumeExcluded(on=false){state.volumeExcluded=on;const fog=root?.getObjectByName('fog');if(fog)fog.visible=!on;document.querySelector('#volume').checked=on;render();}
-async function showDragon(on=true){
+async function showDragon(on=true,{nearSource=false}={}){
  if(!root||state.status!=='loaded')throw Error('Load the authored scene first');
  const revision=state.revision;
  if(!dragon){
@@ -85,7 +103,7 @@ async function showDragon(on=true){
  }
  if(revision!==state.revision||disposed)return;
  const terrain=root.getObjectByName('terrain_main'),center=bounds.getCenter(new THREE.Vector3());
- if(state.subset&&sourceCamera){sourceCamera.getWorldPosition(center);center.addScaledVector(sourceCamera.getWorldDirection(new THREE.Vector3()),5);}
+ if((state.subset||nearSource)&&sourceCamera){sourceCamera.getWorldPosition(center);center.addScaledVector(sourceCamera.getWorldDirection(new THREE.Vector3()),5);}
  const ray=new THREE.Raycaster(new THREE.Vector3(center.x,bounds.max.y+10,center.z),new THREE.Vector3(0,-1,0));
  const hit=terrain?ray.intersectObject(terrain,true)[0]:null;
  const y=hit?.point.y??bounds.min.y;dragon.group.position.set(center.x,y+8,center.z);dragon.group.quaternion.identity();dragon.group.visible=on;state.dragon=on;
@@ -101,6 +119,8 @@ document.querySelector('#toggle').onclick=()=>show(!state.showing);
 document.querySelector('#dragon').onclick=()=>{void showDragon(!state.dragon).catch(e=>{state.error=e.message;render();});};
 document.querySelector('#volume').onchange=e=>setVolumeExcluded(e.target.checked);
 document.querySelector('#subset').onclick=()=>void loadSubset().catch(e=>{state.error=e.message;render();});
+document.querySelector('#render-slice').onclick=()=>void loadRenderSlice().catch(e=>{state.error=e.message;render();});
+document.querySelector('#render-toggle').onclick=()=>showRenderSlice(!state.renderSlice);
 document.querySelector('#view').onchange=e=>setView(e.target.value);
 addEventListener('resize',resize);addEventListener('pagehide',destroy,{once:true});
-window.__forestScene={scene,camera,renderer,controls,state,load,show,dispose,destroy,setView,showDragon,setVolumeExcluded,loadSubset,capture,inventory,get root(){return root;},get dragon(){return dragon;}};resize();setView();
+window.__forestScene={scene,camera,renderer,controls,state,load,show,dispose,destroy,setView,showDragon,setVolumeExcluded,loadSubset,loadRenderSlice,showRenderSlice,capture,inventory,get root(){return root;},get dragon(){return dragon;},get renderRoot(){return renderRoot;}};resize();setView();
