@@ -1,0 +1,21 @@
+{
+  "trial":105,
+  "asset":"Rock Face 03",
+  "type":"authored tileable texture, NOT a model atlas",
+  "source":"https://polyhaven.com/a/rock_face_03",
+  "metadata":"https://api.polyhaven.com/info/rock_face_03",
+  "authors":{"Dario Barresi":"Photography","Rico Cilliers":"Processing"},
+  "license":"CC0-1.0",
+  "licenseURL":"https://polyhaven.com/license",
+  "reuse":"existing acquired src/rendering/assets originals; no downloads, copies or paid spend",
+  "cost":0,
+  "nativeTileMeters":27,
+  "publisherDimensionsCentimeters":[2699.9995708465576,2699.9995708465576],
+  "files":[
+    {"file":"src/rendering/assets/rock_face_03_diff_1k.jpg","url":"https://dl.polyhaven.org/file/ph-assets/Textures/jpg/1k/rock_face_03/rock_face_03_diff_1k.jpg","bytes":927082,"md5":"e4c34abb1aad5befe12754fad507147a","sha256":"ea48e0e47ad42c8bd312476178b1248ec66f0eb19156a26a1c222f2a40caaf2d"},
+    {"file":"src/rendering/assets/rock_face_03_nor_gl_1k.jpg","url":"https://dl.polyhaven.org/file/ph-assets/Textures/jpg/1k/rock_face_03/rock_face_03_nor_gl_1k.jpg","bytes":1146788,"md5":"cbd30858439ece391480c5e67e09de89","sha256":"c6423169583f31715cf0636954bad524e806848a5f2861fcea6794275f726ff0"},
+    {"file":"src/rendering/assets/rock_face_03_arm_1k.jpg","url":"https://dl.polyhaven.org/file/ph-assets/Textures/jpg/1k/rock_face_03/rock_face_03_arm_1k.jpg","bytes":793241,"md5":"351c58daba868568fb5a191194aa5302","sha256":"a1f8e60eaf4f119071840e36e165d3a9185be62bd3ac7068ab6d886aa639d29f"}
+  ],
+  "mapping":"existing authored coastal UV charts; sqrt(world triangle area / UV triangle area) /27 sets isotropic RepeatWrapping scale per root. Source images unchanged, diffuse sRGB, OpenGL normal/data ARM linear, metallic0, no shader/tint/displacement.",
+  "limitations":"local UV distortion and chart seams remain; average physical scale, not seamless triplanar projection. Native small-rock atlas untouched. All collidable positions/index/UV/matrices/visibility remain exact."
+}
