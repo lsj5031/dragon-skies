@@ -7,7 +7,8 @@ const fernBase='/forestasset63/fern_02/';
 const fernFiles=['fern_02_1k.gltf','fern_02.bin',
   ...['arm','diff','nor_gl'].map(k=>`textures/fern_02_${k}_1k.jpg`)];
 
-export function createCanopy64({scene,heightAt,canvas,timeoutMs=5000,woodland66=false,woodland67=false,woodland68=false,woodland69=false,woodland70=false,woodland71=false,woodland72=false,woodland73=false,woodland74=false,woodland75=false,woodland76=false,woodland77=false,woodland78=false,woodland79=false,terrain,forest,rocks}) {
+export function createCanopy64({scene,heightAt,canvas,timeoutMs=5000,woodland66=false,woodland67=false,woodland68=false,woodland69=false,woodland70=false,woodland71=false,woodland72=false,woodland73=false,woodland74=false,woodland75=false,woodland76=false,woodland77=false,woodland78=false,woodland79=false,woodland80=false,terrain,forest,rocks}) {
+  woodland79=woodland79||woodland80;
   woodland78=woodland78||woodland79;
   woodland77=woodland77||woodland78;
   woodland76=woodland76||woodland77;
@@ -135,7 +136,7 @@ export function createCanopy64({scene,heightAt,canvas,timeoutMs=5000,woodland66=
             }
           composition=await createWoodland67({terrain,forest,bytes,resources,urls,guard,state,
             depth:woodland68,source:background?.scene.children[0]??canopy.scene.children[0],
-            nativeLOD:woodland69,vista:woodland70,compact:woodland71,edge:woodland72,ownership:woodland73,patch:woodland74,floor:woodland75,pockets:woodland76,variation:woodland77,spatial:woodland78,ground79:woodland79,fern:fern.scene,rocks,group,heightAt});
+            nativeLOD:woodland69,vista:woodland70,compact:woodland71,edge:woodland72,ownership:woodland73,patch:woodland74,floor:woodland75,pockets:woodland76,variation:woodland77,spatial:woodland78,ground79:woodland79,contact80:woodland80,fern:fern.scene,rocks,group,heightAt});
           guard();state.woodland67.plants=plant;
         }
         if(woodland66){
