@@ -1,11 +1,12 @@
 import assert from 'node:assert/strict';
-import {readFileSync,writeFileSync} from 'node:fs';
+import {readFileSync,writeFileSync,appendFileSync} from 'node:fs';
 import {createRequire} from 'node:module';
 import {pathToFileURL} from 'node:url';
 import {resolve,dirname} from 'node:path';
 import {createHash} from 'node:crypto';
 import {execFileSync} from 'node:child_process';
 import {installPlatform} from './fromstart73-platform.mjs';
+import {withRawRayBounds} from './raw-ray-bounds83.mjs';
 const repo=new URL('../',import.meta.url).pathname,out=resolve(process.argv[2]);
 const mode=process.argv[3]??'candidate',require=createRequire(repo+'package.json');
 const sha=b=>createHash('sha256').update(b).digest('hex');
@@ -216,29 +217,49 @@ try{
   assert.equal(result.solver.checked,408,'all original endpoints checked for the final clear view');
   result.status='FIRST_PERCH_ORIGINAL_GATE_PASS_CPU_ONLY';
   if(mode==='dense'){
-   const deadline=JSON.parse(readFileSync(out+'/active.json')).started_at*1000+810000;
+   const deadline=JSON.parse(readFileSync(out+'/active.json')).started_at*1000+900000;
    const rows=[];result.dense={steps:rows,completed:false};save();
+   const world=[p.map.group,p.marks.group,p.rocks.mesh];
+   const triangle=T.Ray.prototype.intersectTriangle,profiles=[];
+   const profile=(name,bounded)=>{
+    let triangleTests=0;const before=performance.now();
+    T.Ray.prototype.intersectTriangle=function(...args){triangleTests++;return triangle.apply(this,args);};
+    let value;
+    try{value=bounded?withRawRayBounds(world,gladeVisibility):gladeVisibility();}
+    finally{T.Ray.prototype.intersectTriangle=triangle;}
+    profiles.push({name,bounded,triangleTests,elapsedMs:performance.now()-before,visibility:value.visibility});
+    return value;
+   };
+   const cameraBefore=p.camera.clone();
+   for(const[name,position]of[['actual-clear',p.camera.position.clone()],['original-blocked',new T.Vector3(132.91183788771565,16.948557503120202,379.61466407919795)]]){
+    p.camera.position.copy(position);p.camera.updateMatrixWorld(true);
+    assert.deepEqual(profile(name,false),profile(name,true),'same-scene original raw oracle parity');
+   }
+   p.camera.copy(cameraBefore,false);p.camera.updateMatrixWorld(true);
+   result.rawOracleProfiles=profiles;save();console.log('raw oracle profile',JSON.stringify(profiles));
    const snapshot=name=>{
+    const started=performance.now();
     const blocked=[],original=T.Raycaster.prototype.intersectObjects;let endpoint=0;
     T.Raycaster.prototype.intersectObjects=function(...args){
      const hits=original.apply(this,args);
      if(hits.length){const h=hits[0];blocked.push({endpoint,mesh:h.object.name,instance:h.instanceId,face:h.faceIndex,distance:h.distance,far:this.far});}
      endpoint++;return hits;
     };
-    let v;try{v=gladeVisibility();}finally{T.Raycaster.prototype.intersectObjects=original;}
+    let v;try{v=withRawRayBounds(world,gladeVisibility);}finally{T.Raycaster.prototype.intersectObjects=original;}
     const box=new T.Box3().setFromObject(d.group,true),projected=[];
     for(const x of[box.min.x,box.max.x])for(const y of[box.min.y,box.max.y])
      for(const z of[box.min.z,box.max.z])projected.push(new T.Vector3(x,y,z).project(p.camera).toArray());
     let meshes=0,triangles=0,hidden=0;
     d.group.traverse(o=>{if(o.isMesh&&!o.visible)hidden++;});
     d.group.traverseVisible(o=>{if(o.isMesh){meshes++;triangles+=(o.geometry.index?.count??o.geometry.attributes.position.count)/3;}});
-    return {name,time:__setTime(0),...v,blocked,framed:projected.every(v=>Math.abs(v[0])<=.9&&Math.abs(v[1])<=.9&&v[2]>-1&&v[2]<1),projected,meshes,triangles,hidden};
+    return {name,time:__setTime(0),...v,blocked,framed:projected.every(v=>Math.abs(v[0])<=.9&&Math.abs(v[1])<=.9&&v[2]>-1&&v[2]<1),projected,meshes,triangles,hidden,oracleMs:performance.now()-started};
    };
    __setTime(__setTime(0)+2);result.dense.rest=snapshot('rest');__key('e');
    const segment=(name,target)=>{
     while(__setTime(0)<target){
      if(Date.now()>deadline)throw Error('Dense244 runtime budget reached; completed rows preserved, not a pass');
-     __setTime(__setTime(0)+1/240);rows.push(snapshot(name));
+     __setTime(__setTime(0)+1/240);const row=snapshot(name);rows.push(row);
+     appendFileSync(out+'/dense-rows.jsonl',JSON.stringify({index:rows.length-1,...row})+'\n');
      save();if(rows.length%20===0)console.log('dense original endpoint steps',rows.length);
     }
    };
