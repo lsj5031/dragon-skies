@@ -1,13 +1,14 @@
 import * as THREE from 'three';
 import {nativeCrownBounds,coarseCrownOverlaps} from './canopysource73-ownership.js';
 import {PATCH74,selectPatch74,rootPatch74} from './canopysource74-patch.js';
+import {createFloor75} from './canopysource75-floor.js';
 
 // Inspection-only composition. Original geometry, lighting and collision stay owned
 // by the game; only an explicitly shown trial borrows terrain/forest appearance.
 export async function createWoodland67({terrain,forest,bytes,resources,urls,guard,state,
-  depth=false,source,nativeLOD=false,vista=false,compact=false,edge=false,ownership=false,patch=false,group,heightAt}) {
+  depth=false,source,nativeLOD=false,vista=false,compact=false,edge=false,ownership=false,patch=false,floor=false,fern,rocks,group,heightAt}) {
   const maps={};
-  await Promise.all(['grass001','forest_floor'].map(async asset=>{
+  await Promise.all(['grass001','forest_floor',...(floor?['grass_path_2']:[])].map(async asset=>{
     maps[asset]=await Promise.all(['diff','nor_gl','arm'].map(async channel=>{
       const ext=asset==='grass001'&&channel==='arm'?'png':'jpg';
       const url=URL.createObjectURL(new Blob([await bytes(
@@ -16,6 +17,7 @@ export async function createWoodland67({terrain,forest,bytes,resources,urls,guar
       const texture=await new THREE.TextureLoader().loadAsync(url);
       resources.add(texture);guard();
       texture.wrapS=texture.wrapT=THREE.RepeatWrapping;
+      if(floor)texture.anisotropy=8;
       if(channel==='diff')texture.colorSpace=THREE.SRGBColorSpace;
       return texture;
     }));
@@ -23,7 +25,7 @@ export async function createWoodland67({terrain,forest,bytes,resources,urls,guar
   guard();
   const original=terrain.material,material=original.clone();
   resources.add(material);material.name='woodland67-continuous-grass-litter';
-  material.customProgramCacheKey=()=>original.customProgramCacheKey()+':woodland67-v1:'+depth;
+  material.customProgramCacheKey=()=>original.customProgramCacheKey()+':woodland67-v1:'+depth+':floor75:'+floor;
   material.onBeforeCompile=(shader,renderer)=>{
     original.onBeforeCompile.call(material,shader,renderer);
     for(const [prefix,asset] of [['grass','grass001'],['litter','forest_floor']])
@@ -74,6 +76,9 @@ export async function createWoodland67({terrain,forest,bytes,resources,urls,guar
       .replace('smoothstep(.72,1.,length(clearing','smoothstep(.48,1.,length(clearing')
       .replace('smoothstep(2.,8.,bed)','smoothstep(1.,4.5,bed)')
       .replace('1.-smoothstep(.35,1.,backBed)','0.');
+    // Remove the old isolated orange assignment before adding asset-backed beds.
+    if(floor)shader.fragmentShader=shader.fragmentShader.replace(
+      'woodlandLitter*=mix(1.,opening,smoothstep(-1.,10.,clearing.y));','woodlandLitter=0.;');
   };
   const hidden=[],matrix=new THREE.Matrix4();
   for(let i=0;i<forest.count;i++){
@@ -230,5 +235,6 @@ export async function createWoodland67({terrain,forest,bytes,resources,urls,guar
     tileMeters:[1.4,2.1],hiddenCoarseTrees:hidden.length,
     coverageMeters:[136,156],surface:'original terrain geometry and shader, no overlay or displacement',
     collision:'unchanged, source art remains passable'};
+  if(floor)createFloor75({terrain,maps,fern,rocks,group,resources,heightAt,state});
   return {show,dispose:()=>show(false)};
 }
