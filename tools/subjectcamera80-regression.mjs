@@ -12,11 +12,14 @@ const sha=b=>createHash('sha256').update(b).digest('hex');
 const completion=JSON.parse(readFileSync(out+'/completion.json'));
 const result={mode,status:'RUNNING',sourceHashes:{},trace:{steps:0,maxTravel:0,maxRotation:0,maxAttempts:0,boundViolations:0,clearSteps:0},counts:{},unsupportedPresentation:{}};
 let ownedSolver=null;
+const motion=[];
 const save=()=>{
- completion[mode]=result;writeFileSync(out+'/completion.json',JSON.stringify(completion,null,2));
+ const latest=JSON.parse(readFileSync(out+'/completion.json'));
+ latest.baseline??=completion.baseline;latest[mode]=result;
+ writeFileSync(out+'/completion.json',JSON.stringify(latest,null,2));
 };
 save();installPlatform(repo,result);globalThis.__adapterCounts=result.counts;
-if(mode==='candidate')location.search+='&subjectCamera=posed';
+if(['candidate','veto','dense'].includes(mode))location.search+='&subjectCamera=posed';
 const {build}=require('esbuild');
 try{
  const built=await build({entryPoints:[repo+'src/main.js'],bundle:true,format:'esm',platform:'node',
@@ -26,6 +29,11 @@ try{
    let source=readFileSync(args.path,'utf8');
    if(mode==='baseline'&&args.path===repo+'src/main.js')
     source=execFileSync('git',['-C',repo,'show','0299e1c:src/main.js'],{encoding:'utf8'});
+   if(mode==='veto'&&args.path===repo+'src/world/subject-camera.js'){
+    source=execFileSync('git',['-C',repo,'show','cfa482d:src/world/subject-camera.js'],{encoding:'utf8'});
+    source=source.replace('    const next = destination.clone()', '    state.plan = { destination: destination.toArray(), quaternion: view.quaternion.toArray() };\n    const next = destination.clone()');
+    source=source.replace('    if (!framed() || !pathClear(next)', '    state.veto = { framing: !framed(), path: !pathClear(next), rotation: !!previous && rotation > Math.PI * Math.max(0, dt) + 1e-6, start: start.toArray(), next: next.toArray() };\n    if (!framed() || !pathClear(next)');
+   }
    result.sourceHashes[args.path.slice(repo.length)]=sha(source);
    source=source.replace(/new URL\((['"])(\.[^'"]+)\1,\s*import\.meta\.url\)/g,
     (all,q,p)=>`new URL(${JSON.stringify(pathToFileURL(resolve(dirname(args.path),p)).href)})`);
@@ -54,6 +62,7 @@ try{
  const renderer=__three.renderer,draw=renderer.render.bind(renderer);
  renderer.render=(s,c)=>{s.updateMatrixWorld(true);c.updateMatrixWorld(true);draw(s,c);};
  let last=null;
+ const pathRay=new T.Raycaster();
  globalThis.__subject80Observe=dt=>{
   const s=p.subjectCamera?.state;
   if(!s||p.camRig.mode!=='cinematic'||!s.steps)return;
@@ -64,11 +73,24 @@ try{
   trace.lastQueryMs=s.index?.queryMs??0;
   if(s.queries>s.queryLimit)trace.boundViolations++;
   if(s.complete)trace.clearSteps++;
+  if(s.recovering)trace.recoverySteps=(trace.recoverySteps??0)+1;
+  if(s.framed===false)trace.unframedSteps=(trace.unframedSteps??0)+1;
+  if(s.visible===false)trace.occludedSteps=(trace.occludedSteps??0)+1;
+  if(s.held)trace[s.held]=(trace[s.held]??0)+1;
+  if(s.rotation>Math.PI*dt+1e-6||s.travel>60*dt+1e-6)trace.boundViolations++;
   if(last?.generation===row.generation){
    const travel=last.p.distanceTo(row.p),rotation=last.q.angleTo(row.q);
    trace.maxTravel=Math.max(trace.maxTravel,travel);trace.maxRotation=Math.max(trace.maxRotation,rotation);
    if(travel>60*dt+1e-6||rotation>Math.PI*dt+1e-6)trace.boundViolations++;
+   if(mode!=='veto'&&travel>1e-7){
+    pathRay.set(last.p,row.p.clone().sub(last.p).normalize());pathRay.near=1e-5;pathRay.far=travel;
+    trace.pathChecks=(trace.pathChecks??0)+1;
+    if(pathRay.intersectObjects([p.map.group,p.marks.group,p.rocks.mesh],true).length)
+     trace.pathContactViolations=(trace.pathContactViolations??0)+1;
+   }
   }
+  motion.push({time:p.getTime(),dt,generation:s.generation,position:row.p.toArray(),quaternion:row.q.toArray(),
+   travel:s.travel,rotation:s.rotation,framed:s.framed,visible:s.visible,recovering:s.recovering,held:s.held,queries:s.queries});
   last=row;
  };
  const original='/Users/liu/Code/wingsoffire-cg-continuity21-20261101/tools/glade-visibility.mjs';
@@ -94,7 +116,7 @@ try{
  Object.assign(result,{visibility,projected,framed:projected.every(p=>Math.abs(p[0])<=.9&&Math.abs(p[1])<=.9&&p[2]>-1&&p[2]<1),
   actor:{meshes,triangles,hidden,worldVertexSha256:sha(JSON.stringify(vertices))},time:__setTime(0),
   solver:p.subjectCamera?{...p.subjectCamera.state}:null,collisionSha256:sha(readFileSync(repo+'src/world/collision.js'))});
- if(mode==='candidate'){
+ if(mode==='candidate'||mode==='veto'){
   const ray=new T.Raycaster(),originalRaycast=ray.intersectObjects.bind(ray);
   const obstructions=[];
   d.group.traverseVisible(o=>{
@@ -115,7 +137,26 @@ try{
  assert.equal(meshes,70);assert.equal(triangles,79088);assert.equal(hidden,0);
  assert.equal(visibility.visibility.wingSamples,124);assert.equal(visibility.visibility.crownSamples,284);
  assert.equal(result.collisionSha256,'d70e1e1f1acc4a9361fdfee14c5836c8377921f9b031c5182a09b49cc7fba827');
- if(mode==='index'){
+ if(mode==='veto'){
+  const saved=p.camera.clone(),plan=result.solver.plan,ray=new T.Raycaster();
+  p.camera.position.fromArray(plan.destination);p.camera.quaternion.fromArray(plan.quaternion);p.camera.updateMatrixWorld(true);
+  const goalVisibility=gladeVisibility(),goalProjected=[];
+  for(const x of[bounds.min.x,bounds.max.x])for(const y of[bounds.min.y,bounds.max.y])
+   for(const z of[bounds.min.z,bounds.max.z])goalProjected.push(new T.Vector3(x,y,z).project(p.camera).toArray());
+  const start=new T.Vector3().fromArray(result.solver.veto.start),end=p.camera.position.clone();
+  ray.set(start,end.clone().sub(start).normalize());ray.near=1e-5;ray.far=start.distanceTo(end);
+  const hits=ray.intersectObjects([p.map.group,p.marks.group,p.rocks.mesh],true);
+  result.selectedGoal={visibility:goalVisibility.visibility,position:end.toArray(),projected:goalProjected,
+   framed:goalProjected.every(v=>Math.abs(v[0])<=.9&&Math.abs(v[1])<=.9&&v[2]>-1&&v[2]<1),
+   pathHits:hits.length,distance:ray.far};
+  p.camera.copy(saved,false);p.camera.updateMatrixWorld(true);
+  assert.equal(visibility.visibility.wingWorldBlocked,89);assert.equal(visibility.visibility.worldBlocked,112);
+  assert.equal(result.solver.travel,0);assert(result.solver.pending);assert(result.solver.veto.rotation);
+  assert.equal(result.solver.veto.framing,false);assert.equal(result.solver.veto.path,false);
+  assert.equal(result.selectedGoal.visibility.wingWorldBlocked,0);assert.equal(result.selectedGoal.visibility.worldBlocked,0);
+  assert(result.selectedGoal.framed);assert.equal(hits.length,0);
+  result.status='OLD_ROTATION_VETO_AND_CLEAR_REACHABLE_GOAL_MEASURED';
+ }else if(mode==='index'){
   const {createSceneRayIndex}=await import(new URL('../src/world/scene-ray-index.js',import.meta.url));
   const sources=[p.map.group,p.marks.group,p.rocks.mesh],index=createSceneRayIndex(sources);
   const identities=[];for(const source of sources)source.traverse(o=>{
@@ -170,9 +211,50 @@ try{
   assert.equal(visibility.visibility.wingWorldBlocked,0);assert.equal(visibility.visibility.worldBlocked,0);
   assert(result.framed,'original complete framing');
   assert.equal(result.trace.boundViolations,0,'bounded temporal camera motion');
+  assert.equal(result.trace.pathContactViolations??0,0,'independent original scenery lens-path contact');
   assert(result.trace.maxAttempts<=25,'bounded preferred plus24-candidate search');
   assert.equal(result.solver.checked,408,'all original endpoints checked for the final clear view');
   result.status='FIRST_PERCH_ORIGINAL_GATE_PASS_CPU_ONLY';
+  if(mode==='dense'){
+   const deadline=JSON.parse(readFileSync(out+'/active.json')).started_at*1000+810000;
+   const rows=[];result.dense={steps:rows,completed:false};save();
+   const snapshot=name=>{
+    const blocked=[],original=T.Raycaster.prototype.intersectObjects;let endpoint=0;
+    T.Raycaster.prototype.intersectObjects=function(...args){
+     const hits=original.apply(this,args);
+     if(hits.length){const h=hits[0];blocked.push({endpoint,mesh:h.object.name,instance:h.instanceId,face:h.faceIndex,distance:h.distance,far:this.far});}
+     endpoint++;return hits;
+    };
+    let v;try{v=gladeVisibility();}finally{T.Raycaster.prototype.intersectObjects=original;}
+    const box=new T.Box3().setFromObject(d.group,true),projected=[];
+    for(const x of[box.min.x,box.max.x])for(const y of[box.min.y,box.max.y])
+     for(const z of[box.min.z,box.max.z])projected.push(new T.Vector3(x,y,z).project(p.camera).toArray());
+    let meshes=0,triangles=0,hidden=0;
+    d.group.traverse(o=>{if(o.isMesh&&!o.visible)hidden++;});
+    d.group.traverseVisible(o=>{if(o.isMesh){meshes++;triangles+=(o.geometry.index?.count??o.geometry.attributes.position.count)/3;}});
+    return {name,time:__setTime(0),...v,blocked,framed:projected.every(v=>Math.abs(v[0])<=.9&&Math.abs(v[1])<=.9&&v[2]>-1&&v[2]<1),projected,meshes,triangles,hidden};
+   };
+   __setTime(__setTime(0)+2);result.dense.rest=snapshot('rest');__key('e');
+   const segment=(name,target)=>{
+    while(__setTime(0)<target){
+     if(Date.now()>deadline)throw Error('Dense244 runtime budget reached; completed rows preserved, not a pass');
+     __setTime(__setTime(0)+1/240);rows.push(snapshot(name));
+     save();if(rows.length%20===0)console.log('dense original endpoint steps',rows.length);
+    }
+   };
+   for(const[name,dt]of[['takeoff-1',.15],['takeoff-2',.35],['takeoff-3',.7]])segment(name,__setTime(0)+dt);
+   const start=__setTime(0);for(const f of[.25,.5,.75,1])segment('flight-'+f,start+.8*f);
+   result.dense.completed=true;
+   result.dense.summary={steps:rows.length,membraneBlockedSteps:rows.filter(v=>v.visibility.wingWorldBlocked).length,
+    crownBlockedSteps:rows.filter(v=>v.visibility.worldBlocked).length,unframedSteps:rows.filter(v=>!v.framed).length};
+   assert.equal(rows.length,244);
+   for(const row of rows){assert.equal(row.visibility.wingSamples,124);assert.equal(row.visibility.crownSamples,284);
+    assert.equal(row.meshes,70);assert.equal(row.triangles,79088);assert.equal(row.hidden,0);}
+   save();
+   assert(rows.every(v=>!v.visibility.wingWorldBlocked&&!v.visibility.worldBlocked&&v.framed),'dense original endpoint visibility and full framing');
+   assert.equal(result.trace.boundViolations,0);assert.equal(result.trace.pathContactViolations??0,0);
+   result.status='DENSE244_ORIGINAL_GATE_PASS_CPU_ONLY';
+  }
  }
  save();console.log(JSON.stringify({status:result.status,visibility:visibility.visibility,framed:result.framed,
   camera:visibility.camera.position,trace:result.trace,solver:result.solver}));
@@ -181,4 +263,5 @@ finally{
  if(ownedSolver){ownedSolver.dispose();result.cleanup={disposed:ownedSolver.state.disposed,
   geometries:ownedSolver.state.index.geometries,instances:ownedSolver.state.index.instances};
   assert.deepEqual(result.cleanup,{disposed:true,geometries:0,instances:0});save();}
+ writeFileSync(out+'/'+mode+'-motion.json',JSON.stringify(motion));
 }

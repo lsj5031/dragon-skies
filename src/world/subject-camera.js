@@ -41,7 +41,8 @@ export function createSubjectCamera({ camera, sources }) {
     view.copy(camera, false);
     const preferred = camera.position.clone(), center = bounds.getCenter(new THREE.Vector3());
     const start = previous?.position.clone() ?? preferred.clone();
-    const maxStep = previous ? Math.max(0, dt) * Math.min(60, start.distanceTo(target) * 1.5) : Infinity;
+    const startQuaternion = previous?.quaternion.clone() ?? camera.quaternion.clone();
+    const maxStep = Math.max(0, dt) * Math.min(60, start.distanceTo(target) * 1.5);
     const orient = position => {
       view.position.copy(position); view.up.set(0, 1, 0);
       view.lookAt(target); view.rotateZ(roll); view.updateMatrixWorld(true);
@@ -50,6 +51,8 @@ export function createSubjectCamera({ camera, sources }) {
       const p = c.clone().project(view);
       return Math.abs(p.x) <= .9 && Math.abs(p.y) <= .9 && p.z > -1 && p.z < 1;
     });
+    view.position.copy(start); view.quaternion.copy(startQuaternion); view.updateMatrixWorld(true);
+    const startFramed = framed();
     const visible = () => {
       let checked = 0;
       for (const point of points) {
@@ -108,16 +111,31 @@ export function createSubjectCamera({ camera, sources }) {
       else destination.copy(start);
     }
     const next = destination.clone().sub(start).clampLength(0, maxStep).add(start);
-    orient(next);
-    const rotation = previous ? previous.quaternion.angleTo(view.quaternion) : 0;
-    if (!framed() || !pathClear(next) || (previous && rotation > Math.PI * Math.max(0, dt) + 1e-6)) {
-      orient(start);
-      if (previous) { view.quaternion.copy(previous.quaternion); view.updateMatrixWorld(true); }
+    const advanceOrientation = position => {
+      orient(position);
+      view.quaternion.copy(startQuaternion.clone().rotateTowards(view.quaternion, Math.PI * Math.max(0, dt)));
+      view.updateMatrixWorld(true);
+    };
+    advanceOrientation(next);
+    const clearPath = pathClear(next);
+    let held = null;
+    // A final-view constraint cannot be an admission test for recovery from an
+    // already unframed pose. Subject occlusion is not camera/scenery contact.
+    // Keep an already framed start framed; otherwise converge with bounded
+    // translation AND rotation rather than rejecting the desired angle forever.
+    if (!clearPath || (startFramed && !framed())) {
+      held = clearPath ? 'preserve-framing' : 'scenery-contact';
+      advanceOrientation(start);
+      if (startFramed && !framed()) {
+        view.quaternion.copy(startQuaternion); view.updateMatrixWorld(true);
+      }
     }
     const visibility = visible();
     Object.assign(state, { complete: framed() && visibility.clear, checked: visibility.checked,
-      travel: start.distanceTo(view.position), rotation: previous ? previous.quaternion.angleTo(view.quaternion) : 0,
-      maxStep, pending: !!goal && view.position.distanceToSquared(destination) > 1e-8 });
+      framed: framed(), visible: visibility.clear, recovering: !startFramed, held, clearPath,
+      travel: start.distanceTo(view.position), rotation: startQuaternion.angleTo(view.quaternion),
+      maxStep, pending: !!goal && view.position.distanceToSquared(destination) > 1e-8,
+      destination: goal ? destination.toArray() : null });
     state.queries = index.stats.queries - queriesBefore;
     if (state.queries > state.queryLimit) throw Error('Subject camera exceeded its exact-query budget');
     state.index = { ...index.stats };
