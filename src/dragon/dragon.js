@@ -1752,12 +1752,12 @@ export class Dragon {
     let triangleCount = 0;
     this.group.traverseVisible(node => {
       if (!node.isMesh) return;
-      const geometry = node.geometry, evaluate = pose.membranes.get(geometry);
+      const geometry = node.geometry, membrane = pose.membranes.get(geometry), evaluate = membrane?.evaluate;
       const finger = pose.fingers.get(geometry);
       const position = evaluate || finger ? null : geometry.attributes.position.clone();
       const index = geometry.index?.clone() ?? null, matrix = matrixFor(node);
       const count = (index?.count ?? geometry.attributes.position.count) / 3;
-      records.push({ evaluate, finger, position, index, matrix, name: node.name });
+      records.push({ evaluate, membrane, finger, position, index, matrix, name: node.name });
       meshes.push(Object.freeze({ name: node.name, firstTriangle: triangleCount,
         triangleCount: count, ownership: evaluate ? 'membrane-recomputed'
           : finger ? 'finger-recomputed' : 'accepted-snapshot',
@@ -1769,23 +1769,42 @@ export class Dragon {
       rootQuaternion: Object.freeze(this.flight.quaternion.toArray()),
       meshes: Object.freeze(meshes), triangleCount,
       scope: 'Captured endpoint inputs: membrane/finger evaluation, other geometry snapshots; no trajectory' });
-    // First argument overrides named membrane options; the second may override
-    // kinematic controls for fingers only. Neither is a whole-actor replay.
+    // First argument overrides named membrane options. Scoped wingControls uses
+    // one pose for fingers and membranes; fingerControls remains finger-only.
     return Object.freeze({ metadata, evaluate(membraneOptions = {}, options = {}) {
       for (const key of Object.keys(membraneOptions)) {
         if (!records.some(r => r.evaluate && r.name === key))
           throw new TypeError(`Expected a captured membrane mesh name, not whole-actor control: ${key}`);
       }
       for (const key of Object.keys(options)) {
-        if (key !== 'fingerControls') throw new TypeError(`Only scoped fingerControls are supported: ${key}`);
+        if (!['fingerControls', 'wingControls'].includes(key))
+          throw new TypeError(`Only scoped fingerControls or wingControls are supported: ${key}`);
       }
-      const fingerPose = pose.rigEvaluation(options.fingerControls);
+      if (options.wingControls !== undefined && (!options.wingControls ||
+        typeof options.wingControls !== 'object' || Array.isArray(options.wingControls)))
+        throw new TypeError('wingControls must be a controls object');
+      if (options.wingControls && (options.fingerControls || Object.keys(membraneOptions).length))
+        throw new TypeError('wingControls cannot be mixed with independent finger or membrane overrides');
+      for (const key of Object.keys(options.wingControls ?? {})) {
+        if (!['flapPhase', 'flapAmp', 'flapOffset', 'wingFold', 'wingSpread', 'wingAsym',
+          'wingDihedral', 'wingLift', 'wingSweep', 'wingTwist'].includes(key))
+          throw new TypeError(`Unsupported scoped wing control: ${key}`);
+      }
+      const controls = { ...pose.controls, ...options.wingControls };
+      const fingerPose = pose.rigEvaluation(options.wingControls ?? options.fingerControls);
+      const targets = options.wingControls ? fingerPose.wings.map(wing => {
+        const fan = {}, arm = {};
+        const folded = writeFanOptions(fan, wing, controls, wingNormal(wing), new THREE.Vector3());
+        writeArmOptions(arm, wing, fan, folded);
+        return [Membrane.captureTarget(wing.ribPoints, fan), Membrane.captureTarget(wing.armRibs, arm)];
+      }) : null;
       const worldTriangles = new Float64Array(triangleCount * 9), v = new THREE.Vector3();
       let at = 0;
       for (const record of records) {
         const geometry = record.finger
           ? evaluateFinger(record.finger, fingerPose.wings[record.finger.side])
-          : record.evaluate?.(membraneOptions[record.name]);
+          : record.evaluate?.(membraneOptions[record.name],
+            targets?.[record.membrane.side][record.membrane.arm ? 1 : 0]);
         const position = geometry?.attributes.position ?? record.position;
         const index = geometry ? geometry.index : record.index;
         for (let i = 0; i < (index?.count ?? position.count); i++) {
@@ -2063,15 +2082,9 @@ export class Dragon {
 
       // membrane
       const o = this._memOpts;
-      o.wrist = jw.wrist;
-      o.hinge = jw;
-      o.hingeSide = 1;
-      o.billow = this._down.copy(nrm).multiplyScalar(-1);
-      const folded = smoothstep(0.70, 0.96, c.wingFold);
-      o.sag = (0.22 + 0.10 * c.flapAmp + 0.30 * c.flapAmp * Math.max(0, Math.sin(c.flapPhase + Math.PI))) * (1 - 0.97 * folded);
-      o.scallop = 0.15 * (1 - 0.85 * folded);
-      o.lagFrac = this.rig.j.wings[s].lagFrac;
-      if (captured) captured.membranes.set(w.mem.geometry, w.mem.captureEvaluation(jw.ribPoints, o, dt));
+      const folded = writeFanOptions(o, jw, c, nrm, this._down);
+      if (captured) captured.membranes.set(w.mem.geometry, {
+        evaluate: w.mem.captureEvaluation(jw.ribPoints, o, dt), side: s, arm: false });
       w.mem.update(jw.ribPoints, o, dt);
 
       const oa = this._memArmOpts ??= {
@@ -2081,21 +2094,15 @@ export class Dragon {
         cVein: C(PAL.dragon.membraneVein),
         lagFrac: null,
       };
-      oa.wrist = jw.wrist;
-      oa.hinge = jw;
-      oa.hingeSide = -1;
-      oa.billow = o.billow;
-      oa.sag = o.sag * 0.90;
-      oa.ripple = 0.13 * (1 - 0.96 * folded);
-      oa.lagFrac = null;
+      writeArmOptions(oa, jw, o, folded);
       if (captured) {
         const evaluate = w.memArm.captureEvaluation(jw.armRibs, oa, dt);
         const { totalCols, spans } = w.memArm;
-        captured.membranes.set(w.memArm.geometry, overrides => {
-          const geometry = evaluate(overrides);
+        captured.membranes.set(w.memArm.geometry, { side: s, arm: true, evaluate: (overrides, target) => {
+          const geometry = evaluate(overrides, target);
           retractArmRoot(geometry, totalCols, spans);
           return geometry;
-        });
+        } });
       }
       w.memArm.update(jw.armRibs, oa, dt);
       // The innermost arm-sheet edge used to project beyond the torso as a
@@ -2246,6 +2253,28 @@ function wingNormal(jw) {
   n.normalize();
   if (n.y < 0) n.negate();
   return n;
+}
+
+function writeFanOptions(o, wing, c, normal, billow) {
+  o.wrist = wing.wrist;
+  o.hinge = wing;
+  o.hingeSide = 1;
+  o.billow = billow.copy(normal).multiplyScalar(-1);
+  const folded = smoothstep(0.70, 0.96, c.wingFold);
+  o.sag = (0.22 + 0.10 * c.flapAmp + 0.30 * c.flapAmp * Math.max(0, Math.sin(c.flapPhase + Math.PI))) * (1 - 0.97 * folded);
+  o.scallop = 0.15 * (1 - 0.85 * folded);
+  o.lagFrac = wing.lagFrac;
+  return folded;
+}
+
+function writeArmOptions(o, wing, fan, folded) {
+  o.wrist = wing.wrist;
+  o.hinge = wing;
+  o.hingeSide = -1;
+  o.billow = fan.billow;
+  o.sag = fan.sag * 0.90;
+  o.ripple = 0.13 * (1 - 0.96 * folded);
+  o.lagFrac = null;
 }
 
 function fingerPath(jw, finger, fine, normal, control, out) {
