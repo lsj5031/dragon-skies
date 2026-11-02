@@ -1,0 +1,79 @@
+{
+  "mode": "isolated opt-in acquisition board, not game integration or CG acceptance",
+  "research": "Tinyfish search query/fetch content get only; no browser/agent research",
+  "candidates": [
+    {
+      "id": "c4676cdf7715484382400ff63faffd45",
+      "title": "[UPDATE] Dirt Road Through Forest",
+      "author": "99.Miles",
+      "authorURL": "https://sketchfab.com/99.Miles",
+      "source": "https://sketchfab.com/3d-models/update-dirt-road-through-forest-c4676cdf7715484382400ff63faffd45",
+      "license": "CC-BY-4.0",
+      "licenseURL": "https://creativecommons.org/licenses/by/4.0/",
+      "permission": "Official model metadata: Author must be credited. Commercial use is allowed. Creative Commons allows sharing/adaptation; author scene preview displayed unmodified with attribution/source/license. No endorsement.",
+      "preview": "dirt-road.jpg",
+      "previewURL": "https://media.sketchfab.com/models/c4676cdf7715484382400ff63faffd45/thumbnails/9d979aae95bd45beb2fa0a484822d274/2c654d61f67342f99cacbcd4040c634e.jpeg",
+      "previewBytes": 726694,
+      "previewSHA256": "a91ec4cfeb87b466daf50b19c44e2f369acba9afc3889469257d805e62f23355",
+      "previewSize": [
+        1920,
+        1080
+      ],
+      "changes": "None to preview bytes; CSS contain only.",
+      "triangles": 342432,
+      "textures": 80,
+      "animations": 0,
+      "price": null,
+      "archiveAcquired": false,
+      "access": "Public metadata and preview accessible; anonymous archive endpoint returned Tinyfish target_http_error, no numeric HTTP status. No account/gate/bypass.",
+      "metadataEvidence": "forest-road-files.json",
+      "description": "Here's a small environment with winding offroads through a dense forest. Game-ready and includes formats .OBJ and .FBX. \nEnjoy and have a great day.\n\nIf you are having still difficulties with missing textures and materials, I have uploaded a Blender file with all textures packed. You can download it here.\nhttps://drive.google.com/file/d/1MautWuINB8xBYg1i06BL3PhYvHj07xxf/view?usp=sharing\n\nHope this helps, thank you."
+    },
+    {
+      "id": "6427cc62f2c44d25bfdf248f20439ba3",
+      "title": "Amethyst Forest Environment",
+      "author": "Bl4ckGh0st",
+      "authorURL": "https://sketchfab.com/Bl4ckGh0st",
+      "source": "https://sketchfab.com/3d-models/amethyst-forest-environment-6427cc62f2c44d25bfdf248f20439ba3",
+      "license": "CC-BY-4.0",
+      "licenseURL": "https://creativecommons.org/licenses/by/4.0/",
+      "permission": "Official model metadata: Author must be credited. Commercial use is allowed. Creative Commons allows sharing/adaptation; author scene preview displayed unmodified with attribution/source/license. No endorsement.",
+      "preview": "amethyst-forest.jpg",
+      "previewURL": "https://media.sketchfab.com/models/6427cc62f2c44d25bfdf248f20439ba3/thumbnails/1266f09092f54cabb9b2f7a066e32d56/3068e32b2bab47589e019d5626b4bcc4.jpeg",
+      "previewBytes": 486315,
+      "previewSHA256": "52c4b3ca85193f71e3b2acaccacdbdb0f0ef62acef75a070d94cccfb666bed56",
+      "previewSize": [
+        1920,
+        1080
+      ],
+      "changes": "None to preview bytes; CSS contain only.",
+      "triangles": 2354380,
+      "textures": 38,
+      "animations": 0,
+      "price": null,
+      "archiveAcquired": false,
+      "access": "Official page lists a free download. Archive access was not tested; no model archive acquired or access status invented.",
+      "metadataEvidence": "candidate-two.json",
+      "description": "A stylised/realistic forest environment scene comprised of rocks, grass, minerals and sakura trees. Features broken stone pillars to resemble temple ruins. \n\nAll textures in this scene are at 2k resolution.\n\nFree to use."
+    }
+  ],
+  "newCompleteScene": {
+    "title": "Poly Haven Pine Forest complete authored scene",
+    "author": "Rob (insiderrr), official scene project linked by Poly Haven; component artists as published by Poly Haven",
+    "authorSource": "https://blenderartists.org/t/fir-and-pine-forest/1463567",
+    "official": "https://polyhaven.com/collections/pine_forest",
+    "license": "CC0-1.0",
+    "licenseURL": "https://polyhaven.com/license",
+    "archiveURL": "https://dl.polyhaven.org/file/ph-assets/Scenes/pine_forest.zip",
+    "archiveBytes": 2746288533,
+    "archiveSHA256": "9d08c4883a0b0eac2bd001ef874795d5120889b59e97c52f482cf1da77e42c33",
+    "archiveSHA1": "28f70adfe38f8fe6c82b5f16561dd865072881da",
+    "sourceBlend": "polyhaven_pine_fir_forest.blend",
+    "sourceFiles": 99,
+    "sourceObjects": 299,
+    "sourceMaterials": 53,
+    "localEvidence": "/Users/liu/Code/.task-runs/wingsoffire-cg-20261031/parent-20261103-0738/B",
+    "preview": "No Poly Haven site render redistributed; official site renders excluded from asset license.",
+    "integration": "Procedural Cycles terrain/path/river/vegetation and layered shaders require verified faithful evaluated glTF + matching collision before game integration; direct export attempt retained separately."
+  }
+}
