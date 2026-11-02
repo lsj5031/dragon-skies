@@ -36,6 +36,9 @@ try{
     source=source.replace('    if (!framed() || !pathClear(next)', '    state.veto = { framing: !framed(), path: !pathClear(next), rotation: !!previous && rotation > Math.PI * Math.max(0, dt) + 1e-6, start: start.toArray(), next: next.toArray() };\n    if (!framed() || !pathClear(next)');
    }
    result.sourceHashes[args.path.slice(repo.length)]=sha(source);
+   if(process.argv[4]==='prefix-diagnose'&&args.path===repo+'src/world/subject-camera.js')
+    source=source.replace('    state.index = { ...index.stats };',
+     '    state.index = { ...index.stats };\n    globalThis.__prefix86Inspect?.({state,start,startQuaternion,view,points,corners,target,destination});');
    source=source.replace(/new URL\((['"])(\.[^'"]+)\1,\s*import\.meta\.url\)/g,
     (all,q,p)=>`new URL(${JSON.stringify(pathToFileURL(resolve(dirname(args.path),p)).href)})`);
    if(args.path===repo+'src/main.js'){
@@ -54,6 +57,34 @@ try{
  console.log(mode,'production boot complete');
  const p=globalThis.__production80,T=window.__three.THREE;
  ownedSolver=p.subjectCamera;
+ if(process.argv[4]==='prefix-diagnose'){
+  const recorded=new Set();
+  globalThis.__prefix86Inspect=data=>{
+   for(const kind of['original-first-step','occlusion','framing']){
+    const needed=kind==='original-first-step'?Math.abs(p.getTime()-21.40833333333276)<1e-7:
+     kind==='occlusion'?!data.state.visible:!data.state.framed;
+    if(recorded.has(kind)||!needed)continue;
+    recorded.add(kind);
+    const measure=(position,quaternion)=>{
+     const view=p.camera.clone();view.position.copy(position);view.quaternion.copy(quaternion);view.updateMatrixWorld(true);
+     const ray=new T.Raycaster(),hits=[];
+     for(const[endpoint,point]of data.points.entries()){
+      ray.set(position,point.clone().sub(position).normalize());ray.far=position.distanceTo(point)-.02;
+      const hit=ray.intersectObjects([p.map.group,p.marks.group,p.rocks.mesh],true)[0];
+      if(hit)hits.push({endpoint,mesh:hit.object.name,instance:hit.instanceId,face:hit.faceIndex,distance:hit.distance,far:ray.far});
+     }
+     const projected=data.corners.map(point=>point.clone().project(view).toArray());
+     return {blocked:hits.length,hits,projected,framed:projected.every(v=>Math.abs(v[0])<=.9&&Math.abs(v[1])<=.9&&v[2]>-1&&v[2]<1)};
+    };
+    const report={kind,time:p.getTime(),state:{...data.state},start:{position:data.start.toArray(),quaternion:data.startQuaternion.toArray()},
+     end:{position:data.view.position.toArray(),quaternion:data.view.quaternion.toArray()},target:data.target.toArray(),
+     destination:data.destination.toArray(),points:data.points.map(v=>v.toArray()),corners:data.corners.map(v=>v.toArray()),
+     startOracle:measure(data.start,data.startQuaternion),endOracle:measure(data.view.position,data.view.quaternion)};
+    writeFileSync(out+'/prefix-first-'+kind+'.json',JSON.stringify(report,null,2));
+    console.log('first prefix',kind,JSON.stringify({time:report.time,start:report.startOracle.blocked,end:report.endOracle.blocked,startFramed:report.startOracle.framed,endFramed:report.endOracle.framed}));
+   }
+  };
+ }
  await p.map.coast.ready;await p.collision.assetsReady;
  console.log(mode,'original assets ready');
  for(const[k,v]of Object.entries(window))if(k.startsWith('__'))globalThis[k]=v;
@@ -279,7 +310,7 @@ try{
  }
  save();console.log(JSON.stringify({status:result.status,visibility:visibility.visibility,framed:result.framed,
   camera:visibility.camera.position,trace:result.trace,solver:result.solver}));
-}catch(e){result.status='FAIL';result.error=e.stack;save();console.error(e.stack);process.exitCode=1;}
+}catch(e){result.status='FAIL';result.error=String(e.stack??e).replace(/data:text\/javascript;base64,[A-Za-z0-9+/=]+/g,'<cpu-bundle>');save();console.error(result.error);process.exitCode=1;}
 finally{
  if(ownedSolver){ownedSolver.dispose();result.cleanup={disposed:ownedSolver.state.disposed,
   geometries:ownedSolver.state.index.geometries,instances:ownedSolver.state.index.instances};

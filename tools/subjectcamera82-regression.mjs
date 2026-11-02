@@ -44,5 +44,8 @@ wall.position.z=4;
 const blocked=run([wall],180,()=>assert(camera.position.z>4,'never cross actual scenery to reach a clear subject goal'));
 assert(!blocked.complete,'obstructed subject must not be declared clear');
 assert.equal(blocked.travel,0);
+assert(blocked.clearPath,'the published zero-length lens segment is clear');
+assert.equal(blocked.held,'scenery-contact','the rejected goal path, not the published segment, contacts scenery');
+assert(blocked.recovering,'an occluded incoming view remains explicitly in recovery');
 for(const o of[...group.children,wall]){o.geometry.dispose();o.material.dispose();}
 console.log(JSON.stringify({status:'PASS',cases:['invalid-frame/angular recovery','initial and per-tick motion bounds','all408 endpoints','scenery separates clear goals','obstruction remains failure','disposal'],mutation:mutation??null}));
