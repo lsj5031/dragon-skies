@@ -3,6 +3,8 @@ import {readFileSync,writeFileSync,mkdirSync} from 'node:fs';
 import {resolve,dirname} from 'node:path';
 import {pathToFileURL} from 'node:url';
 import {createHash} from 'node:crypto';
+import {execFileSync} from 'node:child_process';
+import {actorTriangles,verifyRetreatSweep} from './contactretreat76-sweep.mjs';
 import {installPlatform} from './fromstart73-platform.mjs';
 import {writeBoundary} from './fromstart73-boundary.mjs';
 import {routeProfiler} from './routeowner74-profile.mjs';
@@ -21,6 +23,7 @@ const receipt={status:'booting',originalGate:'FAIL_NOT_VERIFIED',checkpointCompl
 const save=()=>writeFileSync(resolve(out,'adapter.json'),JSON.stringify(receipt,null,2));
 save();globalThis.__adapterCounts=receipt.counts;
 const platform=installPlatform(root,receipt),route=process.argv.includes('--route');
+const contactLimit=Number(process.env.CONTACT76_STEPS??0);
 const diagnostic=process.argv.includes('--profile')?routeProfiler(out):null;
 const driver=readFileSync(resolve(root,'tools/covertraversal68-game.mjs'),'utf8');
 receipt.driverSha256=createHash('sha256').update(driver).digest('hex');
@@ -43,6 +46,8 @@ try{
   plugins:[{name:'cpu-presentation-and-owner-receipts',setup(b){
    b.onLoad({filter:/\/src\/.*\.js$/},args=>{
     let source=readFileSync(args.path,'utf8');
+    if(args.path.endsWith('/world/collision.js')&&process.env.CONTACT76_BASE)
+     source=execFileSync('git',['-C',root,'show',process.env.CONTACT76_BASE+':src/world/collision.js'],{encoding:'utf8'});
     receipt.sourceHashes[args.path.slice(root.length)]=createHash('sha256').update(source).digest('hex');
     source=source.replace(/new URL\((['"])(\.[^'"]+)\1,\s*import\.meta\.url\)/g,
      (all,q,p)=>`new URL(${JSON.stringify(pathToFileURL(resolve(dirname(args.path),p)).href)})`);
@@ -103,7 +108,7 @@ try{
   receipt.boundary.actorTriangles+=(o.geometry.index?.count??o.geometry.attributes.position.count)/3;}});
  receipt.status='PARTIAL_ADAPTER_NO_RENDERING_EQUIVALENCE';save();
  const boundary=name=>{
-  if(diagnostic)return; // No serialized-checkpoint work in the route profile.
+  if(diagnostic||contactLimit)return; // Diagnostics replay from boot, not checkpoints.
   receipt.checkpoints??=[];
   const state={clocks:p.clocks(),randomState:platform.randomState(),dragon:p.dragon,
    collision:p.collision.__boundary73(f,d.group),input:p.input.state,
@@ -133,13 +138,19 @@ try{
    await diagnostic?.begin(phase);
    const started=performance.now(),before={...receipt.counts};
    const row={phase,requestedSteps:n,completedSteps:0,boundMs:180000,status:'running',
-    rejected:0,rejectionReasons:{},rejectionExamples:[]};
+    rejected:0,rejectionReasons:{},rejectionExamples:[],contourRetreats:0,retreatProofs:[]};
    receipt.segments.push(row);save();
    try{for(let i=0;i<n;i++){
     const profiling=diagnostic?.beforeStep(phase,i);
     if(profiling)await profiling;
+    const beforeGeometry=contactLimit&&(d.flight.perched||phase==='second-approach'||phase==='second-settle')?actorTriangles(d.group):null;
     p.step(1/120);row.completedSteps++;
     const envelope=p.collision.lastEnvelope;
+    if(envelope?.contourRetreat){
+     row.contourRetreats++;
+     if(beforeGeometry)row.retreatProofs.push(verifyRetreatSweep(beforeGeometry,actorTriangles(d.group),
+      envelope.contourRetreat,__s52.surfaces));
+    }
     if(envelope?.poseRejected){
      row.rejected++;
      const candidate=envelope.candidate??{};
@@ -154,6 +165,10 @@ try{
      row.status='TIMEOUT_180000MS';save();throw Error(phase+' exceeded original 180000ms bound');
     }
     if((i+1)%10===0)save();
+    if(contactLimit&&phase==='second-settle'&&row.completedSteps>=contactLimit){
+     row.status='BOUNDED_CONTACT_REPRO';capture('contact76-stop');save();
+     throw Error('BOUNDED_CONTACT_REPRO');
+    }
     if(diagnostic?.stopAfter(phase,row.completedSteps)){
      row.status='BOUNDED_DIAGNOSTIC_STOP';save();throw Error('BOUNDED_DIAGNOSTIC_STOP');
     }
@@ -178,7 +193,8 @@ try{
  save();
  console.log({status:receipt.status,counts:receipt.counts,boundary:receipt.boundary});
 }catch(error){
- receipt.status=String(error).includes('BOUNDED_DIAGNOSTIC_STOP')?'BOUNDED_DIAGNOSTIC_STOP':
+ receipt.status=String(error).includes('BOUNDED_CONTACT_REPRO')?'BOUNDED_CONTACT_REPRO':
+  String(error).includes('BOUNDED_DIAGNOSTIC_STOP')?'BOUNDED_DIAGNOSTIC_STOP':
   String(error).includes('exceeded original 180000ms bound')?'CPU_ROUTE_TIMEOUT':'UNSUPPORTED_OWNER';
  receipt.error=String(error);save();console.error(error.stack);process.exitCode=2;
 }finally{diagnostic?.close();}
