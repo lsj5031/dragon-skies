@@ -67,8 +67,7 @@ export function createSubjectCamera({ camera, sources }) {
       return visibilityResult = { clear: true, checked };
     };
     const startVisibility = visible();
-    const fit = position => {
-      orient(position);
+    const retreatToFit = () => {
       const tanY = Math.tan(THREE.MathUtils.degToRad(view.fov * .5)) * .88;
       let retreat = 0;
       for (const c of corners) {
@@ -76,7 +75,11 @@ export function createSubjectCamera({ camera, sources }) {
         retreat = Math.max(retreat, Math.abs(p.x) / (tanY * view.aspect) + p.z,
           Math.abs(p.y) / tanY + p.z, p.z + view.near + .8);
       }
-      position.add(new THREE.Vector3(0, 0, retreat).applyQuaternion(view.quaternion));
+      return retreat;
+    };
+    const fit = position => {
+      orient(position);
+      position.add(new THREE.Vector3(0, 0, retreatToFit()).applyQuaternion(view.quaternion));
       orient(position); return position;
     };
     // Validate the actual rendered lens segment, including passable foliage.
@@ -124,13 +127,23 @@ export function createSubjectCamera({ camera, sources }) {
       orient(position);
       view.quaternion.copy(startQuaternion.clone().rotateTowards(view.quaternion, Math.PI * Math.max(0, dt)));
       view.updateMatrixWorld(true);
+      // Fit the bounded orientation that can actually be published.
+      view.position.add(new THREE.Vector3(0, 0, retreatToFit()).applyQuaternion(view.quaternion));
+      view.position.sub(start).clampLength(0, maxStep).add(start);
+      view.updateMatrixWorld(true);
     };
     let visibility = startVisibility, accepted = false, fraction = 0, rejection = goalFailure, clearPath = true;
     // A feasible endpoint does not make every intermediate view feasible.
     // Preserve each already-satisfied constraint; an infeasible starting view
     // may still recover, but is never labelled complete until both gates pass.
-    for (const step of [1, .5, 0]) {
+    const candidates = [1, .5, 0].map(step => {
       advanceOrientation(start.clone().lerp(next, step));
+      return { step, position: view.position.clone(), quaternion: view.quaternion.clone(), framed: framed() };
+    });
+    candidates.sort((a, b) => Number(b.framed) - Number(a.framed));
+    for (const candidate of candidates) {
+      const step = candidate.step;
+      view.position.copy(candidate.position); view.quaternion.copy(candidate.quaternion); view.updateMatrixWorld(true);
       const atStart = view.position.equals(start);
       if (!atStart && index.stats.queries - queriesBefore + points.length + 1 > state.queryLimit) {
         state.deferred = true; rejection ??= 'query-budget'; continue;
@@ -146,11 +159,6 @@ export function createSubjectCamera({ camera, sources }) {
     }
     if (!accepted) {
       view.position.copy(start); view.quaternion.copy(startQuaternion); view.updateMatrixWorld(true);
-    }
-    // The goal is only a means to a feasible view. Adopt a feasible shortened
-    // pose instead of retaining a rejected direct route as pending forever.
-    if (fraction < 1 && framed() && visibility.clear) {
-      goal = view.position.clone().sub(target); destination.copy(view.position);
     }
     Object.assign(state, { complete: framed() && visibility.clear, checked: visibility.checked,
       framed: framed(), visible: visibility.clear, recovering: !startFramed || !startVisibility.clear,

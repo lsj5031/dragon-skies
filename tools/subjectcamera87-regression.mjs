@@ -31,7 +31,7 @@ try{
  assert(state.deferred,'late blocked endpoint consumes the goal reservation');
  assert(state.attempts>=3,'do not starve a clear alternative by reserving optional fallback work');
  assert.equal(state.held,'preserve-visibility');assert(state.clearPath);
- assert(!state.pending,'do not retain a rejected route after reaching a feasible view');
+ assert(state.pending,'a feasible intermediate view does not replace the fitted destination');
  assert(camera.position.distanceTo(new T.Vector3(0,0,8))<=60*dt+1e-6);
  console.log(JSON.stringify({status:'PASS',queries:state.queries,deferred:state.deferred,checked:state.checked}));
 }catch(error){
