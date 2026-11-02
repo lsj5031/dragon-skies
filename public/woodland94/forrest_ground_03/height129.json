@@ -1,0 +1,13 @@
+{
+  "source": "forrest_ground_03_disp_1k.png",
+  "width": 129,
+  "height": 129,
+  "sample": "nearest original1024pixel, bottom-up UV, uint16 little endian",
+  "sourceScaleMeters": 0.035,
+  "sourceMidlevel": 0.32,
+  "minimum": 2334,
+  "maximum": 38198,
+  "bytes": 33282,
+  "sha256": "962f8fd5773ad5bcb7ee30bc9b1acdad90ac98edac1b45b3d480ba34c179f829",
+  "maximumSourceReliefMeters": 0.01915373464560922
+}

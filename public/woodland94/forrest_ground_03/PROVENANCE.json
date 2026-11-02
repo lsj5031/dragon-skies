@@ -1,0 +1,68 @@
+{
+  "asset": "Forest Ground03",
+  "id": "forrest_ground_03",
+  "author": "Rob Tuytel",
+  "source": "https://polyhaven.com/a/forrest_ground_03",
+  "license": "CC0-1.0",
+  "licenseURL": "https://polyhaven.com/license",
+  "nativeTileMeters": 2,
+  "files": [
+    {
+      "file": "forrest_ground_03_diff_1k.jpg",
+      "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/1k/forrest_ground_03/forrest_ground_03_diff_1k.jpg",
+      "bytes": 821191,
+      "md5": "0a63f012ae0e3663451b5a0e5049975a",
+      "sha256": "69c3ae8a40c70eecbb312c2ca1044b5dea4f48d37f2a6f84ca7ed56b95f04a7b"
+    },
+    {
+      "file": "forrest_ground_03_nor_gl_1k.jpg",
+      "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/1k/forrest_ground_03/forrest_ground_03_nor_gl_1k.jpg",
+      "bytes": 1587102,
+      "md5": "9f44096b43a0f796ae6f52d7fe784698",
+      "sha256": "2f2a18622ff1fde203ad7b17f12da5e46608b77b27307f6a91cc5a016cc72e41"
+    },
+    {
+      "file": "forrest_ground_03_arm_1k.jpg",
+      "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/1k/forrest_ground_03/forrest_ground_03_arm_1k.jpg",
+      "bytes": 272025,
+      "md5": "6f166341687a85219ad54e22aabd2547",
+      "sha256": "7856a569af65d19e2982c1f062277f24e507b7954a74fbeb808fab2907006b53"
+    },
+    {
+      "file": "forrest_ground_03_disp_1k.png",
+      "url": "https://dl.polyhaven.org/file/ph-assets/Textures/png/1k/forrest_ground_03/forrest_ground_03_disp_1k.png",
+      "bytes": 2204691,
+      "md5": "37ac660e23cbae8d9074a8cac964f028",
+      "sha256": "2d21b134c79d6a7ea1d8ed8059facf54cc7220ab99dfa54e20db3dbebb43801b"
+    },
+    {
+      "file": "forrest_ground_03_1k.blend",
+      "url": "https://dl.polyhaven.org/file/ph-assets/Textures/blend/1k/forrest_ground_03/forrest_ground_03_1k.blend",
+      "bytes": 264618,
+      "md5": "c63784ebdbaba75e03121334e7381ef9",
+      "sha256": "7d87992ff374ec29b5a1f3cdccf16c7d9cf12b7f7d91fab0cf8493690a945eee"
+    }
+  ],
+  "completedAt": 1793614391.147535,
+  "scope": "official coherent pine-needle/leaf litter and compact soil PBR with authored16bit height",
+  "derivation": {
+    "height": {
+      "source": "forrest_ground_03_disp_1k.png",
+      "width": 129,
+      "height": 129,
+      "sample": "nearest original1024pixel, bottom-up UV, uint16 little endian",
+      "sourceScaleMeters": 0.035,
+      "sourceMidlevel": 0.32,
+      "minimum": 2334,
+      "maximum": 38198,
+      "bytes": 33282,
+      "sha256": "962f8fd5773ad5bcb7ee30bc9b1acdad90ac98edac1b45b3d480ba34c179f829",
+      "maximumSourceReliefMeters": 0.01915373464560922
+    },
+    "sourceMaterialDisplacement": {
+      "scaleMeters": 0.035,
+      "midlevel": 0.32
+    },
+    "modifications": "Original5files byte-exact; sampled16bit source height129x129 at originalUVsites; rigid height-minimum translation plus14cm local connection taper; source PBR unmodified; native2m UV; no new gameplay collider"
+  }
+}
