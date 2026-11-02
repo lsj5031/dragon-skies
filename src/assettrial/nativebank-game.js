@@ -3,9 +3,10 @@ import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js';
 import {createCollision} from '../world/collision.js';
 import {instanceAuthoredRenderScene} from './forestscene-render-layer.js';
 import {createRiverTranslation} from './forestscene-water.js';
+import {createNativeBankTrees} from './nativebank-trees.js';
 import {BANK_TRANSLATION,BANK_CENTER,BANK_RADIUS,BANK_RING,joinBankTerrain,clipBankGeometry,subtractBankGeometry} from './nativebank-terrain.js';
 
-export function createNativeBank({scene,renderer,world,timeoutMs=60000}){
+export function createNativeBank({scene,renderer,world,timeoutMs=60000,nativeTrees=true}){
  const state={status:'loading',showing:false,triangles:0,error:null,role:'native terrain/river and pass-through ground vegetation; native trees excluded, no new solid obstacles'};
  const {map,collision,marks,rocks}=world,terrain=map.terrain,originalGeometry=terrain.geometry,originalMaterial=terrain.material;
  const root=new THREE.Group();root.name='native_bank_game_trial';root.visible=false;scene.add(root);
@@ -79,10 +80,14 @@ export function createNativeBank({scene,renderer,world,timeoutMs=60000}){
    const kept=eligible.filter(r=>['cover','fern','moss','grass'].includes(r.family));
    for(const row of kept){const node=render.scene.getObjectByName(row.object);if(!node)throw Error('Missing native actor '+row.object);const clone=node.clone(true);clone.matrixAutoUpdate=false;clone.matrix.copy(node.matrixWorld);selected.add(clone);}
    const vegetation=instanceAuthoredRenderScene(selected);vegetation.position.fromArray(BANK_TRANSLATION);vegetation.traverse(o=>{if(o.isMesh)o.castShadow=o.receiveShadow=true;});root.add(vegetation);collect(vegetation);
+   const trees=nativeTrees?createNativeBankTrees({asset:render.scene,rows:eligible,terrain:sampler,own}):null;
+   if(trees){root.add(trees.root);root.updateWorldMatrix(true,true);collect(trees.root);state.trees=trees.report;state.role='native terrain/river/ground vegetation and exact authored trees; wood-only solid collision';}
    joined=joinBankTerrain(originalGeometry,sampler);own(joined.geometry);
    state.terrain=joined.report;state.nativeActors=kept.length;state.nativeVegetationTriangles=kept.reduce((n,r)=>n+r.triangles,0);state.excludedNativeTrees=eligible.filter(r=>!kept.includes(r)).map(r=>({object:r.object,triangles:r.triangles,materials:r.materials,reason:'bounded ground-vegetation subset; native trunk/foliage collision separation not implemented'}));
    state.triangles=joined.geometry.index.count/3+river.geometry.index.count/3+state.nativeVegetationTriangles;state.translation=BANK_TRANSLATION;state.scale=1;state.sourceMatricesUnchanged=true;state.license={id:provenance.licenseID,url:provenance.license,archiveSHA256:provenance.originalArchiveSHA256,renderSliceSHA256:provenance.sha256};
+   if(trees){state.triangles+=trees.report.renderTriangles;state.excludedNativeTrees=[];}
    const keep=collect(root,new Set());keep.add(joined.geometry);const keepImages=new Set([...keep].filter(r=>r.isTexture).map(r=>r.source?.data));const discarded=new Set([...resources].filter(r=>!keep.has(r)));
+   if(trees)for(const depth of trees.depthMaterials){keep.add(depth);discarded.delete(depth);}
    // A retained texture may share its bitmap with a discarded texture object.
    for(const r of discarded){if(r.isTexture&&keepImages.has(r.source?.data)){if(!released.has(r)){released.add(r);r.dispose();state.ownership.released++;}}else release(r);}
    resources=keep;state.ownership.live=resources.size;base.scene.clear();render.scene.clear();
@@ -102,7 +107,7 @@ export function createNativeBank({scene,renderer,world,timeoutMs=60000}){
     replacement.name='native_bank_exterior_'+replacements.length;root.add(replacement);replacement.updateWorldMatrix(true,true);replacements.push(replacement);
    }
    const nativeTerrain=terrain.clone(false);nativeTerrain.geometry=joined.geometry;nativeTerrain.userData={};
-   index=createCollision({terrain:nativeTerrain,sources:[...common,...map.coast.group.children.filter(o=>!retired.some(r=>r.object===o)),...replacements]});
+   index=createCollision({terrain:nativeTerrain,sources:[...common,...map.coast.group.children.filter(o=>!retired.some(r=>r.object===o)),...replacements,...(trees?.trunks??[])]});
    const outside={samples:0,maxError:0,footprint:[patch.min.x,patch.max.x,patch.min.z,patch.max.z],clippedMeshes:[]},a=new THREE.Vector3(),b=new THREE.Vector3(),c=new THREE.Vector3();
    for(const r of retired)r.object.traverse(mesh=>{if(!mesh.isMesh)return;const p=mesh.geometry.attributes.position,ix=mesh.geometry.index;
     for(let i=0;i<ix.count;i+=3*307){a.fromBufferAttribute(p,ix.getX(i)).applyMatrix4(mesh.matrixWorld);b.fromBufferAttribute(p,ix.getX(i+1)).applyMatrix4(mesh.matrixWorld);c.fromBufferAttribute(p,ix.getX(i+2)).applyMatrix4(mesh.matrixWorld);a.add(b).add(c).multiplyScalar(1/3);
@@ -118,6 +123,7 @@ export function createNativeBank({scene,renderer,world,timeoutMs=60000}){
     forestSaved={original,hidden};state.originalTreesHidden=removed;
    }
    state.collision={before:collision.triCount,after:index.triCount,newSolidObstacles:0,clippedRoots:retired.map(r=>r.object.name),exteriorSurfacesPreserved:true,foliageAndWaterExcluded:true,joinedTerrainShared:true,radius:3.4,iterations:12};
+   if(trees){state.collision.newSolidObstacles=trees.trunks.length;state.collision.nativeWoodTriangles=trees.report.woodTriangles;}
    state.resources={geometryBytes:[...resources].filter(r=>r.isBufferGeometry).reduce((n,g)=>n+Object.values(g.attributes).reduce((s,a)=>s+a.array.byteLength,g.index?.array.byteLength??0),0),textures:[...resources].filter(r=>r.isTexture).length,instancedOwners:[...resources].filter(r=>r.isInstancedMesh).length};
    guard();state.status='loaded';finished=true;clearTimeout(timer);
   }catch(e){if(!controller.signal.aborted){state.error=e.message;dispose();state.status='failed';}}
