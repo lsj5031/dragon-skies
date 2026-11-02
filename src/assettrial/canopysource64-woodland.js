@@ -7,11 +7,12 @@ import {createFloor77} from './canopysource77-floor.js';
 import {partitionNative78} from './canopysource78-cull.js';
 import {createFloor79} from './canopysource79-floor.js';
 import {createContact80} from './canopysource80-contact.js';
+import {createRoots81} from './canopysource81-roots.js';
 
 // Inspection-only composition. Original geometry, lighting and collision stay owned
 // by the game; only an explicitly shown trial borrows terrain/forest appearance.
 export async function createWoodland67({terrain,forest,bytes,resources,urls,guard,state,
-  depth=false,source,nativeLOD=false,vista=false,compact=false,edge=false,ownership=false,patch=false,floor=false,pockets=false,variation=false,spatial=false,ground79=false,contact80=false,fern,rocks,group,heightAt}) {
+  depth=false,source,nativeLOD=false,vista=false,compact=false,edge=false,ownership=false,patch=false,floor=false,pockets=false,variation=false,spatial=false,ground79=false,contact80=false,roots81=false,fern,rocks,group,heightAt}) {
   const maps={};
   await Promise.all(['grass001','forest_floor',...(floor?['grass_path_2']:[])].map(async asset=>{
     maps[asset]=await Promise.all(['diff','nor_gl','arm'].map(async channel=>{
@@ -245,6 +246,7 @@ export async function createWoodland67({terrain,forest,bytes,resources,urls,guar
   else if(pockets)createPockets76({terrain,maps,fern,rocks,group,resources,heightAt,state});
   else if(floor)createFloor75({terrain,maps,fern,rocks,group,resources,heightAt,state});
   if(contact80)createContact80({terrain,rocks,group,resources,state});
+  if(roots81)createRoots81({terrain,group,resources,state});
   if(spatial)partitionNative78({group,resources,state});
   return {show,dispose:()=>show(false)};
 }
