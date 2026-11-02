@@ -1732,8 +1732,9 @@ export class Dragon {
 
   /**
    * After update(dt, { captureEvaluation: true }) and caller acceptance, capture
-   * an owned endpoint evaluator. Membranes and wing fingers are recomputed;
-   * other meshes are snapshots, NOT a flight/support replay or intra-tick path.
+   * an owned endpoint evaluator. Membranes, fingers, leading bones and tendons
+   * are recomputed; wing claws and other meshes are snapshots, NOT a flight/
+   * support replay or intra-tick path.
    */
   captureEvaluation() {
     const pose = this._poseEvaluation;
@@ -1753,14 +1754,14 @@ export class Dragon {
     this.group.traverseVisible(node => {
       if (!node.isMesh) return;
       const geometry = node.geometry, membrane = pose.membranes.get(geometry), evaluate = membrane?.evaluate;
-      const finger = pose.fingers.get(geometry);
-      const position = evaluate || finger ? null : geometry.attributes.position.clone();
+      const tube = pose.tubes.get(geometry);
+      const position = evaluate || tube ? null : geometry.attributes.position.clone();
       const index = geometry.index?.clone() ?? null, matrix = matrixFor(node);
       const count = (index?.count ?? geometry.attributes.position.count) / 3;
-      records.push({ evaluate, membrane, finger, position, index, matrix, name: node.name });
+      records.push({ evaluate, membrane, tube, position, index, matrix, name: node.name });
       meshes.push(Object.freeze({ name: node.name, firstTriangle: triangleCount,
         triangleCount: count, ownership: evaluate ? 'membrane-recomputed'
-          : finger ? 'finger-recomputed' : 'accepted-snapshot',
+          : tube ? `${tube.kind}-recomputed` : 'accepted-snapshot',
         matrixWorld: Object.freeze(matrix.elements.slice()) }));
       triangleCount += count;
     });
@@ -1768,9 +1769,9 @@ export class Dragon {
       rootPosition: Object.freeze(this.flight.position.toArray()),
       rootQuaternion: Object.freeze(this.flight.quaternion.toArray()),
       meshes: Object.freeze(meshes), triangleCount,
-      scope: 'Captured endpoint inputs: membrane/finger evaluation, other geometry snapshots; no trajectory' });
+      scope: 'Captured endpoint inputs: membranes and wing tubes, other geometry snapshots; no trajectory' });
     // First argument overrides named membrane options. Scoped wingControls uses
-    // one pose for fingers and membranes; fingerControls remains finger-only.
+    // one pose for membranes and wing tubes; fingerControls remains finger-only.
     return Object.freeze({ metadata, evaluate(membraneOptions = {}, options = {}) {
       for (const key of Object.keys(membraneOptions)) {
         if (!records.some(r => r.evaluate && r.name === key))
@@ -1791,8 +1792,9 @@ export class Dragon {
           throw new TypeError(`Unsupported scoped wing control: ${key}`);
       }
       const controls = { ...pose.controls, ...options.wingControls };
-      const fingerPose = pose.rigEvaluation(options.wingControls ?? options.fingerControls);
-      const targets = options.wingControls ? fingerPose.wings.map(wing => {
+      const rigPose = pose.rigEvaluation(options.wingControls ?? options.fingerControls);
+      const basePose = options.fingerControls ? pose.rigEvaluation() : rigPose;
+      const targets = options.wingControls ? rigPose.wings.map(wing => {
         const fan = {}, arm = {};
         const folded = writeFanOptions(fan, wing, controls, wingNormal(wing), new THREE.Vector3());
         writeArmOptions(arm, wing, fan, folded);
@@ -1801,8 +1803,9 @@ export class Dragon {
       const worldTriangles = new Float64Array(triangleCount * 9), v = new THREE.Vector3();
       let at = 0;
       for (const record of records) {
-        const geometry = record.finger
-          ? evaluateFinger(record.finger, fingerPose.wings[record.finger.side])
+        const geometry = record.tube
+          ? evaluateWingTube(record.tube,
+            (record.tube.kind === 'finger' ? rigPose : basePose).wings[record.tube.side], controls)
           : record.evaluate?.(membraneOptions[record.name],
             targets?.[record.membrane.side][record.membrane.arm ? 1 : 0]);
         const position = geometry?.attributes.position ?? record.position;
@@ -1900,7 +1903,7 @@ export class Dragon {
 
   _applyPose(dt, captureEvaluation = false) {
     this._poseEvaluation = null;
-    const captured = captureEvaluation ? { membranes: new Map(), fingers: new Map(),
+    const captured = captureEvaluation ? { membranes: new Map(), tubes: new Map(),
       rigEvaluation: this.rig.captureEvaluation(this.flight.controls, this.flight.t), time: this.flight.t, dt,
       controls: Object.freeze({ ...this.flight.controls }) } : null;
     const state = this.flight.state ?? { position: this.flight.position, quaternion: this.flight.quaternion, speed: this.flight.speed };
@@ -1998,26 +2001,14 @@ export class Dragon {
     const boneTop = this._boneTop ??= C(PAL.dragon.boneLit);
     const boneSide = this._boneSide ??= C(PAL.dragon.bone);
     const boneDark = this._boneDark ??= C(PAL.dragon.boneDark);
-    const stripeVal = 0.25 + 0.3 * Math.max(0, 1 - Math.abs(c.flapPhase - Math.PI));
     for (let s = 0; s < 2; s++) {
       const w = this.wings[s];
       const jw = j.wings[s];
       const nrm = this._wingNormal(jw);
-      const liftInto = (p, dst) => dst.copy(p).addScaledVector(nrm, 0.008);
       if (fine) {
-        const sh = liftInto(jw.shoulder, _leadCtrl7[1]);
-        const el = liftInto(jw.elbow, _leadCtrl7[2]);
-        liftInto(jw.wrist, _leadCtrl7[3]);
-        // Start the tapered humerus inside the torso, not at a capped boss
-        // on its wall. Flatten and skin-tone the emerging root below.
-        const humDir = _humDir.subVectors(el, sh).normalize();
-        _leadCtrl7[0].copy(sh).addScaledVector(humDir, -0.245);
-        liftInto(jw.fingers[0][1], _leadCtrl7[4]);
-        liftInto(jw.fingers[0][2], _leadCtrl7[5]);
-        liftInto(jw.fingers[0][3], _leadCtrl7[6]);
-        const leadPts = sampleSegments(_leadCtrl7, _LEAD_SEG_STEPS, 0.08, _leadPts24);
+        const leadPts = leadingPath(jw, true, nrm, _leadCtrl7, _leadPts24);
         const leadR = this._leadProfile24;
-        _leadStripe24.fill(stripeVal);
+        writeLeadingStripe(_leadStripe24, c.flapPhase, true);
         const leadOpts = this._leadOpts24 ??= {
           radii: leadR,
           radiiY: this._leadRY24 ??= leadR.map((r, k) => r * THREE.MathUtils.lerp(0.38, 0.82, smoothstep(2, 9, k))),
@@ -2031,18 +2022,11 @@ export class Dragon {
             [0, C(PAL.dragon.flank).lerp(boneSide, t)],
             [-1, C(PAL.dragon.flank).lerp(boneDark, t)]];
         });
-        for (let k = 0; k < 7; k++) _leadStripe24[k] *= smoothstep(1, 7, k);
         w.lead.set(leadPts, leadOpts);
       } else {
-        liftInto(jw.shoulder, _leadCtrl6[0]);
-        liftInto(jw.elbow, _leadCtrl6[1]);
-        liftInto(jw.wrist, _leadCtrl6[2]);
-        liftInto(jw.fingers[0][1], _leadCtrl6[3]);
-        liftInto(jw.fingers[0][2], _leadCtrl6[4]);
-        liftInto(jw.fingers[0][3], _leadCtrl6[5]);
-        const leadPts = resample(_leadCtrl6, 9, _leadPts9);
+        const leadPts = leadingPath(jw, false, nrm, _leadCtrl6, _leadPts9);
         const leadR = this._leadProfile9;
-        _leadStripe9.fill(stripeVal);
+        writeLeadingStripe(_leadStripe9, c.flapPhase, false);
         const leadOpts = this._leadOpts9 ??= {
           radii: leadR,
           radiiY: this._leadRY9 ??= leadR.map((r) => r * 0.82),
@@ -2051,6 +2035,8 @@ export class Dragon {
         };
         w.lead.set(leadPts, leadOpts);
       }
+      if (captured) captured.tubes.set(w.lead.geometry, captureWingTube(w.lead,
+        fine ? this._leadOpts24 : this._leadOpts9, { side: s, kind: 'leading', fine }));
 
       const fingerOpts = fine
         ? (this._fingerOptsFine ??= {
@@ -2068,15 +2054,8 @@ export class Dragon {
         w.fingers[f].set(pts, fingerOpts);
         if (captured) {
           const tube = w.fingers[f];
-          captured.fingers.set(tube.geometry, {
-            side: s, finger: f, fine,
-            layout: { rings: tube.rings, sides: tube.sides, name: tube.name,
-              capStart: tube.capStart, capEnd: tube.capEnd },
-            options: { radii: fingerOpts.radii.slice(), radiiY: fingerOpts.radiiY.slice(),
-              top: fingerOpts.top.clone(), side: fingerOpts.side.clone(),
-              belly: fingerOpts.belly.clone(), stripe: fingerOpts.stripe.slice() },
-            uv: tube.geometry.attributes.uv.clone(), index: tube.geometry.index.clone(),
-          });
+          captured.tubes.set(tube.geometry, captureWingTube(tube, fingerOpts,
+            { side: s, kind: 'finger', finger: f, fine }));
         }
       }
 
@@ -2112,8 +2091,7 @@ export class Dragon {
 
       // the seam tendon, riding in the sheet on the shared wrist -> hip edge
       if (w.tendon) {
-        const seam = smoothPolyline(jw.ribPoints[BODY.MEM_RIBS - 1], 13, _tendonPts13);
-        for (let ti = 0; ti < 13; ti++) seam[ti].addScaledVector(nrm, 0.004);
+        const seam = tendonPath(jw, nrm, _tendonPts13);
         const tendonOpts = this._tendonOpts ??= {
           radii: _TENDON_RR,
           radiiY: _TENDON_RRY,
@@ -2121,6 +2099,8 @@ export class Dragon {
           stripe: _TENDON_STRIPE,
         };
         w.tendon.set(seam, tendonOpts);
+        if (captured) captured.tubes.set(w.tendon.geometry,
+          captureWingTube(w.tendon, tendonOpts, { side: s, kind: 'tendon', fine }));
       }
 
       // wrist claw
@@ -2285,13 +2265,60 @@ function fingerPath(jw, finger, fine, normal, control, out) {
     : resample(control, 5, out);
 }
 
-function evaluateFinger(captured, wing) {
+function leadingPath(wing, fine, normal, control, out) {
+  const lift = (p, i) => control[i].copy(p).addScaledVector(normal, 0.008);
+  if (fine) {
+    const sh = lift(wing.shoulder, 1), el = lift(wing.elbow, 2);
+    lift(wing.wrist, 3);
+    // Start the tapered humerus inside the torso, not at a capped boss.
+    const humDir = _humDir.subVectors(el, sh).normalize();
+    control[0].copy(sh).addScaledVector(humDir, -0.245);
+    for (let k = 1; k < 4; k++) lift(wing.fingers[0][k], k + 3);
+    return sampleSegments(control, _LEAD_SEG_STEPS, 0.08, out);
+  }
+  lift(wing.shoulder, 0); lift(wing.elbow, 1); lift(wing.wrist, 2);
+  for (let k = 1; k < 4; k++) lift(wing.fingers[0][k], k + 2);
+  return resample(control, 9, out);
+}
+
+function writeLeadingStripe(stripe, phase, fine) {
+  stripe.fill(0.25 + 0.3 * Math.max(0, 1 - Math.abs(phase - Math.PI)));
+  if (fine) for (let k = 0; k < 7; k++) stripe[k] *= smoothstep(1, 7, k);
+}
+
+function tendonPath(wing, normal, out) {
+  const seam = smoothPolyline(wing.ribPoints[BODY.MEM_RIBS - 1], 13, out);
+  for (let ti = 0; ti < 13; ti++) seam[ti].addScaledVector(normal, 0.004);
+  return seam;
+}
+
+function captureWingTube(tube, options, family) {
+  // Materialize the live instance's ramp now; never retain its closure.
+  const ramp = options.ramp ? Array.from({ length: tube.rings },
+    (_, k) => options.ramp(k).map(([at, color]) => [at, color.clone()])) : null;
+  return { ...family,
+    layout: { rings: tube.rings, sides: tube.sides, name: tube.name,
+      capStart: tube.capStart, capEnd: tube.capEnd },
+    options: { radii: options.radii.slice(), radiiY: options.radiiY.slice(),
+      top: options.top.clone(), side: options.side.clone(), belly: options.belly.clone(),
+      stripe: options.stripe.slice(), ramp: ramp ? k => ramp[k] : undefined },
+    uv: tube.geometry.attributes.uv.clone(), index: tube.geometry.index.clone() };
+}
+
+function evaluateWingTube(captured, wing, controls) {
   const tube = new Tube(captured.layout);
   tube.geometry.setAttribute('uv', captured.uv.clone());
   tube.geometry.setIndex(captured.index.clone());
-  const control = Array.from({ length: 4 }, () => new THREE.Vector3());
-  const points = fingerPath(wing, captured.finger, captured.fine, wingNormal(wing), control, []);
-  tube.set(points, captured.options);
+  const control = Array.from({ length: captured.kind === 'leading' ? (captured.fine ? 7 : 6) : 4 },
+    () => new THREE.Vector3());
+  const normal = wingNormal(wing);
+  const points = captured.kind === 'finger'
+    ? fingerPath(wing, captured.finger, captured.fine, normal, control, [])
+    : captured.kind === 'leading' ? leadingPath(wing, captured.fine, normal, control, [])
+      : tendonPath(wing, normal, []);
+  const options = { ...captured.options, stripe: captured.options.stripe.slice() };
+  if (captured.kind === 'leading') writeLeadingStripe(options.stripe, controls.flapPhase, captured.fine);
+  tube.set(points, options);
   return tube.geometry;
 }
 
