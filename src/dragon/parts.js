@@ -408,7 +408,8 @@ export class Membrane {
   /**
    * Capture one transition without advancing live lag or hinge history.
    * Each evaluation runs the existing algorithm on detached state and returns
-   * a new geometry, owned and disposed by the caller.
+   * a new geometry, owned and disposed by the caller. Optional per-evaluation
+   * membrane option overrides are copied; captured inputs stay unchanged.
    */
   captureEvaluation(ribPoints, o, dt) {
     const copy = value => {
@@ -427,12 +428,12 @@ export class Membrane {
       .filter(([k]) => k !== 'position' && k !== 'normal').map(([k, a]) => [k, a.clone()]);
     const index = this.geo.index.clone();
     const ribs = copy(ribPoints), options = copy(o);
-    return () => {
+    return (overrides = {}) => {
       const membrane = new Membrane(layout);
       for (const k of fields) membrane[k] = copy(state[k]);
       for (const [k, a] of attributes) membrane.geo.setAttribute(k, a.clone());
       membrane.geo.setIndex(index.clone());
-      membrane.update(ribs, options, dt);
+      membrane.update(ribs, { ...options, ...copy(overrides) }, dt);
       return membrane.geometry;
     };
   }
