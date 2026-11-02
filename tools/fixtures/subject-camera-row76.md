@@ -9,10 +9,15 @@ It contains the incoming camera, complete posed Box3, all408 world endpoints,
 roll, target, previous pose and retained goal/search state. This is not an
 initial-state teleport.
 
-`--target-mutant --expect-unframed` reproduces the old published position and
-minY=-.934879697926469. The normal source must frame the same posed subject,
-with minY=-.8925554460219599 and408 independent raw rays clear. Omitting
-`--expect-unframed` must reject the mutant.
+The historical target-only planner published minY=-.934879697926469; the first
+center-only correction published-.8925554460219599. Later bounded-pose fitting
+may choose another pose. The current test requires unchanged.9 full-bounds
+framing,408 independent raw rays clear, honest completeness, and the original
+motion/query limits, not equality with one incidental corrected pose.
+
+`--target-mutant` only changes the orientation anchor. It is not a reproduction
+of the entire historical planner after bounded-pose fitting was introduced.
+The historical `--expect-unframed` mode is not a current negative oracle.
 
 The original15,778,555-byte scene was reduced to267,857 bytes by retaining every
 triangle whose world AABB intersects the conservative union of both versions'
@@ -29,11 +34,11 @@ node tools/subjectcamera88-fixture.mjs FULL_SNAPSHOT BEFORE_RAYS AFTER_RAYS OUTP
 ```
 
 `subjectcamera80-regression.mjs OUT capture target-mutant` can capture the
-pre-fix source behavior without modifying production. Initialize OUT's
+current target-anchor variant without modifying production. Initialize OUT's
 completion.json with the normal route baseline first. To record query tapes:
 
 ```
-node tools/subjectcamera88-regression.mjs --input FULL_SNAPSHOT --target-mutant --expect-unframed --record-rays BEFORE_RAYS
+node tools/subjectcamera88-regression.mjs --input FULL_SNAPSHOT --target-mutant --record-rays BEFORE_RAYS
 node tools/subjectcamera88-regression.mjs --input FULL_SNAPSHOT --record-rays AFTER_RAYS
 ```
 

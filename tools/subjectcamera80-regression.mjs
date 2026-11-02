@@ -10,6 +10,7 @@ import {withRawRayBounds} from './raw-ray-bounds83.mjs';
 const repo=new URL('../',import.meta.url).pathname,out=resolve(process.argv[2]);
 const mode=process.argv[3]??'candidate',require=createRequire(repo+'package.json');
 const captureTime=Number(process.argv[5]??33.67499999999873);
+const prefixCapture=mode==='capture'&&captureTime<31.02499999999888;
 const replayDeadline=Date.now()+690000;
 const sha=b=>createHash('sha256').update(b).digest('hex');
 const completion=JSON.parse(readFileSync(out+'/completion.json'));
@@ -96,8 +97,10 @@ try{
    }
    const camera={position:data.camera.position.toArray(),quaternion:data.camera.quaternion.toArray(),
     up:data.camera.up.toArray(),fov:data.camera.fov,aspect:data.camera.aspect,near:data.camera.near,far:data.camera.far};
-   const captureName=Math.abs(captureTime-33.67499999999873)<1e-7?'row76-state':
-    Math.abs(p.getTime()-captureTime)<1e-7?'row64-state':'row63-state';
+   const captureName=prefixCapture?
+    (Math.abs(p.getTime()-captureTime)<1e-7?'capture-at':'capture-before'):
+    Math.abs(captureTime-33.67499999999873)<1e-7?'row76-state':
+     Math.abs(p.getTime()-captureTime)<1e-7?'row64-state':'row63-state';
    writeFileSync(out+'/'+captureName+'.json',JSON.stringify({time:p.getTime(),camera,
     bounds:{min:data.bounds.min.toArray(),max:data.bounds.max.toArray()},target:data.target.toArray(),dt:data.dt,roll:data.roll,samples,
     controller:{previous:data.previous?{position:data.previous.position.toArray(),quaternion:data.previous.quaternion.toArray()}:null,
@@ -180,9 +183,10 @@ try{
  __teleport(120,70,400,Math.PI);__key('e');console.log(mode,'original arrival complete');
  result.phases=[];
  for(const[name,dt]of[['approach-1',1.5],['approach-2',4],['first-perch',14.5]]){
-  const start=performance.now();__setTime(__setTime(0)+dt);
+  const start=performance.now();__setTime(prefixCapture?Math.min(captureTime,__setTime(0)+dt):__setTime(0)+dt);
   result.phases.push({name,elapsedMs:performance.now()-start});save();
   console.log(mode,name,result.phases.at(-1).elapsedMs);
+  if(prefixCapture&&__setTime(0)>=captureTime-1e-7)break;
  }
  const d=p.dragon.instance,visibility=gladeVisibility(),bounds=new T.Box3().setFromObject(d.group,true);
  const projected=[];
@@ -217,7 +221,10 @@ try{
  assert.equal(meshes,70);assert.equal(triangles,79088);assert.equal(hidden,0);
  assert.equal(visibility.visibility.wingSamples,124);assert.equal(visibility.visibility.crownSamples,284);
  assert.equal(result.collisionSha256,'d70e1e1f1acc4a9361fdfee14c5836c8377921f9b031c5182a09b49cc7fba827');
- if(mode==='veto'){
+ if(prefixCapture){
+  result.status='PREFIX_CONTINUOUS_STATE_CAPTURE_ONLY';
+  result.capture={time:__setTime(0),raw:visibility.visibility,framed:result.framed,solver:result.solver};
+ }else if(mode==='veto'){
   const saved=p.camera.clone(),plan=result.solver.plan,ray=new T.Raycaster();
   p.camera.position.fromArray(plan.destination);p.camera.quaternion.fromArray(plan.quaternion);p.camera.updateMatrixWorld(true);
   const goalVisibility=gladeVisibility(),goalProjected=[];
@@ -353,7 +360,11 @@ try{
      if(Date.now()>deadline)throw Error('Dense244 runtime budget reached; completed rows preserved, not a pass');
      __setTime(__setTime(0)+1/240);const row=snapshot(name);rows.push(row);
      appendFileSync(out+'/dense-rows.jsonl',JSON.stringify({index:rows.length-1,...row})+'\n');
-     save();if(rows.length%20===0)console.log('dense original endpoint steps',rows.length);
+     save();if(rows.length%20===0){
+      const failed=rows.filter(r=>!r.framed||r.visibility.wingWorldBlocked||r.visibility.worldBlocked).length;
+      appendFileSync(out+'/progress.md',`\n## Verified raw dense unit ${rows.length}\n\n${rows.length}/244 measured, ${failed} failing rows, ${244-rows.length} unmeasured.\nFull408 raw endpoints and unchanged complete bounds measured for every row.\n`);
+      console.log('dense original endpoint steps',rows.length);
+     }
     }
    };
    for(const[name,dt]of[['takeoff-1',.15],['takeoff-2',.35],['takeoff-3',.7]])segment(name,__setTime(0)+dt);
