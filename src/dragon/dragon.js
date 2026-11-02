@@ -1732,9 +1732,8 @@ export class Dragon {
 
   /**
    * After update(dt, { captureEvaluation: true }) and caller acceptance, capture
-   * an owned endpoint evaluator. Membranes, fingers, leading bones, tendons and
-   * wing claws and leg tubes are recomputed; other meshes are snapshots, NOT a flight/
-   * support replay or intra-tick path.
+   * an owned endpoint evaluator. Wing and leg/toe/foot writers are reevaluated;
+   * other meshes are snapshots, NOT a flight/support replay or intra-tick path.
    */
   captureEvaluation() {
     const pose = this._poseEvaluation;
@@ -1763,7 +1762,7 @@ export class Dragon {
       records.push({ evaluate, membrane, tube, claw, position, index, matrix, name: node.name });
       meshes.push(Object.freeze({ name: node.name, firstTriangle: triangleCount,
         triangleCount: count, ownership: evaluate ? 'membrane-recomputed'
-          : tube ? `${tube.kind}-recomputed` : claw ? 'wing-claw-recomputed' : 'accepted-snapshot',
+          : tube ? `${tube.kind}-recomputed` : claw ? (claw.kind === 'foot' ? 'foot-claw-recomputed' : 'wing-claw-recomputed') : 'accepted-snapshot',
         matrixWorld: Object.freeze(matrix.elements.slice()) }));
       triangleCount += count;
     });
@@ -1772,7 +1771,7 @@ export class Dragon {
       rootPosition: Object.freeze(this.flight.position.toArray()),
       rootQuaternion: Object.freeze(this.flight.quaternion.toArray()),
       meshes: Object.freeze(meshes), triangleCount,
-      scope: 'Wing evaluation and leg tubes from owned post-support joints; other snapshots, no support/root replay' });
+      scope: 'Wing evaluation and leg/toe/foot writers from owned post-support inputs; other snapshots, no support/root replay' });
     // First argument overrides named membrane options. Scoped wingControls uses
     // one pose for membranes, wing tubes and claws; fingerControls remains finger-only.
     return Object.freeze({ metadata, evaluate(membraneOptions = {}, options = {}) {
@@ -1818,10 +1817,13 @@ export class Dragon {
       const worldTriangles = new Float64Array(triangleCount * 9), v = new THREE.Vector3();
       let at = 0;
       for (const record of records) {
-        const claw = record.claw ? evaluateWingClaw(record.claw, basePose.wings[record.claw.side]) : null;
+        const claw = record.claw ? evaluateClaw(record.claw, record.claw.kind === 'foot'
+          ? legPose?.legs[record.claw.leg] ?? record.claw.inputs : basePose.wings[record.claw.side]) : null;
         const geometry = claw?.geometry ?? (record.tube
           ? record.tube.kind === 'leg'
             ? evaluateLegTube(record.tube, legPose?.legs[record.tube.leg].joints ?? record.tube.joints)
+            : record.tube.kind === 'toe'
+              ? evaluateToeTube(record.tube, legPose?.legs[record.tube.leg] ?? record.tube.inputs)
             : evaluateWingTube(record.tube,
             (record.tube.kind === 'finger' ? rigPose : basePose).wings[record.tube.side], controls)
           : record.evaluate?.(membraneOptions[record.name],
@@ -2135,10 +2137,10 @@ export class Dragon {
     // ---------------------------------------------------------- legs
     const legFlankHi = this._legFlankHi ??= C(PAL.dragon.flankHi);
     const legFlank = this._legFlank ??= C(PAL.dragon.flank);
+    if (captured) captured.legInputs = j.legs.map(captureLegInputs);
     for (let i = 0; i < 4; i++) {
       const leg = this.legs[i];
       const jl = j.legs[i];
-      const paw = jl.joints[3];
       if (fine) {
         const pts = legPath(jl.joints, i, true, _legCtrl6, _legPts18);
         const legOpts = i < 2
@@ -2155,8 +2157,7 @@ export class Dragon {
               stripe: _LEG_STRIPE_FINE,
             });
         leg.tube.set(pts, legOpts);
-        if (captured) captured.tubes.set(leg.tube.geometry, captureLegTube(leg.tube, legOpts, jl, i, fine));
-        const toeScale = i < 2 ? 0.78 : 1.08;
+        if (captured) captured.tubes.set(leg.tube.geometry, captureLegTube(leg.tube, legOpts, captured.legInputs[i], i, fine));
         const toeOpts = i < 2
           ? (this._toeOptsFore ??= {
               radii: _TOE_RR_FORE, radiiY: _TOE_RRY_FORE,
@@ -2169,20 +2170,15 @@ export class Dragon {
               stripe: _TOE_STRIPE,
             });
         for (let k = 0; k < 3; k++) {
-          const cj = jl.claws[k];
-          const splay = (k - 1) * 0.22;
-          const q = _toeQ.copy(cj.quat).multiply(frameQuat(-0.35, splay, 0, _toeSplayQ));
-          const toeDir = _toeDir.set(0, 0, 1).applyQuaternion(q).normalize();
-          const toeRoot = _toeCtrl3[0].copy(paw).add(_toeOff.set((k - 1) * 0.026 * toeScale, -0.012, -0.025));
-          _toeCtrl3[1].copy(toeRoot).lerp(cj.pos, 0.52);
-          _toeCtrl3[1].y += 0.018 * toeScale;
-          const toeTip = _toeCtrl3[2].copy(cj.pos).addScaledVector(toeDir, 0.022 * toeScale);
+          const pose = toePose(jl, i, k, _toeCtrl3);
           if (leg.toes[k]) {
             leg.toes[k].set(smoothPolyline(_toeCtrl3, 6, _toePts6), toeOpts);
+            if (captured) captured.tubes.set(leg.toes[k].geometry, captureTube(leg.toes[k], toeOpts,
+              { kind: 'toe', leg: i, toe: k, fine, inputs: captured.legInputs[i] }));
           }
-          leg.claws[k].position.copy(toeTip);
-          leg.claws[k].quaternion.copy(q);
-          leg.claws[k].scale.setScalar(i < 2 ? 0.75 : 1.1);
+          writeFootClaw(leg.claws[k], jl, i, k, fine, pose);
+          if (captured) captured.claws.set(leg.claws[k],
+            { kind: 'foot', leg: i, toe: k, fine, inputs: captured.legInputs[i] });
         }
       } else {
         const pts = legPath(jl.joints, i, false, _legCtrl6, _legPts8);
@@ -2198,13 +2194,11 @@ export class Dragon {
               stripe: _LEG_STRIPE_COARSE,
             });
         leg.tube.set(pts, legOpts);
-        if (captured) captured.tubes.set(leg.tube.geometry, captureLegTube(leg.tube, legOpts, jl, i, fine));
+        if (captured) captured.tubes.set(leg.tube.geometry, captureLegTube(leg.tube, legOpts, captured.legInputs[i], i, fine));
         for (let k = 0; k < 3; k++) {
-          const cj = jl.claws[k];
-          const splay = (k - 1) * 0.22;
-          leg.claws[k].position.copy(cj.pos);
-          leg.claws[k].quaternion.copy(cj.quat).multiply(frameQuat(-0.35, splay, 0, _toeSplayQ));
-          leg.claws[k].scale.setScalar(i < 2 ? 0.75 : 1.1);
+          writeFootClaw(leg.claws[k], jl, i, k, fine);
+          if (captured) captured.claws.set(leg.claws[k],
+            { kind: 'foot', leg: i, toe: k, fine, inputs: captured.legInputs[i] });
         }
       }
     }
@@ -2334,9 +2328,14 @@ function legPath(joints, leg, fine, control, out) {
   return sampleSegments(control, _LEG_SEG_STEPS, 0.24, out);
 }
 
-function captureLegTube(tube, options, leg, index, fine) {
+function captureLegInputs(leg) {
+  return { joints: leg.joints.map(point => point.clone()),
+    claws: leg.claws.map(claw => ({ pos: claw.pos.clone(), quat: claw.quat.clone() })) };
+}
+
+function captureLegTube(tube, options, inputs, index, fine) {
   return captureTube(tube, options, { kind: 'leg', leg: index, fine,
-    joints: leg.joints.map(point => point.clone()) });
+    joints: inputs.joints });
 }
 
 function evaluateLegTube(captured, joints) {
@@ -2345,6 +2344,41 @@ function evaluateLegTube(captured, joints) {
   tube.geometry.setIndex(captured.index.clone());
   const control = Array.from({ length: 6 }, () => new THREE.Vector3());
   tube.set(legPath(joints, captured.leg, captured.fine, control, []), captured.options);
+  return tube.geometry;
+}
+
+function toePose(leg, index, toe, control) {
+  const paw = leg.joints[3], cj = leg.claws[toe], toeScale = index < 2 ? 0.78 : 1.08;
+  const splay = (toe - 1) * 0.22;
+  const q = _toeQ.copy(cj.quat).multiply(frameQuat(-0.35, splay, 0, _toeSplayQ));
+  const toeDir = _toeDir.set(0, 0, 1).applyQuaternion(q).normalize();
+  const toeRoot = control[0].copy(paw).add(_toeOff.set((toe - 1) * 0.026 * toeScale, -0.012, -0.025));
+  control[1].copy(toeRoot).lerp(cj.pos, 0.52);
+  control[1].y += 0.018 * toeScale;
+  const tip = control[2].copy(cj.pos).addScaledVector(toeDir, 0.022 * toeScale);
+  return { tip, q };
+}
+
+function writeFootClaw(claw, leg, index, toe, fine, pose = null) {
+  if (fine) {
+    pose ??= toePose(leg, index, toe, _toeCtrl3);
+    claw.position.copy(pose.tip);
+    claw.quaternion.copy(pose.q);
+  } else {
+    const cj = leg.claws[toe], splay = (toe - 1) * 0.22;
+    claw.position.copy(cj.pos);
+    claw.quaternion.copy(cj.quat).multiply(frameQuat(-0.35, splay, 0, _toeSplayQ));
+  }
+  claw.scale.setScalar(index < 2 ? 0.75 : 1.1);
+}
+
+function evaluateToeTube(captured, leg) {
+  const tube = new Tube(captured.layout);
+  tube.geometry.setAttribute('uv', captured.uv.clone());
+  tube.geometry.setIndex(captured.index.clone());
+  const control = Array.from({ length: 3 }, () => new THREE.Vector3());
+  toePose(leg, captured.leg, captured.toe, control);
+  tube.set(smoothPolyline(control, 6, []), captured.options);
   return tube.geometry;
 }
 
@@ -2367,10 +2401,11 @@ function writeWingClaw(claw, wing, fine, finger = null) {
   }
 }
 
-function evaluateWingClaw(captured, wing) {
+function evaluateClaw(captured, input) {
   const transform = { position: new THREE.Vector3(), quaternion: new THREE.Quaternion(),
     scale: new THREE.Vector3() };
-  writeWingClaw(transform, wing, captured.fine, captured.finger);
+  if (captured.kind === 'foot') writeFootClaw(transform, input, captured.leg, captured.toe, captured.fine);
+  else writeWingClaw(transform, input, captured.fine, captured.finger);
   const matrix = new THREE.Matrix4().compose(transform.position, transform.quaternion, transform.scale)
     .premultiply(captured.parentMatrix);
   // Keep local attributes unbaked: Float32 transform baking would lose endpoint parity.
