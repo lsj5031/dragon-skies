@@ -7,8 +7,8 @@ const fernBase='/forestasset63/fern_02/';
 const fernFiles=['fern_02_1k.gltf','fern_02.bin',
   ...['arm','diff','nor_gl'].map(k=>`textures/fern_02_${k}_1k.jpg`)];
 
-export function createCanopy64({scene,heightAt,canvas,timeoutMs=5000,woodland66=false,woodland67=false,woodland68=false,woodland69=false,woodland70=false,woodland71=false,woodland72=false,woodland73=false,woodland74=false,woodland75=false,woodland76=false,woodland77=false,woodland78=false,woodland79=false,woodland80=false,woodland81=false,woodland82=false,terrain,forest,rocks}) {
-  woodland79=woodland79||woodland80||woodland81||woodland82;
+export function createCanopy64({scene,heightAt,canvas,timeoutMs=5000,woodland66=false,woodland67=false,woodland68=false,woodland69=false,woodland70=false,woodland71=false,woodland72=false,woodland73=false,woodland74=false,woodland75=false,woodland76=false,woodland77=false,woodland78=false,woodland79=false,woodland80=false,woodland81=false,woodland82=false,woodland83=false,terrain,forest,rocks}) {
+  woodland79=woodland79||woodland80||woodland81||woodland82||woodland83;
   woodland78=woodland78||woodland79;
   woodland77=woodland77||woodland78;
   woodland76=woodland76||woodland77;
@@ -62,6 +62,27 @@ export function createCanopy64({scene,heightAt,canvas,timeoutMs=5000,woodland66=
         if(woodland69){
           background=await loader.parseAsync(await bytes('/woodlandlod69/fir_b_author_lod2.glb'),'');
           own(background.scene);guard();
+        }
+        let rooted;
+        if(woodland83){
+          rooted=await loader.parseAsync(await bytes('/woodland83/island_tree_01.glb'),'');
+          own(rooted.scene);guard();
+          let triangles=0,attributeBytes=0,indexBytes=0;
+          rooted.scene.traverse(o=>{
+            if(!o.isMesh)return;
+            if(o.material.name==='island_tree_01_leaves'){
+              o.material.alphaHash=true;o.material.transparent=false;
+              o.material.depthWrite=true;o.material.alphaTest=0;o.material.needsUpdate=true;
+            }
+            triangles+=(o.geometry.index?.count??o.geometry.attributes.position.count)/3;
+            attributeBytes+=Object.values(o.geometry.attributes).reduce((n,a)=>n+a.array.byteLength,0);
+            indexBytes+=o.geometry.index?.array.byteLength??0;
+          });
+          state.woodland83={source:'/woodland83/island_tree_01.glb',
+            variant:'complete independent Island Tree01 native LOD0',replacements:1,
+            positions:[[28.5,579]],sourceTriangles:triangles,replacedTriangles:128464,
+            attributeBytes,indexBytes,rig:'none, static tree',
+            policy:'one complete different acquired tree, native scale and79mount; no burial, warp, clasts or fir variant rotation;200nativeB+7nearB/192+48ferns unchanged'};
         }
         let alternate;
         if(woodland82){
@@ -122,17 +143,20 @@ export function createCanopy64({scene,heightAt,canvas,timeoutMs=5000,woodland66=
           o.material.alphaMap=alpha;o.material.alphaTest=.5;
           o.material.transparent=false;o.material.needsUpdate=true;
         });
-        const place=(source,x,z,yaw,kind)=>{
+        const place=(source,x,z,yaw,kind,rootedTree=false)=>{
           const tree=source.clone(true);tree.position.set(0,0,0);tree.updateMatrixWorld(true);
           const bounds=new THREE.Box3().setFromObject(tree),wrapper=new THREE.Group();
           wrapper.position.set(x,heightAt(x,z)-.02,z);wrapper.rotation.y=yaw;
           tree.position.y=-bounds.min.y;wrapper.add(tree);group.add(wrapper);
           tree.traverse(o=>{if(o.isMesh)state.triangles+=(o.geometry.index?.count??o.geometry.attributes.position.count)/3;});
-          state.placements.push({kind,x,z,y:wrapper.position.y,yaw,height:bounds.max.y-bounds.min.y});
+          state.placements.push({kind,x,z,y:wrapper.position.y,yaw,height:bounds.max.y-bounds.min.y,
+            ...(rootedTree?{rootedTree:true}:{})});
         };
         for(const [x,z,yaw] of [[24,584,.3],[18.8,580,2.1],[28.5,579,4.2]]){
           const useA=woodland82&&x===28.5;
-          place(useA?alternate.scene.children[0]:canopy.scene.children[0],x,z,yaw,useA?'author-fir-A-LOD1':'author-fir-B-LOD1');
+          const useRooted=woodland83&&x===28.5;
+          place(useRooted?rooted.scene.children[0]:useA?alternate.scene.children[0]:canopy.scene.children[0],
+            x,z,yaw,useRooted?'author-island-tree-01-LOD0':useA?'author-fir-A-LOD1':'author-fir-B-LOD1',useRooted);
         }
         // Overlapping native-scale fronds, not a grid of isolated tiny plants.
         for(let i=0;i<48;i++){

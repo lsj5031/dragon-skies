@@ -8,7 +8,7 @@ function noise(x,z){
   return THREE.MathUtils.lerp(a,THREE.MathUtils.lerp(hash(ix+(iz+1)*157),hash(ix+1+(iz+1)*157),u),v);
 }
 export function anchors76(placements,contacts){
-  const roots=placements.filter(p=>p.kind.includes('fir')&&p.x>FLOOR75.minX+2&&p.x<FLOOR75.maxX-2&&p.z>FLOOR75.minZ+2&&p.z<FLOOR75.maxZ-2);
+  const roots=placements.filter(p=>(p.rootedTree||p.kind.includes('fir'))&&p.x>FLOOR75.minX+2&&p.x<FLOOR75.maxX-2&&p.z>FLOOR75.minZ+2&&p.z<FLOOR75.maxZ-2);
   if(!roots.length||!contacts.length)throw Error('Woodland76 requires actual roots and native rock contacts');
   return [...roots.map((p,i)=>({x:p.x,z:p.z,root:true,group:i%2,radius:2.1+hash(i)*.7})),
     ...contacts.map((p,i)=>({...p,root:false,group:i%2,radius:.95+hash(i+41)*.6}))];

@@ -9,7 +9,7 @@ function noise(x,z){
 }
 export function field79(actors,placements,contacts){
   const roots=[...actors.map(a=>({x:a.native[12],z:a.native[14],root:true})),
-    ...placements.filter(p=>p.kind.includes('fir')).map(p=>({x:p.x,z:p.z,root:true}))];
+    ...placements.filter(p=>p.rootedTree||p.kind.includes('fir')).map(p=>({x:p.x,z:p.z,root:true}))];
   const points=[...roots,...contacts.map(p=>({...p,root:false}))],bins=new Map();
   for(const p of points){const key=[Math.floor(p.x/32),Math.floor(p.z/32)].join(',');if(!bins.has(key))bins.set(key,[]);bins.get(key).push(p);}
   const bounds={minX:Math.min(...roots.map(p=>p.x))-30,maxX:Math.max(...roots.map(p=>p.x))+30,
