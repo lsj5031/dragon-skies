@@ -251,10 +251,11 @@ export async function createWoodland67({terrain,forest,bytes,resources,urls,guar
   if(contact80)createContact80({terrain,rocks,group,resources,state});
   if(roots81)createRoots81({terrain,group,resources,state});
   if(spatial)partitionNative78({group,resources,state});
+  let transition;
   if(transition89){
-    const transition=createTransition89({material,group,resources,state,maps});
+    transition=createTransition89({material,group,resources,state,maps});
     if(boundary90)createBoundary90({group,state,heightAt,rocks,...transition});
   }
   else if(grove88)createGrove88({terrain,material,group,resources,state,maps});
-  return {show,dispose:()=>show(false),material};
+  return {show,dispose:()=>show(false),material,original,maps,transition};
 }
