@@ -1479,6 +1479,7 @@ export function createCollision({
       // any persistent cover splits (which retain their parent identity).
       const rejected = { solidSweepBlocked, newCoverHistory, solidResidual, terrainLift, blockedCover };
       transaction.rollback();
+      let contourRetreat = null;
       if (support && f.finiteSupportLanding && f.perched) {
         // A rejected animation still needs a way out of the obstruction.
         // Move only the restored accepted pose along the requested support
@@ -1490,6 +1491,36 @@ export function createCollision({
           const root = f.position.clone();
           f.position.add(retreat);
           projectPosedBody(f.position, history);
+          if (geometricCoverRefinement && f.position.distanceToSquared(root) < 1e-12 &&
+              blockedCover?.hit?.signedSupport && blockedCover.hit.activePlane) {
+            // A side exit can direct the restored jaw into the sloping roof
+            // while the torso cannot advance through its front. The rejected
+            // pose's separating direction must not own the accepted retreat.
+            const face = new THREE.Vector3(...blockedCover.hit.activePlane.normal);
+            const contour = support.normal.clone().cross(face);
+            if (contour.lengthSq() > 1e-12) {
+              contour.normalize();
+              const triangle = blockedCover.hit.triangle;
+              const along = [0,3,6].map(i => contour.dot(
+                new THREE.Vector3(triangle[i],triangle[i+1],triangle[i+2])));
+              const here = contour.dot(root);
+              if (Math.max(...along)-here > here-Math.min(...along)) contour.negate();
+              for (const sign of [1,-1]) {
+                const target = root.clone().addScaledVector(contour,.25*sign);
+                const move = target.clone().sub(history.position), end = new THREE.Vector3();
+                if (history.support && history.limbMinimum + history.support.normal.dot(move) < .002) continue;
+                let clear = true;
+                for (const s of history.covers) {
+                  end.copy(s.center).add(move);
+                  if (contactFraction(s.center,end,s.r,s.r,s.support,false,null,history.support) !== 1 ||
+                      (ground && !ground.sweep(s.center,s.r,end,s.r))) { clear=false; break; }
+                }
+                if (clear) {
+                  f.position.copy(target);contourRetreat=target.clone().sub(root).toArray();break;
+                }
+              }
+            }
+          }
           if (!geometricCoverRefinement && stanceRetreat && f.position.clone().sub(root).dot(retreat) < retreat.lengthSq() * .25) {
             // The accepted pose can straddle the raised finite lip. Lift that
             // unchanged pose before retreating, rather than pushing it through
@@ -1502,6 +1533,7 @@ export function createCollision({
       }
       const fallback = protectObject(group, f, true);
       return { ...fallback, poseRejected: true, candidate: rejected,
+        ...(contourRetreat ? {contourRetreat} : {}),
         accepted: !fallback.recovering, snapshotMs: transaction.snapshotMs,
         snapshotBytes: transaction.snapshotBytes, transactionMs: performance.now() - started };
     }
