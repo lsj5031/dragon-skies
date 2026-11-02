@@ -1,10 +1,11 @@
 import * as THREE from 'three';
 import {nativeCrownBounds,coarseCrownOverlaps} from './canopysource73-ownership.js';
+import {PATCH74,selectPatch74,rootPatch74} from './canopysource74-patch.js';
 
 // Inspection-only composition. Original geometry, lighting and collision stay owned
 // by the game; only an explicitly shown trial borrows terrain/forest appearance.
 export async function createWoodland67({terrain,forest,bytes,resources,urls,guard,state,
-  depth=false,source,nativeLOD=false,vista=false,compact=false,edge=false,ownership=false,group,heightAt}) {
+  depth=false,source,nativeLOD=false,vista=false,compact=false,edge=false,ownership=false,patch=false,group,heightAt}) {
   const maps={};
   await Promise.all(['grass001','forest_floor'].map(async asset=>{
     maps[asset]=await Promise.all(['diff','nor_gl','arm'].map(async channel=>{
@@ -78,11 +79,12 @@ export async function createWoodland67({terrain,forest,bytes,resources,urls,guar
   for(let i=0;i<forest.count;i++){
     forest.getMatrixAt(i,matrix);
     const e=matrix.elements;
-    if(Math.hypot(e[12]-24,e[14]-584)<68)hidden.push([i,matrix.clone()]);
+    if(!patch&&Math.hypot(e[12]-24,e[14]-584)<68)hidden.push([i,matrix.clone()]);
   }
   if(depth){
     // Keep the original locations, not a new procedural forest. Each complete
-    // source mesh shares its original geometry/material across at most 40 trees.
+    // source mesh shares its original geometry/material.74 uses its bounded
+    // actor parcel; earlier choices retain their forty-tree budget.
     const candidates=[];
     for(let i=0;i<forest.count;i++){
       forest.getMatrixAt(i,matrix);
@@ -120,7 +122,7 @@ export async function createWoodland67({terrain,forest,bytes,resources,urls,guar
         subtractedCoarseTrees:hidden.length,ellipse:{center:[24,440],radii:[180,220],maxZ:600},
         policy:'bounded procedural subtraction; forty reused native LOD2 trees at existing x/z/yaw; eight near LOD1 unchanged'};
     }
-    if(compact){
+    if(compact&&!patch){
       // Forty crowns cover a small overlapping forest edge, not a huge ellipse.
       // Staggered clusters keep a grassy approach between the unchanged near firs.
       selected=[];
@@ -156,10 +158,20 @@ export async function createWoodland67({terrain,forest,bytes,resources,urls,guar
         subtractedCoarseTrees:hidden.length,coverageRadius:6,
         policy:'thirty retained edge positions, ten reused left-edge trees; near footprint plus native-site coverage only'};
     }
-    if(edge&&selected.length!==40)throw Error('Native left edge requires exactly forty background trees');
+    if(patch)selected=selectPatch74(forest);
+    if(edge&&!patch&&selected.length!==40)throw Error('Native left edge requires exactly forty background trees');
     source.updateMatrixWorld(true);
     const bounds=new THREE.Box3().setFromObject(source);
     const meshes=[];source.traverse(o=>{if(o.isMesh)meshes.push(o);});
+    if(patch){
+      rootPatch74(selected,meshes,heightAt);
+      for(const actor of selected)hidden.push([actor.i,actor.m]);
+      state.woodland74={bounds:PATCH74,backgroundTrees:selected.length,indices:selected.map(c=>c.i),
+        actors:selected.map(c=>({index:c.i,original:Array.from(c.m.elements),
+          native:Array.from(c.placement.elements),ground:c.ground,rootY:c.rootY})),
+        policy:'one complete native author LOD2 per original parcel actor; original XZ/full linear transform, exact source-vertex terrain root; no camera mask',
+        source:'/woodlandlod69/fir_b_author_lod2.glb',subtractedCoarseTrees:selected.length};
+    }
     let triangles=0;
     for(const mesh of meshes){
       const batch=new THREE.InstancedMesh(mesh.geometry,mesh.material,selected.length);
@@ -168,8 +180,8 @@ export async function createWoodland67({terrain,forest,bytes,resources,urls,guar
       resources.add(batch);
       for(let j=0;j<selected.length;j++){
         const e=selected[j].m.elements,x=e[12],z=e[14];
-        const placement=new THREE.Matrix4().makeRotationY(Math.atan2(e[8],e[10]));
-        placement.setPosition(x,heightAt(x,z)-.02-bounds.min.y,z);
+        const placement=patch?selected[j].placement.clone():new THREE.Matrix4().makeRotationY(Math.atan2(e[8],e[10]));
+        if(!patch)placement.setPosition(x,heightAt(x,z)-.02-bounds.min.y,z);
         batch.setMatrixAt(j,placement.multiply(mesh.matrixWorld));
       }
       batch.instanceMatrix.needsUpdate=true;batch.computeBoundingSphere();
@@ -178,9 +190,9 @@ export async function createWoodland67({terrain,forest,bytes,resources,urls,guar
     }
     if(!vista&&!compact)for(const c of selected)hidden.push([c.i,c.m]);
     state.triangles+=triangles;
-    state.woodland68={backgroundTrees:selected.length,maxBackgroundTrees:40,
+    state.woodland68={backgroundTrees:selected.length,maxBackgroundTrees:patch?240:40,
       batches:meshes.length,extraTriangles:triangles,
-      ...(compact?{positions:state.woodland71.positions}:{indices:selected.map(c=>c.i)}),
+      ...(compact&&!patch?{positions:state.woodland71.positions}:{indices:selected.map(c=>c.i)}),
       source:'unchanged complete author B LOD1, shared geometry/material/UV/alpha',
       coverageMeters:[360,420],transition:'86–180m x 101–210m elliptical grass feather; local root litter only'};
     if(nativeLOD){
@@ -188,7 +200,7 @@ export async function createWoodland67({terrain,forest,bytes,resources,urls,guar
         baselineExtraTriangles:selected.length*128464,
         savedTriangles:selected.length*128464-triangles,
         instanceMatrixBytes:meshes.length*selected.length*16*4,
-        policy:compact?'fixed native LOD2, compact overlapping edge; eight near LOD1 unchanged; no camera-distance switching':vista?'fixed middle/far native LOD2, forty existing-site vista placements; eight near LOD1 unchanged; no camera-distance switching':
+        policy:patch?'fixed native LOD2 one-for-one world-parcel replacements; original scales; eight near LOD1 unchanged; no runtime switching':compact?'fixed native LOD2, compact overlapping edge; eight near LOD1 unchanged; no camera-distance switching':vista?'fixed middle/far native LOD2, forty existing-site vista placements; eight near LOD1 unchanged; no camera-distance switching':
           'fixed middle/far native LOD2, same 40 placements; eight near LOD1 unchanged; no camera-distance switching'};
       state.woodland68.source=state.woodland69.source;
     }
