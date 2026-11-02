@@ -11,6 +11,7 @@ const mode=process.argv[3]??'candidate',require=createRequire(repo+'package.json
 const sha=b=>createHash('sha256').update(b).digest('hex');
 const completion=JSON.parse(readFileSync(out+'/completion.json'));
 const result={mode,status:'RUNNING',sourceHashes:{},trace:{steps:0,maxTravel:0,maxRotation:0,maxAttempts:0,boundViolations:0,clearSteps:0},counts:{},unsupportedPresentation:{}};
+let ownedSolver=null;
 const save=()=>{
  completion[mode]=result;writeFileSync(out+'/completion.json',JSON.stringify(completion,null,2));
 };
@@ -43,6 +44,7 @@ try{
  await import('data:text/javascript;base64,'+Buffer.from(text).toString('base64'));
  console.log(mode,'production boot complete');
  const p=globalThis.__production80,T=window.__three.THREE;
+ ownedSolver=p.subjectCamera;
  await p.map.coast.ready;await p.collision.assetsReady;
  console.log(mode,'original assets ready');
  for(const[k,v]of Object.entries(window))if(k.startsWith('__'))globalThis[k]=v;
@@ -57,6 +59,10 @@ try{
   if(!s||p.camRig.mode!=='cinematic'||!s.steps)return;
   const row={generation:s.generation,p:p.camera.position.clone(),q:p.camera.quaternion.clone()};
   const trace=result.trace;trace.steps++;trace.maxAttempts=Math.max(trace.maxAttempts,s.attempts);
+  trace.maxQueries=Math.max(trace.maxQueries??0,s.queries??0);
+  trace.maxQueryMs=Math.max(trace.maxQueryMs??0,s.index?.queryMs-(trace.lastQueryMs??0));
+  trace.lastQueryMs=s.index?.queryMs??0;
+  if(s.queries>s.queryLimit)trace.boundViolations++;
   if(s.complete)trace.clearSteps++;
   if(last?.generation===row.generation){
    const travel=last.p.distanceTo(row.p),rotation=last.q.angleTo(row.q);
@@ -88,10 +94,67 @@ try{
  Object.assign(result,{visibility,projected,framed:projected.every(p=>Math.abs(p[0])<=.9&&Math.abs(p[1])<=.9&&p[2]>-1&&p[2]<1),
   actor:{meshes,triangles,hidden,worldVertexSha256:sha(JSON.stringify(vertices))},time:__setTime(0),
   solver:p.subjectCamera?{...p.subjectCamera.state}:null,collisionSha256:sha(readFileSync(repo+'src/world/collision.js'))});
+ if(mode==='candidate'){
+  const ray=new T.Raycaster(),originalRaycast=ray.intersectObjects.bind(ray);
+  const obstructions=[];
+  d.group.traverseVisible(o=>{
+   const wing=o.name.startsWith('membrane'),crown=o.name==='horns'||o.name==='crest';
+   if(!o.isMesh||(!wing&&!crown))return;
+   const a=o.geometry.attributes.position;
+   for(let i=0;i<a.count&&obstructions.length<4;i+=wing?23:20){
+    const endpoint=new T.Vector3().fromBufferAttribute(a,i).applyMatrix4(o.matrixWorld);
+    ray.set(p.camera.position,endpoint.clone().sub(p.camera.position).normalize());
+    ray.far=endpoint.distanceTo(p.camera.position)-.02;
+    const hit=originalRaycast([p.map.group,p.marks.group,p.rocks.mesh],true)[0];
+    if(hit)obstructions.push({subject:o.name,vertex:i,mesh:hit.object.name,instance:hit.instanceId,
+     face:hit.faceIndex,distance:hit.distance,far:ray.far,point:hit.point.toArray()});
+   }
+  });
+  result.obstructions=obstructions;save();
+ }
  assert.equal(meshes,70);assert.equal(triangles,79088);assert.equal(hidden,0);
  assert.equal(visibility.visibility.wingSamples,124);assert.equal(visibility.visibility.crownSamples,284);
  assert.equal(result.collisionSha256,'d70e1e1f1acc4a9361fdfee14c5836c8377921f9b031c5182a09b49cc7fba827');
- if(mode==='baseline'||mode==='default'){
+ if(mode==='index'){
+  const {createSceneRayIndex}=await import(new URL('../src/world/scene-ray-index.js',import.meta.url));
+  const sources=[p.map.group,p.marks.group,p.rocks.mesh],index=createSceneRayIndex(sources);
+  const identities=[];for(const source of sources)source.traverse(o=>{
+   if(o.isMesh)identities.push([o,o.geometry,o.geometry.attributes.position,o.geometry.index]);
+  });
+  const start=performance.now();index.sync();const buildMs=performance.now()-start;
+  const endpoints=[];d.group.traverseVisible(o=>{
+   const wing=o.name.startsWith('membrane'),crown=o.name==='horns'||o.name==='crest';
+   if(!o.isMesh||(!wing&&!crown))return;
+   const a=o.geometry.attributes.position;
+   for(let i=0;i<a.count;i+=wing?23:20)endpoints.push(new T.Vector3().fromBufferAttribute(a,i).applyMatrix4(o.matrixWorld));
+  });
+  assert.equal(endpoints.length,408);
+  const ray=new T.Raycaster(),triangle=T.Ray.prototype.intersectTriangle;
+  let rawTriangleTests=0,rawMs=0,indexMs=0,comparisons=0,mismatches=0,blockedRays=0,clearRays=0;
+  for(const origin of[p.camera.position.clone(),new T.Vector3(126.27296812982972,15.974003357431192,376.343067461888)]){
+   for(const endpoint of endpoints){
+    ray.set(origin,endpoint.clone().sub(origin).normalize());ray.far=origin.distanceTo(endpoint)-.02;
+    let raw;const before=performance.now();
+    T.Ray.prototype.intersectTriangle=function(...args){rawTriangleTests++;return triangle.apply(this,args);};
+    try{raw=ray.intersectObjects(sources,true).length>0;}finally{T.Ray.prototype.intersectTriangle=triangle;}
+    rawMs+=performance.now()-before;
+    const indexedBefore=performance.now(),indexed=index.blocked(ray);indexMs+=performance.now()-indexedBefore;
+    comparisons++;if(raw!==indexed)mismatches++;if(raw)blockedRays++;else clearRays++;
+   }
+  }
+  assert.equal(mismatches,0,'exact original rendered-scene rays');assert(blockedRays>0&&clearRays>0);
+  assert(index.stats.triangleTests<rawTriangleTests,'actual hot-path triangle work decreases');
+  for(const[o,g,a,i]of identities){assert.equal(o.geometry,g);assert.equal(g.attributes.position,a);assert.equal(g.index,i);}
+  const stats={...index.stats};index.dispose();index.dispose();
+  assert.equal(index.stats.geometries,0);assert.equal(index.stats.instances,0);
+  assert.throws(()=>index.blocked(ray),/disposed/);
+  result.acceleration={comparisons,mismatches,blockedRays,clearRays,rawTriangleTests,
+   indexedTriangleTests:stats.triangleTests,nodeTests:stats.nodeTests,objectTests:stats.objectTests,
+   rawMs,indexMs,buildMs,stats,geometryIdentitiesUnchanged:true,disposed:true,
+   rejectsConstantClearAnswer:blockedRays>0,rejectsConstantBlockedAnswer:clearRays>0};
+  assert.equal(visibility.visibility.wingWorldBlocked,124);assert.equal(visibility.visibility.worldBlocked,284);
+  result.status='EXACT_SCENE_RAY_ACCELERATION_PASS';completion.baseline=result;
+ }else if(mode==='baseline'||mode==='default'){
   assert.equal(visibility.visibility.wingWorldBlocked,124);assert.equal(visibility.visibility.worldBlocked,284);
   if(mode==='default'){
    assert.equal(p.subjectCamera,null,'failed candidate remains opt-in');
@@ -114,3 +177,8 @@ try{
  save();console.log(JSON.stringify({status:result.status,visibility:visibility.visibility,framed:result.framed,
   camera:visibility.camera.position,trace:result.trace,solver:result.solver}));
 }catch(e){result.status='FAIL';result.error=e.stack;save();console.error(e.stack);process.exitCode=1;}
+finally{
+ if(ownedSolver){ownedSolver.dispose();result.cleanup={disposed:ownedSolver.state.disposed,
+  geometries:ownedSolver.state.index.geometries,instances:ownedSolver.state.index.instances};
+  assert.deepEqual(result.cleanup,{disposed:true,geometries:0,instances:0});save();}
+}

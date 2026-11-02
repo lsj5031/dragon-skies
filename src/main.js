@@ -98,6 +98,7 @@ const Y_AXIS = new THREE.Vector3(0, 1, 0);
 const subjectCamera = params.get('subjectCamera') === 'posed' ? createSubjectCamera({
   camera, sources: [map.group, marks.group, rocks.mesh],
 }) : null;
+if (subjectCamera) addEventListener('pagehide', () => subjectCamera.dispose(), { once: true });
 const camRig = {
   mode: params.get('cam') ?? 'cinematic',
   pos: new THREE.Vector3(0, 26, -44),

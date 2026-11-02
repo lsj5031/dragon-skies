@@ -1,14 +1,16 @@
 import * as THREE from 'three';
+import { createSceneRayIndex } from './scene-ray-index.js';
 
 // The cinematic camera owns scenery visibility, not the passable-body collider.
 // Keep the original membrane/crown endpoints and the complete posed bounds.
 export function createSubjectCamera({ camera, sources }) {
   const view = camera.clone(), ray = new THREE.Raycaster();
+  const index = createSceneRayIndex(sources);
   const points = [], corners = [], delta = new THREE.Vector3();
-  let previous = null, goal = null, generation = 0;
+  let previous = null, goal = null, generation = 0, searchOffset = 0;
   const state = { generation, steps: 0, attempts: 0, complete: false };
   const reset = () => {
-    previous = null; goal = null; generation++;
+    previous = null; goal = null; searchOffset = 0; generation++;
     Object.assign(state, { generation, steps: 0, attempts: 0, complete: false });
   };
   const unobstructed = (a, b, margin = 0) => {
@@ -18,9 +20,11 @@ export function createSubjectCamera({ camera, sources }) {
     ray.set(a, delta.multiplyScalar(1 / length));
     ray.near = margin ? 0 : 1e-5;
     ray.far = Math.max(0, length - margin);
-    return ray.intersectObjects(sources, true).length === 0;
+    return !index.blocked(ray);
   };
   function update({ group, bounds, target, dt, roll = 0 }) {
+    index.sync();
+    const queriesBefore = index.stats.queries;
     points.length = 0; corners.length = 0;
     group.updateMatrixWorld(true);
     group.traverseVisible(o => {
@@ -70,8 +74,15 @@ export function createSubjectCamera({ camera, sources }) {
     // Body-sphere projection is not a camera-path query.
     const pathClear = position => unobstructed(start, position);
     state.steps++; state.attempts = 0; state.complete = false; state.samples = points.length;
+    state.queryLimit = Math.max(2048, 2 * (points.length + 1));
+    state.deferred = false;
     let destination = goal ? target.clone().add(goal) : preferred.clone();
     const testGoal = position => {
+      // Reserve every final endpoint/path check. Defer an untested goal rather
+      // than partially checking it or calling unknown visibility clear.
+      if (index.stats.queries - queriesBefore + 2 * (points.length + 1) > state.queryLimit) {
+        state.deferred = true; return null;
+      }
       state.attempts++; fit(position);
       return framed() && pathClear(position) && visible().clear;
     };
@@ -82,14 +93,16 @@ export function createSubjectCamera({ camera, sources }) {
       horizontal.setLength(Math.max(10, horizontal.length()));
       let found = false;
       // At most 24 alternatives. No unbounded global orbit or vertical top view.
-      for (const elevation of [.25, .5, 1, 1.5]) {
-        for (const yaw of [0, Math.PI / 4, -Math.PI / 4, Math.PI / 2, -Math.PI / 2, Math.PI]) {
-          const offset = horizontal.clone().applyAxisAngle(THREE.Object3D.DEFAULT_UP, yaw);
-          offset.y = horizontal.length() * elevation;
-          const candidate = center.clone().add(offset);
-          if (testGoal(candidate)) { destination = candidate; found = true; break; }
-        }
-        if (found) break;
+      for (let n = 0; n < 24; n++) {
+        const candidateIndex = (searchOffset + n) % 24;
+        const elevation = [.25, .5, 1, 1.5][Math.floor(candidateIndex / 6)];
+        const yaw = [0, Math.PI / 4, -Math.PI / 4, Math.PI / 2, -Math.PI / 2, Math.PI][candidateIndex % 6];
+        const offset = horizontal.clone().applyAxisAngle(THREE.Object3D.DEFAULT_UP, yaw);
+        offset.y = horizontal.length() * elevation;
+        const candidate = center.clone().add(offset);
+        const clear = testGoal(candidate);
+        if (clear === null) { searchOffset = candidateIndex; break; }
+        if (clear) { destination = candidate; found = true; searchOffset = 0; break; }
       }
       if (found) goal = destination.clone().sub(target);
       else destination.copy(start);
@@ -105,10 +118,15 @@ export function createSubjectCamera({ camera, sources }) {
     Object.assign(state, { complete: framed() && visibility.clear, checked: visibility.checked,
       travel: start.distanceTo(view.position), rotation: previous ? previous.quaternion.angleTo(view.quaternion) : 0,
       maxStep, pending: !!goal && view.position.distanceToSquared(destination) > 1e-8 });
+    state.queries = index.stats.queries - queriesBefore;
+    if (state.queries > state.queryLimit) throw Error('Subject camera exceeded its exact-query budget');
+    state.index = { ...index.stats };
     camera.position.copy(view.position); camera.quaternion.copy(view.quaternion);
     camera.updateMatrixWorld(true);
     previous = { position: view.position.clone(), quaternion: view.quaternion.clone() };
     return state;
   }
-  return { update, reset, state };
+  return { update, reset, state, dispose() {
+    reset(); index.dispose(); state.index = { ...index.stats }; state.disposed = true;
+  } };
 }
