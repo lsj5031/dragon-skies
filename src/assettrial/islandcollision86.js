@@ -3,8 +3,9 @@ import {createCollision} from '../world/collision.js';
 // The index is immutable. Use its existing factory and preserve the object
 // identity retained by flight/camera, as the existing solid asset trials do.
 const owners=new WeakMap();
-export function createIslandCollision86({world,trunk}){
-  if(!world?.collision||!trunk?.isMesh||trunk.material?.name!=='island_tree_01')
+export function createIslandCollision86({world,trunk,materialName='island_tree_01'}){
+  if(!['island_tree_01','tree_small_02_trunk'].includes(materialName)||
+    !world?.collision||!trunk?.isMesh||trunk.material?.name!==materialName)
     throw Error('Island86 requires the original rendered root/trunk and world collision');
   const {collision,map,marks,rocks}=world;
   const terrain=map.terrain.clone(false);terrain.userData={};
