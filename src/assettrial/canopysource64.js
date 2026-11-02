@@ -2,15 +2,16 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { createWoodland67 } from './canopysource64-woodland.js';
 import { createIslandCollision86 } from './islandcollision86.js';
+import {createGroveShadows88} from './canopysource88-grove.js';
 export { GLTFLoader };
 
 const fernBase='/forestasset63/fern_02/';
 const fernFiles=['fern_02_1k.gltf','fern_02.bin',
   ...['arm','diff','nor_gl'].map(k=>`textures/fern_02_${k}_1k.jpg`)];
 
-export function createCanopy64({scene,heightAt,canvas,timeoutMs=5000,woodland66=false,woodland67=false,woodland68=false,woodland69=false,woodland70=false,woodland71=false,woodland72=false,woodland73=false,woodland74=false,woodland75=false,woodland76=false,woodland77=false,woodland78=false,woodland79=false,woodland80=false,woodland81=false,woodland82=false,woodland83=false,woodland84=false,woodland85=false,original85=false,woodland86=false,woodland87=false,world,terrain,forest,rocks}) {
+export function createCanopy64({scene,heightAt,canvas,timeoutMs=5000,woodland66=false,woodland67=false,woodland68=false,woodland69=false,woodland70=false,woodland71=false,woodland72=false,woodland73=false,woodland74=false,woodland75=false,woodland76=false,woodland77=false,woodland78=false,woodland79=false,woodland80=false,woodland81=false,woodland82=false,woodland83=false,woodland84=false,woodland85=false,original85=false,woodland86=false,woodland87=false,woodland88=false,renderer,world,terrain,forest,rocks}) {
   woodland85=woodland85||woodland86;
-  woodland79=woodland79||woodland80||woodland81||woodland82||woodland83||woodland84||woodland85||woodland87;
+  woodland79=woodland79||woodland80||woodland81||woodland82||woodland83||woodland84||woodland85||woodland87||woodland88;
   woodland78=woodland78||woodland79;
   woodland77=woodland77||woodland78;
   woodland76=woodland76||woodland77;
@@ -27,7 +28,7 @@ export function createCanopy64({scene,heightAt,canvas,timeoutMs=5000,woodland66=
   const state={status:'loading',showing:false,triangles:0,placements:[],disposals:0,
     collision:'unchanged; passable, isolated source proof only',error:null};
   const resources=new Set(),urls=new Set(),controller=new AbortController();
-  let cancelled=false,timer,finishCancellation,composition,solid;
+  let cancelled=false,timer,finishCancellation,composition,solid,shadows;
   const cancellation=new Promise(resolve=>{finishCancellation=resolve;});
   const own=root=>root.traverse(o=>{
     if(o.geometry)resources.add(o.geometry);
@@ -43,12 +44,17 @@ export function createCanopy64({scene,heightAt,canvas,timeoutMs=5000,woodland66=
     if(!r.ok)throw Error(`Canopy HTTP ${r.status}: ${path}`);
     return r.arrayBuffer();
   }
-  function show(on){if(state.status==='loaded'){solid?.show(!!on);composition?.show(!!on);group.visible=state.showing=!!on;}}
+  function show(on){if(state.status==='loaded'){
+    if(woodland88&&on&&!shadows){shadows=createGroveShadows88({scene,renderer,terrain,group,rocks});state.woodland88.shadows=shadows.state;}
+    if(!on){shadows?.dispose();shadows=null;}
+    solid?.show(!!on);composition?.show(!!on);group.visible=state.showing=!!on;
+  }}
   function dispose(){
     if(state.status==='disposed')return;
     cancelled=true;controller.abort();clearTimeout(timer);
     finishCancellation();
     solid?.dispose();
+    shadows?.dispose();shadows=null;
     composition?.dispose();
     group.visible=state.showing=false;group.removeFromParent();group.clear();
     free();revoke();state.status='disposed';state.disposals++;
@@ -205,7 +211,7 @@ export function createCanopy64({scene,heightAt,canvas,timeoutMs=5000,woodland66=
             }
           composition=await createWoodland67({terrain,forest,bytes,resources,urls,guard,state,
             depth:woodland68,source:background?.scene.children[0]??canopy.scene.children[0],
-            nativeLOD:woodland69,vista:woodland70,compact:woodland71,edge:woodland72,ownership:woodland73,patch:woodland74,floor:woodland75,pockets:woodland76,variation:woodland77,spatial:woodland78,ground79:woodland79,contact80:woodland80,roots81:woodland81,fern:fern.scene,rocks,group,heightAt});
+            nativeLOD:woodland69,vista:woodland70,compact:woodland71,edge:woodland72,ownership:woodland73,patch:woodland74,floor:woodland75,pockets:woodland76,variation:woodland77,spatial:woodland78,ground79:woodland79,contact80:woodland80,roots81:woodland81,grove88:woodland88,fern:fern.scene,rocks,group,heightAt});
           guard();state.woodland67.plants=plant;
         }
         // Add after baseline composition so no floor anchor or fern is reassigned.

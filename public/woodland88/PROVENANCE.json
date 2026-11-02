@@ -1,0 +1,208 @@
+{
+  "trial": 88,
+  "acquisition": "existing verified local assets only, no download",
+  "selected": [
+    "grass001",
+    "grass_path_2"
+  ],
+  "rejectedFirstMaterial": "forest_floor",
+  "sourceMapsUnmodified": true,
+  "sources": [
+    {
+      "asset": "Grass001",
+      "publisher": "ambientCG",
+      "source": "https://ambientcg.com/view?id=Grass001",
+      "license": "CC0-1.0",
+      "licenseURL": "https://docs.ambientcg.com/license/",
+      "physicalSizeMeters": [
+        1.4,
+        1.4
+      ],
+      "technique": "Procedural (as identified by publisher)",
+      "acquiredUTC": "2026-10-31T12:15:22.733692+00:00",
+      "archive": {
+        "url": "https://ambientcg.com/get?file=Grass001_1K-JPG.zip",
+        "file": "/Users/liu/Code/.task-runs/wingsoffire-cg-20261031/A/grass19/candidates/Grass001_1K-JPG.zip",
+        "bytes": 10710313,
+        "sha256": "902f447a64171c8099589642d5bf2d1d6e52c40e94d957eb78eae722084b0cfb",
+        "zipCRC": "PASS",
+        "contents": [
+          {
+            "file": "Grass001_1K-JPG.usdc",
+            "bytes": 2966,
+            "sha256": "7512eedc8fbf9b31656fd3ace223e4b54586faa8ccd8d42ad66c0ef99a59c66a"
+          },
+          {
+            "file": "Grass001_1K-JPG_AmbientOcclusion.jpg",
+            "bytes": 902486,
+            "sha256": "a5e6e6a1c4329562e99f009313f09e44dd179dedbfb5dd679feeaf17ca122ab9"
+          },
+          {
+            "file": "Grass001_1K-JPG_Color.jpg",
+            "bytes": 1764300,
+            "sha256": "b9b6d61bc3b6137b868a3447eef18737896acd26d58fe2f4b83ce8c0e9d3f8ad"
+          },
+          {
+            "file": "Grass001_1K-JPG_Displacement.jpg",
+            "bytes": 913308,
+            "sha256": "1879e4fb292a6c091b73366b4b92b2cccff4dcf150b3f34c8943aea26d52ae53"
+          },
+          {
+            "file": "Grass001_1K-JPG_NormalDX.jpg",
+            "bytes": 2337443,
+            "sha256": "69add2a30fec8812b6d630073a941d709f5060a2ddf5bd6696004b1e577a4897"
+          },
+          {
+            "file": "Grass001_1K-JPG_NormalGL.jpg",
+            "bytes": 2338245,
+            "sha256": "eef0b56db5f00a6fcb3d0e0f8463e4e141e88aa85b26527a04d617b75a4ab5d2"
+          },
+          {
+            "file": "Grass001_1K-JPG_Roughness.jpg",
+            "bytes": 823623,
+            "sha256": "8810effd44756341170d551501b7d0c645dc2395dbce46a8c7f1e61045258a06"
+          },
+          {
+            "file": "Grass001_1K-JPG.blend",
+            "bytes": 1109012,
+            "sha256": "8f31824c8701f78887b765fb386246fa40f7318d1211b5a730fc512de33e871d"
+          },
+          {
+            "file": "Grass001_1K-JPG.mtlx",
+            "bytes": 2257,
+            "sha256": "ad3e3c65a3bca44f5e49cebbedfaf928f96cd5c85f34525f506209205335d2c1"
+          },
+          {
+            "file": "Grass001_1K-JPG.tres",
+            "bytes": 1015,
+            "sha256": "4e8b779e5c5bc4fd2a63f6c6653561fa42de525f90c734367cd3c464fad3e497"
+          },
+          {
+            "file": "Grass001.png",
+            "bytes": 513474,
+            "sha256": "945e9a20bac4631010dfac9ee9bd2deadad1b30444b71b3e7b364a0b25616433"
+          }
+        ]
+      },
+      "downloads": [
+        {
+          "file": "grass001_arm_1k.png",
+          "bytes": 2091176,
+          "sha256": "3f3b4d4ff4dee94cc79f12041a37c6a2c9067867225c8ee4c112928cfa0d1488",
+          "format": "PNG",
+          "dimensions": [
+            1024,
+            1024
+          ]
+        },
+        {
+          "file": "grass001_nor_gl_1k.jpg",
+          "bytes": 2338245,
+          "sha256": "eef0b56db5f00a6fcb3d0e0f8463e4e141e88aa85b26527a04d617b75a4ab5d2",
+          "format": "JPEG",
+          "dimensions": [
+            1024,
+            1024
+          ]
+        },
+        {
+          "file": "grass001_diff_1k.jpg",
+          "bytes": 1764300,
+          "sha256": "b9b6d61bc3b6137b868a3447eef18737896acd26d58fe2f4b83ce8c0e9d3f8ad",
+          "format": "JPEG",
+          "dimensions": [
+            1024,
+            1024
+          ]
+        }
+      ],
+      "conversion": "Diffuse and OpenGL normal JPEGs are byte-identical renamed originals. ARM PNG losslessly packs decoded AO in R, decoded roughness in G, dielectric metalness 0 in B. No diffuse recolor, tint, displacement or geometry changes.",
+      "validation": "Original diffuse/normal bytes and every packed AO/roughness/metal pixel checked."
+    },
+    {
+      "asset": "grass_path_2",
+      "author": "Rob Tuytel",
+      "officialPage": "https://polyhaven.com/a/grass_path_2",
+      "metadata": "https://api.polyhaven.com/info/grass_path_2",
+      "files": "https://api.polyhaven.com/files/grass_path_2",
+      "license": "CC0-1.0",
+      "licenseURL": "https://polyhaven.com/license",
+      "physicalDimensionsMeters": [
+        1,
+        1
+      ],
+      "downloads": [
+        {
+          "file": "grass_path_2_diff_1k.jpg",
+          "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/1k/grass_path_2/grass_path_2_diff_1k.jpg",
+          "bytes": 716010,
+          "md5": "48cebe95af233211c9469a9bfe2f42f2",
+          "sha256": "7f30b163739435c11f500f3818c7bb4922bab5f2734cc9ba6dd36817f0c9a8ab",
+          "format": "1K JPEG; unmodified original"
+        },
+        {
+          "file": "grass_path_2_nor_gl_1k.jpg",
+          "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/1k/grass_path_2/grass_path_2_nor_gl_1k.jpg",
+          "bytes": 831959,
+          "md5": "aa04d930b6af2bd7e3252e31776822bd",
+          "sha256": "4f6e911619d4c79a6bc340a64eac1e5fcbae8e54ea2674ed1892f6a9a1dfb5fa",
+          "format": "1K JPEG; unmodified original"
+        },
+        {
+          "file": "grass_path_2_arm_1k.jpg",
+          "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/1k/grass_path_2/grass_path_2_arm_1k.jpg",
+          "bytes": 201977,
+          "md5": "707c614eee91685bebb8af64cb74dc08",
+          "sha256": "0fd19818f13c18ef2c3621bc91a3aeda9262a964ffed0bb20611980fceb09fe3",
+          "format": "1K JPEG; unmodified original"
+        }
+      ]
+    },
+    {
+      "asset": "forest_floor",
+      "author": "eye-candy.xyz",
+      "page": "https://polyhaven.com/a/forest_floor",
+      "license": "CC0-1.0",
+      "licenseURL": "https://polyhaven.com/license",
+      "cost": 0,
+      "resolution": "1024x1024",
+      "tileMeters": 2.1,
+      "channels": {
+        "diff": "sRGB diffuse",
+        "nor_gl": "linear tangent-space OpenGL normal",
+        "arm": "linear R=AO G=roughness B=metalness"
+      },
+      "unusedChannels": [
+        "displacement (intentionally no geometry displacement)",
+        "DX normal (GL used)",
+        "separate AO/roughness (packed ARM used)"
+      ],
+      "downloads": [
+        {
+          "channel": "diff",
+          "file": "forest_floor_diff_1k.jpg",
+          "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/1k/forest_floor/forest_floor_diff_1k.jpg",
+          "bytes": 1329853,
+          "md5": "d67f308e4b8be6a65989e8dc76ec40fe",
+          "sha256": "f12e5adea1741f9eb7a528bfc621f8267885b9530b74c3a8afdb823899bdbf0b"
+        },
+        {
+          "channel": "nor_gl",
+          "file": "forest_floor_nor_gl_1k.jpg",
+          "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/1k/forest_floor/forest_floor_nor_gl_1k.jpg",
+          "bytes": 1380104,
+          "md5": "7cb480d082527766acdf3b6c8cba50f4",
+          "sha256": "681f3de8c756c4d19bcda33039f953295498f38b1425ce9d56b37d6f97f6e518"
+        },
+        {
+          "channel": "arm",
+          "file": "forest_floor_arm_1k.jpg",
+          "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/1k/forest_floor/forest_floor_arm_1k.jpg",
+          "bytes": 931479,
+          "md5": "85b0c5f36a11f981dc7e6256bc23161a",
+          "sha256": "b9443866b317194651550d6d961413f529a17e85a87e3e0a8289ec022cc39090"
+        }
+      ]
+    }
+  ]
+}

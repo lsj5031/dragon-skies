@@ -20,7 +20,7 @@ async function load(options={}){
   pauseInspection();
   trial?.dispose();
   const next=trial=game.__createCanopy64({scene:game.__three.scene,heightAt:game.__ground,
-    canvas:game.__three.renderer.domElement,terrain:game.__world.map.terrain,
+    canvas:game.__three.renderer.domElement,renderer:game.__three.renderer,terrain:game.__world.map.terrain,
     forest:game.__world.map.group.getObjectByName('forest'),rocks:game.__world.map.coast?.group,world:game.__world,...options});
   label();await next.ready;label();return next.state;
 }
@@ -67,6 +67,7 @@ async function boot(){
   document.querySelector('#leaves85').disabled=false;
   document.querySelector('#solid86').disabled=false;
   document.querySelector('#asset87').disabled=false;
+  document.querySelector('#grove88').disabled=false;
   document.querySelector('#source85').disabled=false;
   document.querySelector('#play').disabled=false;
   window.__canopy64={load,show,view,dispose,game,get trial(){return trial;}};
@@ -95,6 +96,7 @@ document.querySelector('#coastal84').onclick=()=>void load({woodland84:true});
 document.querySelector('#leaves85').onclick=()=>void load({woodland85:true});
 document.querySelector('#solid86').onclick=()=>void load({woodland86:true});
 document.querySelector('#asset87').onclick=()=>void load({woodland87:true});
+document.querySelector('#grove88').onclick=()=>void load({woodland88:true});
 document.querySelector('#source85').onclick=()=>void load({woodland85:true,original85:true});
 document.querySelector('#play').onclick=()=>{
   playing=!playing;
