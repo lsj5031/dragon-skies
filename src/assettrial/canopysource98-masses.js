@@ -68,9 +68,9 @@ export async function createMasses98({loader,bytes,own,guard,urls,resources,grou
       const triangles=mesh.geometry.index.count/3;addedTriangles+=triangles;if(mesh.material.alphaHash)alphaTriangles+=triangles;
     }
   }
-  const assembly=new THREE.Group();assembly.name=composition99?'woodland99-irregular-mixed-groups':'woodland98-authored-broad-masses';group.add(assembly);
+  const assembly=new THREE.Group();assembly.name=composition99?.assemblyName??(composition99?'woodland99-irregular-mixed-groups':'woodland98-authored-broad-masses');group.add(assembly);
   for(const [key,{mesh:source,matrices}] of batches){
-    const mesh=new THREE.InstancedMesh(source.geometry,source.material,matrices.length);mesh.name=(composition99?'woodland99-group-':'woodland98-mass-')+key;
+    const mesh=new THREE.InstancedMesh(source.geometry,source.material,matrices.length);mesh.name=(composition99?.meshPrefix??(composition99?'woodland99-group-':'woodland98-mass-'))+key;
     matrices.forEach((m,i)=>mesh.setMatrixAt(i,m));mesh.instanceMatrix.needsUpdate=true;mesh.customDepthMaterial=depths.get(source.material.name);
     mesh.castShadow=mesh.receiveShadow=true;mesh.computeBoundingBox();mesh.computeBoundingSphere();resources.add(mesh);assembly.add(mesh);
   }
