@@ -1,0 +1,12 @@
+import assert from 'node:assert/strict';
+import * as THREE from 'three';
+import {triangleSampler97,clusterPlacements97} from '../src/assettrial/canopysource97-understory.js';
+const geometry=new THREE.BufferGeometry();
+geometry.setAttribute('position',new THREE.Float32BufferAttribute([0,0,0,4,0,0,0,0,4,4,4,4],3));geometry.setIndex([0,1,2,1,3,2]);
+const terrain=new THREE.Mesh(geometry);terrain.position.set(18,2,580);const sample=triangleSampler97(terrain);
+assert.equal(sample(19,581),2);assert.equal(sample(21,583),4);assert.equal(sample(20,582),2);
+assert.throws(()=>sample(-500,0));
+const placements=clusterPlacements97();assert.deepEqual(placements,clusterPlacements97());assert(placements.length>=1200);
+assert(placements.every(p=>p.x>=-170&&p.x<=100&&p.z>=390&&p.z<=650));assert.equal(new Set(placements.map(p=>p.variant)).size,4);
+assert.equal(new Set(placements.map(p=>p.cluster)).size,160);
+console.log(JSON.stringify({pass:true,plants:placements.length,clusters:160,transformedOriginalTriangleSampler:true,diagonalNotBilinear:true,deterministic:true}));
