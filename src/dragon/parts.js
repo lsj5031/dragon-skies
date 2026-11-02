@@ -406,6 +406,38 @@ export class Membrane {
   }
 
   /**
+   * Capture one transition without advancing live lag or hinge history.
+   * Each evaluation runs the existing algorithm on detached state and returns
+   * a new geometry, owned and disposed by the caller.
+   */
+  captureEvaluation(ribPoints, o, dt) {
+    const copy = value => {
+      if (value?.clone) return value.clone();
+      if (ArrayBuffer.isView(value)) return value.slice();
+      if (Array.isArray(value)) return value.map(copy);
+      if (value && typeof value === 'object')
+        return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, copy(v)]));
+      return value;
+    };
+    const layout = { ribs: this.ribs, spans: this.spans, cols: this.cols, name: this.name };
+    const fields = ['_prev', '_cur', '_lagOrigin', '_lagNormal', '_lagAxis',
+      '_lagTangent', '_hingeReady', '_palette', '_lagShape'];
+    const state = Object.fromEntries(fields.map(k => [k, copy(this[k])]));
+    const attributes = Object.entries(this.geo.attributes)
+      .filter(([k]) => k !== 'position' && k !== 'normal').map(([k, a]) => [k, a.clone()]);
+    const index = this.geo.index.clone();
+    const ribs = copy(ribPoints), options = copy(o);
+    return () => {
+      const membrane = new Membrane(layout);
+      for (const k of fields) membrane[k] = copy(state[k]);
+      for (const [k, a] of attributes) membrane.geo.setAttribute(k, a.clone());
+      membrane.geo.setIndex(index.clone());
+      membrane.update(ribs, options, dt);
+      return membrane.geometry;
+    };
+  }
+
+  /**
    * @param {THREE.Vector3[][]} ribPoints  ribPoints[rib][span]
    * @param {object} o  { wrist, scallop, sag, billow, hinge, hingeSide, cNear, cFar, cEdge, edgeT }
    */
