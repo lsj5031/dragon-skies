@@ -18,15 +18,17 @@ import {createAreas102} from './canopysource102-areas.js';
 import {createContacts103} from './canopysource103-contact.js';
 import {createMaterial104} from './canopysource104-material.js';
 import {createTile105} from './canopysource105-tile.js';
+import {createWorld106} from './canopysource106-world.js';
 export { GLTFLoader };
 
 const fernBase='/forestasset63/fern_02/';
 const fernFiles=['fern_02_1k.gltf','fern_02.bin',
   ...['arm','diff','nor_gl'].map(k=>`textures/fern_02_${k}_1k.jpg`)];
 
-export function createCanopy64({scene,heightAt,canvas,timeoutMs=5000,woodland66=false,woodland67=false,woodland68=false,woodland69=false,woodland70=false,woodland71=false,woodland72=false,woodland73=false,woodland74=false,woodland75=false,woodland76=false,woodland77=false,woodland78=false,woodland79=false,woodland80=false,woodland81=false,woodland82=false,woodland83=false,woodland84=false,woodland85=false,original85=false,woodland86=false,woodland87=false,woodland88=false,woodland89=false,woodland90=false,woodland91=false,woodland92=false,woodland93=false,woodland94=false,woodland95=false,woodland96=false,woodland97=false,woodland98=false,woodland99=false,woodland100=false,woodland101=false,woodland102=false,woodland103=false,woodland104=false,woodland105=false,renderer,world,terrain,forest,rocks}) {
-  woodland104=woodland104&&!woodland105;
-  woodland103=woodland103||woodland104||woodland105;
+export function createCanopy64({scene,heightAt,canvas,timeoutMs=5000,woodland66=false,woodland67=false,woodland68=false,woodland69=false,woodland70=false,woodland71=false,woodland72=false,woodland73=false,woodland74=false,woodland75=false,woodland76=false,woodland77=false,woodland78=false,woodland79=false,woodland80=false,woodland81=false,woodland82=false,woodland83=false,woodland84=false,woodland85=false,original85=false,woodland86=false,woodland87=false,woodland88=false,woodland89=false,woodland90=false,woodland91=false,woodland92=false,woodland93=false,woodland94=false,woodland95=false,woodland96=false,woodland97=false,woodland98=false,woodland99=false,woodland100=false,woodland101=false,woodland102=false,woodland103=false,woodland104=false,woodland105=false,woodland106=false,renderer,world,terrain,forest,rocks}) {
+  woodland105=woodland105&&!woodland106;
+  woodland104=woodland104&&!woodland105&&!woodland106;
+  woodland103=woodland103||woodland104||woodland105||woodland106;
   woodland102=woodland102||woodland103;
   woodland101=woodland101&&!woodland102;
   woodland100=woodland100&&!woodland101&&!woodland102;
@@ -260,8 +262,8 @@ export function createCanopy64({scene,heightAt,canvas,timeoutMs=5000,woodland66=
         if(woodland100)createCover100({fern:fern.scene,terrain,rocks,group,state,resources});
         if(woodland101)await createUnderstory101({loader,bytes,own,guard,urls,resources,fern:fern.scene,terrain,rocks,group,state});
         if(woodland102){
-          const result=await (woodland105?createTile105:woodland104?createMaterial104:woodland103?createContacts103:createAreas102)({loader,bytes,own,guard,urls,resources,fern:fern.scene,terrain,rocks,group,state});
-          if(woodland104||woodland105)rockMaterialOwner=result;
+          const result=await (woodland106?createWorld106:woodland105?createTile105:woodland104?createMaterial104:woodland103?createContacts103:createAreas102)({loader,bytes,own,guard,urls,resources,fern:fern.scene,terrain,rocks,group,state});
+          if(woodland104||woodland105||woodland106)rockMaterialOwner=result;
         }
         // Add after baseline composition so no floor anchor or fern is reassigned.
         if(woodland84)place(rooted.scene.children[0],14,607,1.1,'author-island-tree-84-LOD');

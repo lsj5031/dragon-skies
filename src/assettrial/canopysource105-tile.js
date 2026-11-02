@@ -42,8 +42,7 @@ export function ownTile105(rocks,maps,resources){
   return {state,show,dispose(){if(disposed)return;show(false);disposed=true;}};
 }
 
-export async function createTile105(args){
-  await createContacts103(args);
+export async function loadRockMaps105(args){
   const maps=await Promise.all(['diff','nor_gl','arm'].map(async channel=>{
     const data=await args.bytes(new URL(`../rendering/assets/rock_face_03_${channel}_1k.jpg`,import.meta.url).href);
     const url=URL.createObjectURL(new Blob([data],{type:'image/jpeg'}));args.urls.add(url);
@@ -51,6 +50,12 @@ export async function createTile105(args){
     if(channel==='diff')map.colorSpace=THREE.SRGBColorSpace;return map;
   }));
   args.guard();
+  return maps;
+}
+
+export async function createTile105(args){
+  await createContacts103(args);
+  const maps=await loadRockMaps105(args);
   const owner=ownTile105(args.rocks,maps,args.resources),base=args.state.woodland103;
   delete args.state.woodland103;
   args.state.woodland105={...base,coherence:owner.state,triangleDeltaFrom103:0,policy:owner.state.policy};

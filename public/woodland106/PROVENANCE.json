@@ -1,0 +1,17 @@
+{
+ "trial":106,
+ "source":"existing PolyHaven Rock Face03, Dario Barresi/Rico Cilliers, CC0-1.0",
+ "assetURL":"https://polyhaven.com/a/rock_face_03",
+ "licenseURL":"https://polyhaven.com/license",
+ "originalFilesURLsBytesMD5SHA256":"../woodland105/PROVENANCE.json",
+ "originalLocalFiles":"src/rendering/assets/rock_face_03_{diff,nor_gl,arm}_1k.jpg",
+ "sourceBytes":2867111,
+ "sourceFilesUnmodified":true,
+ "newAcquisitionOrSpend":0,
+ "nativeTileMeters":27,
+ "mapping":"world XYZ triplanar, abs world-normal blend following installed Three180 TriplanarTextures.js; no atlas charts/repeat in texture sampling",
+ "normalBasis":"installed Three.ShaderChunk.normalmap_pars_fragment getTangentFrame body reused per projected UV; samples transformed into common view space then blended, native double-sided frame handling",
+ "facilityReview":{"threeVersion":"0.180.0","nodeFacility":"node_modules/three/src/nodes/utils/TriplanarTextures.js","examples":"installed examples/jsm/materials, no drop-in WebGL Standard triplanar normal material","renderer":"existing WebGL MeshStandardMaterial, not TSL NodeMaterial; minimal guarded hook adapter instead of renderer/dependency replacement","helperLicense":"Three MIT, installed node_modules/three/LICENSE"},
+ "invariants":"original coastal geometry/all attributes/index/UV/world matrices/visibility/depth retained; outside boulder material and all103plants/26small rocks unchanged",
+ "limitations":"axis crossfade may soften/ghost cracks; physical shape, hard normals, contact and composition unchanged; image inspection required; no performance/CG acceptance inferred"
+}
