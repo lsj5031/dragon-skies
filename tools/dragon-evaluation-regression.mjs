@@ -1,4 +1,4 @@
-// CPU-only: node tools/dragon-evaluation-regression.mjs OUTPUT_DIR [BASE184621] [BASE6F3A38F] [BASEFF399F0] [BASE3D50930] [BASED238D6A] [BASE1258A4C] [BASE55880B1]
+// CPU-only: node tools/dragon-evaluation-regression.mjs OUTPUT_DIR [BASE184621] [BASE6F3A38F] [BASEFF399F0] [BASE3D50930] [BASED238D6A] [BASE1258A4C] [BASE55880B1] [BASE5D9ED17] [OLD_JAW_CALLER]
 import {registerHooks} from 'node:module';
 const target=new URL('./nonlinear-intratick-regression.mjs',import.meta.url).href;
 const appended=String.raw`
@@ -26,7 +26,7 @@ const appended=String.raw`
   });
   const flight=Object.fromEntries(Object.entries(d.flight).filter(([k])=>k!=='collision'));
   return {flight:clone(flight),rig:clone(d.rig),nodes,
-   support:[d._supportBlend,d._supportArrivalRevision],
+   support:[d._supportBlend,d._supportArrivalRevision],oralState:clone(d._oralWriter?.state),oralInputs:clone(d._oralWriter?.inputs),
    tubes:[...d.wings.flatMap(w=>[w.lead,...w.fingers,...(w.tendon?[w.tendon]:[])]),...d.legs.flatMap(l=>[l.tube,...l.toes])].map(t=>clone(t._frames)),
    sheets:d.wings.flatMap(w=>[w.mem,w.memArm]).map(m=>clone(Object.fromEntries(
     ['_prev','_cur','_lagOrigin','_lagNormal','_lagAxis','_lagTangent','_hingeReady','_palette','_lagShape','_tmp','_dir'].map(k=>[k,m[k]]))))};
@@ -58,7 +58,9 @@ const appended=String.raw`
  assert.equal(capture.metadata.meshes.filter(m=>m.ownership==='leg-recomputed').length,4);
  assert.equal(capture.metadata.meshes.filter(m=>m.ownership==='toe-recomputed').length,12);
  assert.equal(capture.metadata.meshes.filter(m=>m.ownership==='foot-claw-recomputed').length,12);
- assert.equal(capture.metadata.meshes.filter(m=>m.ownership==='accepted-snapshot').length,16);
+ assert.equal(capture.metadata.meshes.filter(m=>m.ownership==='oral-recomputed').length,2);
+ assert.equal(capture.metadata.meshes.filter(m=>m.ownership==='jaw-rigid-recomputed').length,4);
+ assert.equal(capture.metadata.meshes.filter(m=>m.ownership==='accepted-snapshot').length,10);
  assert.equal(capture.metadata.legSupportApplied,false);
  if(process.argv[4]){
   const saved=JSON.parse(readFileSync(process.argv[4]+'/nonlinear-intratick.json','utf8'));
@@ -226,6 +228,91 @@ const appended=String.raw`
  }
  assertFeetAttributes(legDefault,d);
  worldEqual(capture.evaluate({}, {legControls:{}}).worldTriangles,b.worldTriangles,'Unchanged raw leg controls must remain endpoint exact');
+ function jawEvaluation(owner,options={}){
+  const geometries=new Map(),dispose=Geometry.prototype.dispose;
+  Geometry.prototype.dispose=function(){
+   if(['jaw','chin','tongue','lowerTeeth','mouth','commissures'].includes(this.name))
+    geometries.set(this.name,this.clone());
+   return dispose.call(this);
+  };
+  try{return {value:owner.evaluate({},options),geometries};}
+  finally{Geometry.prototype.dispose=dispose;}
+ }
+ function assertJawAttributes(result,actor){
+  assert.equal(result.geometries.size,6);
+  for(const [name,geometry]of result.geometries){
+   const live=actor.headGroup.getObjectByName(name).geometry;
+   assert.deepEqual(Object.keys(geometry.attributes),Object.keys(live.attributes));
+   for(const key of Object.keys(live.attributes))
+    worldEqual(geometry.attributes[key].array,live.attributes[key].array,'Jaw real caller attribute '+name+'/'+key);
+   worldEqual(geometry.index.array,live.index.array,'Jaw real caller index '+name);
+  }
+ }
+ const jawMeshes=capture.metadata.meshes.filter(m=>['jaw-rigid-recomputed','oral-recomputed'].includes(m.ownership));
+ const jawDefault=jawEvaluation(capture);assertJawAttributes(jawDefault,d);
+ const jawControls={jaw:.95},jawChanged=jawEvaluation(capture,{jawControls});
+ worldEqual(jawChanged.value.worldTriangles,capture.evaluate({}, {jawControls}).worldTriangles);
+ worldEqual(capture.evaluate({}, {jawControls:{}}).worldTriangles,b.worldTriangles);
+ const changedJaw=capture.metadata.meshes.filter(m=>{
+  const lo=m.firstTriangle*9,hi=lo+m.triangleCount*9;
+  return b.worldTriangles.subarray(lo,hi).some((v,k)=>v!==jawChanged.value.worldTriangles[lo+k]);
+ }).map(m=>m.name);
+ assert.deepEqual(changedJaw,jawMeshes.map(m=>m.name),'Jaw controls must move exactly six articulated meshes');
+ const jawCaller=make(position);
+ collision.beginStep(jawCaller.flight);collision.protectObject(jawCaller.group,jawCaller.flight);
+ worldEqual(actorTriangles(jawCaller.group),before);
+ jawCaller.flight.update(h);Object.assign(jawCaller.flight.controls,capture.metadata.controls,jawControls);
+ jawCaller.repose(h);
+ const jawCallerWorld=actorTriangles(jawCaller.group);
+ for(const mesh of jawMeshes){
+  const lo=mesh.firstTriangle*9,hi=lo+mesh.triangleCount*9;
+  worldEqual(jawChanged.value.worldTriangles.subarray(lo,hi),jawCallerWorld.subarray(lo,hi),'Jaw positive-history real caller range '+mesh.name);
+ }
+ assertJawAttributes(jawChanged,jawCaller);
+ const jawHash=data=>createHash('sha256').update(bytes(data)).digest('hex');
+ const jawAttributeSha256=Object.fromEntries([...jawChanged.geometries].map(([name,g])=>[name,{
+  ...Object.fromEntries(Object.entries(g.attributes).map(([key,a])=>[key,jawHash(a.array)])),index:jawHash(g.index.array)}]));
+ if(process.argv[11]){
+  const old=JSON.parse(readFileSync(process.argv[11]+'/original-jaw-caller.json','utf8'));
+  assert.equal(createHash('sha256').update(execFileSync('git',['-C',root,'show','5d9ed17:src/dragon/dragon.js'])).digest('hex'),old.sourceSha256);
+  assert.equal(Buffer.compare(bytes(jawCallerWorld),readFileSync(process.argv[11]+'/original-jaw-real-caller.f64')),0,'Unmodified5d9 jaw counterfactual production caller');
+  assert.deepEqual(jawAttributeSha256,old.attributes,'Unmodified5d9 jaw counterfactual local attributes and indices');
+ }
+ assert.throws(()=>capture.evaluate({}, {jawControls:{headYaw:.2}}),/Unsupported scoped jaw control/);
+ assert.throws(()=>capture.evaluate({}, {jawControls:{jaw:NaN}}),/Unsupported rig control/);
+ assert.throws(()=>capture.evaluate({}, {jawControls:0}),/controls object/);
+ assert.throws(()=>capture.evaluate({}, {jawControls:[]}),/controls object/);
+ assert.throws(()=>capture.evaluate({}, {jawControls,legControls:{}}),/cannot be mixed/);
+ assert.throws(()=>capture.evaluate({}, {jawControls,wingControls}),/cannot be mixed/);
+ assert.throws(()=>capture.evaluate(override,{jawControls}),/cannot be mixed/);
+ const jawHistory=()=>{
+  const actor=new Dragon({lod:'near',behaviour:'player',seed:2.1,start:new T.Vector3(0,60,0),ground:()=>0});
+  actor.update(0);actor.controls.jaw=.7;actor.repose(h);return actor;
+ };
+ const history=jawHistory();
+ history.controls.jaw=.7+.00012/.72;history._applyPose(h,true);
+ const historyCapture=history.captureEvaluation(),historyDefault=jawEvaluation(historyCapture);
+ worldEqual(historyDefault.value.worldTriangles,actorTriangles(history.group),'Jaw history default endpoint exact');
+ assertJawAttributes(historyDefault,history);
+ const historyCaller=jawHistory(),nearJaw=.7+.00005/.72;
+ historyCaller.controls.jaw=nearJaw;historyCaller.repose(h);
+ const historyChanged=jawEvaluation(historyCapture,{jawControls:{jaw:nearJaw}});
+ assertJawAttributes(historyChanged,historyCaller);
+ assert.notEqual(Buffer.compare(bytes(historyDefault.geometries.get('mouth').attributes.position.array),
+  bytes(historyChanged.geometries.get('mouth').attributes.position.array)),0,'Pretransition threshold fixture must distinguish updated and retained cavity');
+ for(const mesh of jawMeshes){
+  const lo=mesh.firstTriangle*9,hi=lo+mesh.triangleCount*9;
+  worldEqual(historyChanged.value.worldTriangles.subarray(lo,hi),actorTriangles(historyCaller.group).subarray(lo,hi),'Pretransition jaw threshold caller '+mesh.name);
+ }
+ history.controls.jaw=1;history.repose(h);
+ worldEqual(historyCapture.evaluate().worldTriangles,historyDefault.value.worldTriangles,'Oral pretransition state must survive later live updates');
+ const nonProcedural=jawHistory();nonProcedural.headAssetStatus='loaded';
+ nonProcedural._applyPose(h,true);
+ const nonProceduralCapture=nonProcedural.captureEvaluation();
+ worldEqual(nonProceduralCapture.evaluate().worldTriangles,actorTriangles(nonProcedural.group));
+ assert.throws(()=>nonProceduralCapture.evaluate({}, {jawControls}),/procedural oral articulation family/);
+ writeFileSync(out+'dragon-jaw-controls.f64',bytes(jawChanged.value.worldTriangles));
+ writeFileSync(out+'dragon-jaw-real-caller.f64',bytes(jawCallerWorld));
  const legControls={frontLegTuck:.12,hindLegTuck:.23,frontLegReach:.55};
  const legChanged=legEvaluation(capture,{legControls});
  worldEqual(legChanged.value.worldTriangles,capture.evaluate({}, {legControls}).worldTriangles);
@@ -259,6 +346,8 @@ const appended=String.raw`
  worldEqual(fitted.value.worldTriangles,fittedWorld,'Captured post-support leg inputs must preserve actual fitted caller');
  assertLegAttributes(fitted.geometries,supported);
  assertFeetAttributes(fitted,supported);
+ const fittedJaw=jawEvaluation(fittedCapture);assertJawAttributes(fittedJaw,supported);
+ for(const geometry of fittedJaw.geometries.values())geometry.dispose();
  const pureSupported=supported.rig.captureEvaluation(supported.flight.controls,supported.flight.t)();
  let supportResidual=0;
  for(let i=0;i<4;i++)for(let k=0;k<4;k++)
@@ -358,6 +447,13 @@ const appended=String.raw`
    assert.equal(Buffer.compare(bytes(legChanged.value.worldTriangles).subarray(lo,hi),priorLeg.subarray(lo,hi)),0,'Preserved55880b1 leg alternate range '+mesh.name);
   }
  }
+ if(process.argv[10]){
+  const saved=JSON.parse(readFileSync(process.argv[10]+'/dragon-evaluation.json','utf8'));
+  for(const p of ['src/dragon/dragon.js','src/dragon/anatomy.js','src/dragon/parts.js'])
+   assert.equal(createHash('sha256').update(execFileSync('git',['-C',root,'show','5d9ed17:'+p])).digest('hex'),saved.sourceSha256[p]);
+  for(const [name,data]of [['dragon-evaluated-first',b.worldTriangles],['dragon-wing-phase',wingChanged.worldTriangles],['dragon-leg-controls',legChanged.value.worldTriangles],['dragon-legs-supported',fittedWorld]])
+   assert.equal(Buffer.compare(bytes(data),readFileSync(process.argv[10]+'/'+name+'.f64')),0,'Immutable5d9ed17 entire buffer '+name);
+ }
  const phase=capture.metadata.controls.flapPhase;
  d.flight.input.turn=-1;d.flight.flapBurst();
  collision.beginStep(d.flight);d.update(h,{captureEvaluation:true});
@@ -406,6 +502,8 @@ const appended=String.raw`
  worldEqual(coarseWorld,actorTriangles(coarse.group),'Coarse finger sampling must also preserve its normal caller');
  worldEqual(coarseCapture.evaluate().worldTriangles,coarseWorld);
  const coarseFeet=legEvaluation(coarseCapture);assertFeetAttributes(coarseFeet,coarse);
+ const coarseJaw=jawEvaluation(coarseCapture);assertJawAttributes(coarseJaw,coarse);
+ for(const geometry of coarseJaw.geometries.values())geometry.dispose();
  d.rig.j.legs[0].joints[1].x+=.7;
  d._legOptsForeFine.flatten[15]=.9;
  const legsOwned=legEvaluation(capture);
@@ -432,6 +530,27 @@ const appended=String.raw`
  }
  for(const group of [legDefault,legChanged,fitted,legsOwned,coarseFeet,feetOwned])
   for(const geometry of [...group.geometries.values(),...group.toes.values(),...group.footClaws.values()])geometry.dispose();
+ d._oralWriter.inputs.cavity.cavRadiiX[2]*=1.7;
+ d._oralWriter.inputs.anchors[0].upper.x+=.3;
+ d._oralWriter.inputs.anchors[0].lowerNormal.y+=.4;
+ d._oralWriter.state.lastCavAngle=1.7;
+ for(const name of ['mouth','commissures','jaw','chin','tongue','lowerTeeth']){
+  const node=d.headGroup.getObjectByName(name),pos=node.geometry.attributes.position;
+  pos.setY(0,pos.getY(0)+.8);
+  node.geometry.index.setX(0,(node.geometry.index.getX(0)+1)%pos.count);
+  node.position.set(3,4,5);node.quaternion.set(0,0,0,1);node.scale.setScalar(2);
+ }
+ d.jawPivot.position.x+=.6;d.jawPivot.rotation.y+=.4;d.headGroup.position.z+=.7;
+ const jawOwned=jawEvaluation(capture,{jawControls});
+ worldEqual(jawOwned.value.worldTriangles,jawChanged.value.worldTriangles,'Jaw articulation must own inputs, static geometry and parent transforms');
+ for(const [name,geometry]of jawChanged.geometries){
+  const owned=jawOwned.geometries.get(name);
+  for(const key of Object.keys(geometry.attributes))
+   worldEqual(owned.attributes[key].array,geometry.attributes[key].array,'Owned oral/jaw attribute '+name+'/'+key);
+  worldEqual(owned.index.array,geometry.index.array,'Owned oral/jaw index '+name);
+ }
+ for(const group of [jawDefault,jawChanged,historyDefault,historyChanged,jawOwned])
+  for(const geometry of group.geometries.values())geometry.dispose();
  const sha=data=>createHash('sha256').update(Buffer.from(data.buffer,data.byteOffset,data.byteLength)).digest('hex');
  const report={status:'DRAGON_CAPTURED_ENDPOINT_CALLER_INTEGRATION_PASS',
   referenceParity:reference?'IMMUTABLE184621_EXACT':'NOT_REQUESTED',
@@ -441,9 +560,14 @@ const appended=String.raw`
   priorD238Parity:process.argv[7]?'IMMUTABLED238D6A_EXACT':'NOT_REQUESTED',
   prior1258Parity:process.argv[8]?'IMMUTABLE1258A4C_EXACT':'NOT_REQUESTED',
   prior5588Parity:process.argv[9]?'IMMUTABLE55880B1_EXACT':'NOT_REQUESTED',
+  prior5d9Parity:process.argv[10]?'IMMUTABLE5D9ED17_EXACT':'NOT_REQUESTED',
+  jaw:{changedMeshes:changedJaw,controls:jawControls,sha256:sha(jawChanged.value.worldTriangles),
+   localAttributeSha256:jawAttributeSha256,original5d9JawCaller:process.argv[11]?'EXACT':'NOT_REQUESTED',
+   positiveHistoryCallerRangesAndAllAttributesExact:true,pretransitionDeadbandExact:true,inputsGeometryTransformsOwned:true,
+   supportedAndCoarseDefaultExact:true,headPoseReplay:false},
   firstSha256:sha(b.worldTriangles),secondSha256:sha(capture.evaluate().worldTriangles),
   triangles:capture.metadata.triangleCount,meshes:70,recomputedMembranes:4,
-  recomputedFingers:8,recomputedLeading:2,recomputedTendons:2,recomputedWingClaws:10,recomputedLegs:4,recomputedToes:12,recomputedFootClaws:12,ownedOtherSnapshots:16,
+  recomputedFingers:8,recomputedLeading:2,recomputedTendons:2,recomputedWingClaws:10,recomputedLegs:4,recomputedToes:12,recomputedFootClaws:12,recomputedOral:2,recomputedJawRigid:4,ownedOtherSnapshots:10,
   feet:{toeMeshes:12,footClawMeshes:12,nearAndCoarseDefaultExact:true,
    realCallerWorldAndAttributesExact:true,supportedDefaultExact:true,inputsProfilesGeometryOwned:true},
   legs:{controls:legControls,changedMeshes:changedLegs,sha256:sha(legChanged.value.worldTriangles),
@@ -462,12 +586,14 @@ const appended=String.raw`
   nextPhase:{before:phase,after:nextCapture.metadata.controls.flapPhase,
    sha256:sha(next.worldTriangles),acceptedExact:true,envelope:changedEnvelope},
   sourceSha256:Object.fromEntries(['src/dragon/dragon.js','src/dragon/anatomy.js','src/dragon/parts.js'].map(p=>[p,createHash('sha256').update(readFileSync(root+'/'+p)).digest('hex')])),
-  remainingOwnershipGaps:['16 body/crest/head meshes remain owned accepted snapshots, not procedural replay',
+  remainingOwnershipGaps:['10 body/crest/upper-head meshes remain owned accepted snapshots, not procedural replay',
    'Root/parent transforms are captured endpoint transforms, not flight integration',
    'Leg/toe/foot writers default to owned post-support inputs; legControls uses existing detached rig only with inactive support',
    'Support/landing fitting, root settling, terrain queries and flight integration remain live-only',
    'Finger control alternatives do not update membranes, leading bones, claws or the rest of the actor',
    'wingControls updates fingers, membranes, leading bones, tendons and wing claws, not body/head/limb families',
+   'Jaw controls update six articulated meshes, not the eight static upper-head meshes or head pose',
+   'Loaded head assets retain snapshot behavior; jaw overrides require the procedural oral family',
    'Membrane option overrides do not pose bones or other meshes'],
   acceptance:false,CPUstrict:'FAILED',strictoutside:'OPEN',continuousFullrig:'OPEN'};
  writeFileSync(out+'dragon-evaluation.json',JSON.stringify(report,null,2));
