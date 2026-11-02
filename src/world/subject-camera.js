@@ -47,7 +47,7 @@ export function createSubjectCamera({ camera, sources }) {
     const maxStep = Math.max(0, dt) * 60;
     const orient = position => {
       view.position.copy(position); view.up.set(0, 1, 0);
-      view.lookAt(target); view.rotateZ(roll); view.updateMatrixWorld(true);
+      view.lookAt(center); view.rotateZ(roll); view.updateMatrixWorld(true);
     };
     const framed = () => corners.every(c => {
       const p = c.clone().project(view);
@@ -55,14 +55,18 @@ export function createSubjectCamera({ camera, sources }) {
     });
     view.position.copy(start); view.quaternion.copy(startQuaternion); view.updateMatrixWorld(true);
     const startFramed = framed();
+    let visibilityOrigin = null, visibilityResult = null;
     const visible = () => {
+      if (visibilityOrigin?.equals(view.position)) return visibilityResult;
+      visibilityOrigin = view.position.clone();
       let checked = 0;
       for (const point of points) {
         checked++;
-        if (!unobstructed(view.position, point, .02)) return { clear: false, checked };
+        if (!unobstructed(view.position, point, .02)) return visibilityResult = { clear: false, checked };
       }
-      return { clear: true, checked };
+      return visibilityResult = { clear: true, checked };
     };
+    const startVisibility = visible();
     const fit = position => {
       orient(position);
       const tanY = Math.tan(THREE.MathUtils.degToRad(view.fov * .5)) * .88;
@@ -81,15 +85,18 @@ export function createSubjectCamera({ camera, sources }) {
     state.steps++; state.attempts = 0; state.complete = false; state.samples = points.length;
     state.queryLimit = Math.max(2048, 2 * (points.length + 1));
     state.deferred = false;
-    let destination = goal ? target.clone().add(goal) : preferred.clone();
+    let destination = goal ? target.clone().add(goal) : preferred.clone(), goalFailure = null;
     const testGoal = position => {
-      // Reserve every final endpoint/path check. Defer an untested goal rather
-      // than partially checking it or calling unknown visibility clear.
+      // Reserve this goal and the mandatory bounded pose, not every optional
+      // fallback. Reserving all fallbacks here can starve a reachable goal.
       if (index.stats.queries - queriesBefore + 2 * (points.length + 1) > state.queryLimit) {
-        state.deferred = true; return null;
+        state.deferred = true; goalFailure = 'query-budget'; return null;
       }
       state.attempts++; fit(position);
-      return framed() && pathClear(position) && visible().clear;
+      if (!framed()) { goalFailure = 'goal-framing'; return false; }
+      if (!pathClear(position)) { goalFailure = 'scenery-contact'; return false; }
+      if (!visible().clear) { goalFailure = 'subject-occlusion'; return false; }
+      goalFailure = null; return true;
     };
     if (!testGoal(destination)) {
       goal = null;
@@ -118,23 +125,36 @@ export function createSubjectCamera({ camera, sources }) {
       view.quaternion.copy(startQuaternion.clone().rotateTowards(view.quaternion, Math.PI * Math.max(0, dt)));
       view.updateMatrixWorld(true);
     };
-    advanceOrientation(next);
-    const clearPath = pathClear(next);
-    let held = null;
-    // A final-view constraint cannot be an admission test for recovery from an
-    // already unframed pose. Subject occlusion is not camera/scenery contact.
-    // Keep an already framed start framed; otherwise converge with bounded
-    // translation AND rotation rather than rejecting the desired angle forever.
-    if (!clearPath || (startFramed && !framed())) {
-      held = clearPath ? 'preserve-framing' : 'scenery-contact';
-      advanceOrientation(start);
-      if (startFramed && !framed()) {
-        view.quaternion.copy(startQuaternion); view.updateMatrixWorld(true);
+    let visibility = startVisibility, accepted = false, fraction = 0, rejection = goalFailure, clearPath = true;
+    // A feasible endpoint does not make every intermediate view feasible.
+    // Preserve each already-satisfied constraint; an infeasible starting view
+    // may still recover, but is never labelled complete until both gates pass.
+    for (const step of [1, .5, 0]) {
+      advanceOrientation(start.clone().lerp(next, step));
+      const atStart = view.position.equals(start);
+      if (!atStart && index.stats.queries - queriesBefore + points.length + 1 > state.queryLimit) {
+        state.deferred = true; rejection ??= 'query-budget'; continue;
       }
+      const candidatePath = atStart || pathClear(view.position);
+      if (!candidatePath) { rejection ??= 'scenery-contact'; continue; }
+      if (startFramed && !framed()) { rejection ??= 'preserve-framing'; continue; }
+      // Rotation cannot change a ray to an endpoint. At this exact origin the
+      // current update already measured these same posed points and scenery.
+      const candidateVisibility = atStart ? startVisibility : visible();
+      if (startVisibility.clear && !candidateVisibility.clear) { rejection ??= 'preserve-visibility'; continue; }
+      visibility = candidateVisibility; clearPath = candidatePath; accepted = true; fraction = step; break;
     }
-    const visibility = visible();
+    if (!accepted) {
+      view.position.copy(start); view.quaternion.copy(startQuaternion); view.updateMatrixWorld(true);
+    }
+    // The goal is only a means to a feasible view. Adopt a feasible shortened
+    // pose instead of retaining a rejected direct route as pending forever.
+    if (fraction < 1 && framed() && visibility.clear) {
+      goal = view.position.clone().sub(target); destination.copy(view.position);
+    }
     Object.assign(state, { complete: framed() && visibility.clear, checked: visibility.checked,
-      framed: framed(), visible: visibility.clear, recovering: !startFramed, held, clearPath,
+      framed: framed(), visible: visibility.clear, recovering: !startFramed || !startVisibility.clear,
+      held: fraction === 1 ? goalFailure : rejection, clearPath, fraction,
       travel: start.distanceTo(view.position), rotation: startQuaternion.angleTo(view.quaternion),
       maxStep, pending: !!goal && view.position.distanceToSquared(destination) > 1e-8,
       destination: goal ? destination.toArray() : null });

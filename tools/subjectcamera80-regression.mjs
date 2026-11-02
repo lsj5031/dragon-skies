@@ -9,6 +9,7 @@ import {installPlatform} from './fromstart73-platform.mjs';
 import {withRawRayBounds} from './raw-ray-bounds83.mjs';
 const repo=new URL('../',import.meta.url).pathname,out=resolve(process.argv[2]);
 const mode=process.argv[3]??'candidate',require=createRequire(repo+'package.json');
+const replayDeadline=Date.now()+690000;
 const sha=b=>createHash('sha256').update(b).digest('hex');
 const completion=JSON.parse(readFileSync(out+'/completion.json'));
 const result={mode,status:'RUNNING',sourceHashes:{},trace:{steps:0,maxTravel:0,maxRotation:0,maxAttempts:0,boundViolations:0,clearSteps:0},counts:{},unsupportedPresentation:{}};
@@ -20,7 +21,7 @@ const save=()=>{
  writeFileSync(out+'/completion.json',JSON.stringify(latest,null,2));
 };
 save();installPlatform(repo,result);globalThis.__adapterCounts=result.counts;
-if(['candidate','veto','dense'].includes(mode))location.search+='&subjectCamera=posed';
+if(['candidate','veto','dense','capture'].includes(mode))location.search+='&subjectCamera=posed';
 const {build}=require('esbuild');
 try{
  const built=await build({entryPoints:[repo+'src/main.js'],bundle:true,format:'esm',platform:'node',
@@ -35,7 +36,12 @@ try{
     source=source.replace('    const next = destination.clone()', '    state.plan = { destination: destination.toArray(), quaternion: view.quaternion.toArray() };\n    const next = destination.clone()');
     source=source.replace('    if (!framed() || !pathClear(next)', '    state.veto = { framing: !framed(), path: !pathClear(next), rotation: !!previous && rotation > Math.PI * Math.max(0, dt) + 1e-6, start: start.toArray(), next: next.toArray() };\n    if (!framed() || !pathClear(next)');
    }
+   if(mode==='capture'&&process.argv[4]==='target-mutant'&&args.path===repo+'src/world/subject-camera.js')
+    source=source.replace('view.lookAt(center);','view.lookAt(target);');
    result.sourceHashes[args.path.slice(repo.length)]=sha(source);
+   if(mode==='capture'&&args.path===repo+'src/world/subject-camera.js')
+    source=source.replace('    index.sync();',
+     '    globalThis.__capture88Before?.({camera,group,bounds,target,dt,roll,previous,goal,generation,searchOffset,state});\n    index.sync();');
    if(process.argv[4]==='prefix-diagnose'&&args.path===repo+'src/world/subject-camera.js')
     source=source.replace('    state.index = { ...index.stats };',
      '    state.index = { ...index.stats };\n    globalThis.__prefix86Inspect?.({state,start,startQuaternion,view,points,corners,target,destination});');
@@ -57,6 +63,44 @@ try{
  console.log(mode,'production boot complete');
  const p=globalThis.__production80,T=window.__three.THREE;
  ownedSolver=p.subjectCamera;
+ if(mode==='capture'){
+  globalThis.__capture88Before=data=>{
+   if(Math.abs(p.getTime()-33.67499999999873)>1e-7)return;
+   data.group.updateMatrixWorld(true);
+   const geometries=[],geometryIds=new Map(),objects=[],samples=[];
+   data.group.traverseVisible(o=>{
+    const stride=o.name.startsWith('membrane')?23:o.name==='horns'||o.name==='crest'?20:0;
+    if(!o.isMesh||!stride)return;
+    const a=o.geometry.attributes.position,points=[];
+    for(let i=0;i<a.count;i+=stride)points.push(new T.Vector3().fromBufferAttribute(a,i).applyMatrix4(o.matrixWorld).toArray());
+    samples.push({name:o.name,count:a.count,stride,points});
+   });
+   for(const root of[p.map.group,p.marks.group,p.rocks.mesh]){
+    root.updateWorldMatrix(true,true);
+    root.traverse(o=>{
+     if(!o.isMesh)return;const g=o.geometry;
+     if(!geometryIds.has(g)){
+      geometryIds.set(g,geometries.length);
+      const a=g.attributes.position,position=[];
+      for(let i=0;i<a.count;i++)position.push(a.getX(i),a.getY(i),a.getZ(i));
+      geometries.push({position,index:g.index?Array.from(g.index.array):null,groups:g.groups,
+       drawRange:{start:g.drawRange.start,count:Number.isFinite(g.drawRange.count)?g.drawRange.count:null}});
+     }
+     objects.push({name:o.name,geometry:geometryIds.get(g),matrix:o.matrixWorld.toArray(),
+      instances:o.isInstancedMesh?Array.from(o.instanceMatrix.array):null,count:o.isInstancedMesh?o.count:null,
+      sides:Array.isArray(o.material)?o.material.map(m=>m?.side??null):o.material.side,
+      layers:o.layers.mask});
+    });
+   }
+   const camera={position:data.camera.position.toArray(),quaternion:data.camera.quaternion.toArray(),
+    up:data.camera.up.toArray(),fov:data.camera.fov,aspect:data.camera.aspect,near:data.camera.near,far:data.camera.far};
+   writeFileSync(out+'/row76-state.json',JSON.stringify({time:p.getTime(),camera,
+    bounds:{min:data.bounds.min.toArray(),max:data.bounds.max.toArray()},target:data.target.toArray(),dt:data.dt,roll:data.roll,samples,
+    controller:{previous:data.previous?{position:data.previous.position.toArray(),quaternion:data.previous.quaternion.toArray()}:null,
+     goal:data.goal?.toArray()??null,generation:data.generation,searchOffset:data.searchOffset,state:{...data.state}},
+    scene:{geometries,objects},sourceHashes:result.sourceHashes}));
+  };
+ }
  if(process.argv[4]==='prefix-diagnose'){
   const recorded=new Set();
   globalThis.__prefix86Inspect=data=>{
@@ -247,8 +291,22 @@ try{
   assert(result.trace.maxAttempts<=25,'bounded preferred plus24-candidate search');
   assert.equal(result.solver.checked,408,'all original endpoints checked for the final clear view');
   result.status='FIRST_PERCH_ORIGINAL_GATE_PASS_CPU_ONLY';
+  if(mode==='capture'){
+   __setTime(__setTime(0)+2);__key('e');let index=0;
+   for(const dt of[.15,.35,.7]){
+    const end=__setTime(0)+dt;
+    while(__setTime(0)<end&&index<=76){__setTime(__setTime(0)+1/240);index++;}
+    if(index>76)break;
+   }
+   const raw=gladeVisibility(),box=new T.Box3().setFromObject(d.group,true),projected=[];
+   for(const x of[box.min.x,box.max.x])for(const y of[box.min.y,box.max.y])for(const z of[box.min.z,box.max.z])
+    projected.push(new T.Vector3(x,y,z).project(p.camera).toArray());
+   result.capture={index:index-1,time:__setTime(0),raw,projected,solver:{...p.subjectCamera.state}};
+   assert.equal(index-1,76);assert.equal(result.capture.time,33.67499999999873);
+   result.status='ROW76_CONTINUOUS_STATE_CAPTURE_ONLY';save();
+  }
   if(mode==='dense'){
-   const deadline=JSON.parse(readFileSync(out+'/active.json')).started_at*1000+900000;
+   const deadline=Math.min(replayDeadline,JSON.parse(readFileSync(out+'/active.json')).started_at*1000+900000);
    const rows=[];result.dense={steps:rows,completed:false};save();
    const world=[p.map.group,p.marks.group,p.rocks.mesh];
    const triangle=T.Ray.prototype.intersectTriangle,profiles=[];
