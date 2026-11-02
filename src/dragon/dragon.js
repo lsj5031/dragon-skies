@@ -1732,8 +1732,8 @@ export class Dragon {
 
   /**
    * After update(dt, { captureEvaluation: true }) and caller acceptance, capture
-   * an owned endpoint evaluator. Membranes, fingers, leading bones and tendons
-   * are recomputed; wing claws and other meshes are snapshots, NOT a flight/
+   * an owned endpoint evaluator. Membranes, fingers, leading bones, tendons and
+   * wing claws are recomputed; other meshes are snapshots, NOT a flight/
    * support replay or intra-tick path.
    */
   captureEvaluation() {
@@ -1755,13 +1755,15 @@ export class Dragon {
       if (!node.isMesh) return;
       const geometry = node.geometry, membrane = pose.membranes.get(geometry), evaluate = membrane?.evaluate;
       const tube = pose.tubes.get(geometry);
-      const position = evaluate || tube ? null : geometry.attributes.position.clone();
+      const claw = pose.claws.has(node) ? { ...pose.claws.get(node), name: node.name,
+        geometry: geometry.clone(), parentMatrix: matrixFor(node.parent) } : null;
+      const position = evaluate || tube || claw ? null : geometry.attributes.position.clone();
       const index = geometry.index?.clone() ?? null, matrix = matrixFor(node);
       const count = (index?.count ?? geometry.attributes.position.count) / 3;
-      records.push({ evaluate, membrane, tube, position, index, matrix, name: node.name });
+      records.push({ evaluate, membrane, tube, claw, position, index, matrix, name: node.name });
       meshes.push(Object.freeze({ name: node.name, firstTriangle: triangleCount,
         triangleCount: count, ownership: evaluate ? 'membrane-recomputed'
-          : tube ? `${tube.kind}-recomputed` : 'accepted-snapshot',
+          : tube ? `${tube.kind}-recomputed` : claw ? 'wing-claw-recomputed' : 'accepted-snapshot',
         matrixWorld: Object.freeze(matrix.elements.slice()) }));
       triangleCount += count;
     });
@@ -1769,9 +1771,9 @@ export class Dragon {
       rootPosition: Object.freeze(this.flight.position.toArray()),
       rootQuaternion: Object.freeze(this.flight.quaternion.toArray()),
       meshes: Object.freeze(meshes), triangleCount,
-      scope: 'Captured endpoint inputs: membranes and wing tubes, other geometry snapshots; no trajectory' });
+      scope: 'Captured endpoint inputs: membranes, wing tubes and claws, other geometry snapshots; no trajectory' });
     // First argument overrides named membrane options. Scoped wingControls uses
-    // one pose for membranes and wing tubes; fingerControls remains finger-only.
+    // one pose for membranes, wing tubes and claws; fingerControls remains finger-only.
     return Object.freeze({ metadata, evaluate(membraneOptions = {}, options = {}) {
       for (const key of Object.keys(membraneOptions)) {
         if (!records.some(r => r.evaluate && r.name === key))
@@ -1803,15 +1805,17 @@ export class Dragon {
       const worldTriangles = new Float64Array(triangleCount * 9), v = new THREE.Vector3();
       let at = 0;
       for (const record of records) {
-        const geometry = record.tube
+        const claw = record.claw ? evaluateWingClaw(record.claw, basePose.wings[record.claw.side]) : null;
+        const geometry = claw?.geometry ?? (record.tube
           ? evaluateWingTube(record.tube,
             (record.tube.kind === 'finger' ? rigPose : basePose).wings[record.tube.side], controls)
           : record.evaluate?.(membraneOptions[record.name],
-            targets?.[record.membrane.side][record.membrane.arm ? 1 : 0]);
+            targets?.[record.membrane.side][record.membrane.arm ? 1 : 0]));
         const position = geometry?.attributes.position ?? record.position;
         const index = geometry ? geometry.index : record.index;
+        const matrix = claw?.matrix ?? record.matrix;
         for (let i = 0; i < (index?.count ?? position.count); i++) {
-          v.fromBufferAttribute(position, index ? index.getX(i) : i).applyMatrix4(record.matrix);
+          v.fromBufferAttribute(position, index ? index.getX(i) : i).applyMatrix4(matrix);
           worldTriangles[at++] = v.x; worldTriangles[at++] = v.y; worldTriangles[at++] = v.z;
         }
         geometry?.dispose();
@@ -1903,7 +1907,7 @@ export class Dragon {
 
   _applyPose(dt, captureEvaluation = false) {
     this._poseEvaluation = null;
-    const captured = captureEvaluation ? { membranes: new Map(), tubes: new Map(),
+    const captured = captureEvaluation ? { membranes: new Map(), tubes: new Map(), claws: new Map(),
       rigEvaluation: this.rig.captureEvaluation(this.flight.controls, this.flight.t), time: this.flight.t, dt,
       controls: Object.freeze({ ...this.flight.controls }) } : null;
     const state = this.flight.state ?? { position: this.flight.position, quaternion: this.flight.quaternion, speed: this.flight.speed };
@@ -2103,24 +2107,12 @@ export class Dragon {
           captureWingTube(w.tendon, tendonOpts, { side: s, kind: 'tendon', fine }));
       }
 
-      // wrist claw
-      const dir = _wristDir.subVectors(jw.wrist, jw.elbow).normalize();
-      const fwd = _wristFwd.subVectors(jw.fingers[0][1], jw.wrist).normalize();
-      const clawDir = _wristClawDir.copy(fwd).addScaledVector(dir, 0.3).normalize();
-      w.claw.position.copy(jw.wrist).addScaledVector(fwd, 0.05);
-      w.claw.quaternion.copy(lookQuat(clawDir, _lookQ));
-      w.claw.scale.setScalar(1);
-
+      writeWingClaw(w.claw, jw, fine);
+      if (captured) captured.claws.set(w.claw, { side: s, fine, finger: null });
       for (let f = 0; f < 4; f++) {
-        const a = jw.fingers[f + 1][2];
-        const b = jw.fingers[f + 1][3];
         const tc = w.tipClaws[f];
-        _clawDir.subVectors(b, a).normalize();
-        _clawTang.subVectors(jw.fingers[f][3], b);
-        if (_clawTang.lengthSq() < 1e-8) _clawTang.subVectors(jw.wrist, b);
-        tc.position.copy(b).addScaledVector(_clawDir, -0.018);
-        tc.quaternion.copy(basisQuat(_clawDir, _clawTang, _clawQ));
-        tc.scale.setScalar(this.rig.fine ? 0.85 : 0.55);
+        writeWingClaw(tc, jw, fine, f);
+        if (captured) captured.claws.set(tc, { side: s, fine, finger: f });
       }
     }
 
@@ -2320,6 +2312,37 @@ function evaluateWingTube(captured, wing, controls) {
   if (captured.kind === 'leading') writeLeadingStripe(options.stripe, controls.flapPhase, captured.fine);
   tube.set(points, options);
   return tube.geometry;
+}
+
+function writeWingClaw(claw, wing, fine, finger = null) {
+  if (finger === null) {
+    const dir = _wristDir.subVectors(wing.wrist, wing.elbow).normalize();
+    const fwd = _wristFwd.subVectors(wing.fingers[0][1], wing.wrist).normalize();
+    const clawDir = _wristClawDir.copy(fwd).addScaledVector(dir, 0.3).normalize();
+    claw.position.copy(wing.wrist).addScaledVector(fwd, 0.05);
+    claw.quaternion.copy(lookQuat(clawDir, _lookQ));
+    claw.scale.setScalar(1);
+  } else {
+    const a = wing.fingers[finger + 1][2], b = wing.fingers[finger + 1][3];
+    _clawDir.subVectors(b, a).normalize();
+    _clawTang.subVectors(wing.fingers[finger][3], b);
+    if (_clawTang.lengthSq() < 1e-8) _clawTang.subVectors(wing.wrist, b);
+    claw.position.copy(b).addScaledVector(_clawDir, -0.018);
+    claw.quaternion.copy(basisQuat(_clawDir, _clawTang, _clawQ));
+    claw.scale.setScalar(fine ? 0.85 : 0.55);
+  }
+}
+
+function evaluateWingClaw(captured, wing) {
+  const transform = { position: new THREE.Vector3(), quaternion: new THREE.Quaternion(),
+    scale: new THREE.Vector3() };
+  writeWingClaw(transform, wing, captured.fine, captured.finger);
+  const matrix = new THREE.Matrix4().compose(transform.position, transform.quaternion, transform.scale)
+    .premultiply(captured.parentMatrix);
+  // Keep local attributes unbaked: Float32 transform baking would lose endpoint parity.
+  const geometry = captured.geometry.clone();
+  geometry.name = captured.name;
+  return { geometry, matrix };
 }
 
 function retractArmRoot(geometry, totalCols, spans) {
