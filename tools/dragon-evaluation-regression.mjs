@@ -1,10 +1,10 @@
-// CPU-only: node tools/dragon-evaluation-regression.mjs OUTPUT_DIR [BASE184621] [BASE6F3A38F]
+// CPU-only: node tools/dragon-evaluation-regression.mjs OUTPUT_DIR [BASE184621] [BASE6F3A38F] [BASEFF399F0]
 import {registerHooks} from 'node:module';
 const target=new URL('./nonlinear-intratick-regression.mjs',import.meta.url).href;
 const appended=String.raw`
 {
  const bytes=data=>Buffer.from(data.buffer,data.byteOffset,data.byteLength);
- const worldEqual=(a,b,message)=>assert.equal(Buffer.compare(bytes(a),bytes(b)),0,message);
+ const worldEqual=(a,b,message='World buffers must be byte-identical')=>assert.equal(Buffer.compare(bytes(a),bytes(b)),0,message);
  const clone=(value,seen=new Map())=>{
   if(!value||typeof value!=='object')return value;
   if(value.clone)return value.clone();
@@ -109,6 +109,74 @@ const appended=String.raw`
  worldEqual(capture.evaluate().worldTriangles,b.worldTriangles);
  assert.deepEqual(liveState(),liveBefore,'Detached rig/tube recomputation must leave live family and rig untouched');
  writeFileSync(out+'dragon-finger-phase.f64',bytes(fingerChanged.worldTriangles));
+ const wingControls={flapPhase:capture.metadata.controls.flapPhase+.6,wingFold:.82};
+ worldEqual(capture.evaluate({}, {wingControls:{}}).worldTriangles,b.worldTriangles,
+  'Rebinding the captured target without changed controls must remain endpoint-exact');
+ const wingChanged=capture.evaluate({}, {wingControls});
+ worldEqual(wingChanged.worldTriangles,capture.evaluate({}, {wingControls}).worldTriangles);
+ const wingMeshes=capture.metadata.meshes.filter(m=>m.ownership!=='accepted-snapshot');
+ const changedWings=capture.metadata.meshes.filter(m=>{
+  const start=m.firstTriangle*9,end=start+m.triangleCount*9;
+  return b.worldTriangles.subarray(start,end).some((v,i)=>v!==wingChanged.worldTriangles[start+i]);
+ }).map(m=>m.name);
+ assert.deepEqual(changedWings,wingMeshes.map(m=>m.name),'Scoped wing pose must drive exactly eight fingers and four membranes');
+ const independent=make(position);
+ collision.beginStep(independent.flight);collision.protectObject(independent.group,independent.flight);
+ worldEqual(actorTriangles(independent.group),before,'Independent caller must start with exact original pre-transition state');
+ independent.flight.update(h);
+ Object.assign(independent.flight.controls,capture.metadata.controls,wingControls);
+ const fan=independent.wings[0].mem,updateFan=fan.update;
+ let target,evaluateTarget,rawRibs,rawOptions;
+ fan.update=function(ribs,options,dt){
+  rawRibs=clone(ribs);rawOptions=clone(options);
+  target=this.constructor.captureTarget(rawRibs,rawOptions);
+  evaluateTarget=this.captureEvaluation(ribs,options,dt);
+  return updateFan.call(this,ribs,options,dt);
+ };
+ independent.repose(h);fan.update=updateFan;
+ const wingCaller=actorTriangles(independent.group);
+ for(const mesh of wingMeshes){
+  const start=mesh.firstTriangle*9,end=start+mesh.triangleCount*9;
+  worldEqual(wingChanged.worldTriangles.subarray(start,end),wingCaller.subarray(start,end),
+   'Scoped wing ranges must match real caller with the SAME pre-transition lag and dt');
+ }
+ const geometry=evaluateTarget({},target);
+ for(const k of Object.keys(fan.geometry.attributes))
+  worldEqual(geometry.attributes[k].array,fan.geometry.attributes[k].array,'Owned target attribute '+k);
+ assert(Object.isFrozen(target));
+ rawRibs[1][1].x+=2;rawOptions.hinge.wrist.x+=2;
+ const escaped=target.snapshot(fan.ribs,fan.spans);escaped.ribs[1][1].x+=3;
+ escaped.options.hinge.wrist.x+=3;
+ const isolated=evaluateTarget({},target);
+ worldEqual(isolated.attributes.position.array,geometry.attributes.position.array,'Target must own ribs and hinge and return detached snapshots');
+ assert.throws(()=>evaluateTarget({},{}),/owned membrane target/);
+ const validTarget=target.snapshot(fan.ribs,fan.spans);
+ assert.throws(()=>evaluateTarget({},fan.constructor.captureTarget(validTarget.ribs.slice(1),validTarget.options)),/topology/);
+ assert.throws(()=>fan.constructor.captureTarget(rawRibs,{hinge:{}}),/complete hinge frame/);
+ const badRibs=clone(rawRibs);badRibs[0][0].x=NaN;
+ assert.throws(()=>fan.constructor.captureTarget(badRibs,rawOptions),/finite rib points/);
+ geometry.dispose();isolated.dispose();
+ independent.repose(0);
+ const resetWing=actorTriangles(independent.group);let lagResidual=0;
+ for(const mesh of wingMeshes.filter(m=>m.ownership==='membrane-recomputed')){
+  const start=mesh.firstTriangle*9,end=start+mesh.triangleCount*9;
+  for(let i=start;i<end;i++)lagResidual=Math.max(lagResidual,Math.abs(wingCaller[i]-resetWing[i]));
+ }
+ assert(lagResidual>1e-6,'Positive transition must preserve history, not substitute zero-dt lag reset');
+ assert.throws(()=>capture.evaluate({}, {wingControls,fingerControls}),/cannot be mixed/);
+ assert.throws(()=>capture.evaluate(override,{wingControls}),/cannot be mixed/);
+ assert.throws(()=>capture.evaluate({}, {wingControls:{neckPitch:1}}),/Unsupported scoped wing control/);
+ assert.throws(()=>capture.evaluate({}, {wingControls:0}),/controls object/);
+ assert.deepEqual(liveState(),liveBefore);
+ worldEqual(capture.evaluate().worldTriangles,b.worldTriangles);
+ writeFileSync(out+'dragon-wing-phase.f64',bytes(wingChanged.worldTriangles));
+ writeFileSync(out+'dragon-wing-real-caller.f64',bytes(wingCaller));
+ if(process.argv[5]){
+  const saved=JSON.parse(readFileSync(process.argv[5]+'/dragon-evaluation.json','utf8'));
+  for(const p of ['src/dragon/dragon.js','src/dragon/anatomy.js','src/dragon/parts.js'])
+   assert.equal(createHash('sha256').update(execFileSync('git',['-C',root,'show','ff399f0:'+p])).digest('hex'),saved.sourceSha256[p]);
+  assert.equal(Buffer.compare(bytes(b.worldTriangles),readFileSync(process.argv[5]+'/dragon-evaluated-first.f64')),0);
+ }
  const phase=capture.metadata.controls.flapPhase;
  d.flight.input.turn=-1;d.flight.flapBurst();
  collision.beginStep(d.flight);d.update(h,{captureEvaluation:true});
@@ -135,11 +203,14 @@ const appended=String.raw`
  const report={status:'DRAGON_CAPTURED_ENDPOINT_CALLER_INTEGRATION_PASS',
   referenceParity:reference?'IMMUTABLE184621_EXACT':'NOT_REQUESTED',
   prior6fParity:process.argv[4]?'IMMUTABLE6F3A38F_EXACT':'NOT_REQUESTED',
+  priorFfParity:process.argv[5]?'IMMUTABLEFF399F0_EXACT':'NOT_REQUESTED',
   firstSha256:sha(b.worldTriangles),secondSha256:sha(capture.evaluate().worldTriangles),
   triangles:capture.metadata.triangleCount,meshes:70,recomputedMembranes:4,
   recomputedFingers:8,ownedOtherSnapshots:58,liveStateUntouched:true,metadataImmutable:true,outputIsolated:true,
   fingerControl:{controls:fingerControls,changedMeshes:changedFingers,
    sha256:sha(fingerChanged.worldTriangles),repeatExact:true,realCallerExact:true},
+  wingControl:{controls:wingControls,changedMeshes:changedWings,sha256:sha(wingChanged.worldTriangles),
+   repeatExact:true,pretransitionRealCallerExact:true,lagResetResidual:lagResidual,targetOwned:true},
   coarse:{triangles:coarseCapture.metadata.triangleCount,acceptedExact:true,repeatExact:true},
   override:{changedMeshes,sha256:sha(changed.worldTriangles),repeatExact:true},
   nextPhase:{before:phase,after:nextCapture.metadata.controls.flapPhase,
@@ -147,8 +218,9 @@ const appended=String.raw`
   sourceSha256:Object.fromEntries(['src/dragon/dragon.js','src/dragon/anatomy.js','src/dragon/parts.js'].map(p=>[p,createHash('sha256').update(readFileSync(root+'/'+p)).digest('hex')])),
   remainingOwnershipGaps:['58 other meshes remain owned accepted snapshots, not procedural replay',
    'World transforms are captured endpoint transforms, not flight integration',
-   'Detached rig kinematics drives fingers only; support/landing and flight integration remain live-only',
+   'Detached rig kinematics drives fingers and membranes only; support/landing and flight integration remain live-only',
    'Finger control alternatives do not update membranes, leading bones, claws or the rest of the actor',
+   'wingControls updates fingers and membranes, not leading bones, tendon, claws or other actor families',
    'Membrane option overrides do not pose bones or other meshes'],
   acceptance:false,CPUstrict:'FAILED',strictoutside:'OPEN',continuousFullrig:'OPEN'};
  writeFileSync(out+'dragon-evaluation.json',JSON.stringify(report,null,2));

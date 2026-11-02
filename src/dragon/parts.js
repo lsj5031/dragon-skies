@@ -13,6 +13,42 @@ const _defEdge = new THREE.Color('#a3622b');
 const _defVein = new THREE.Color('#c07f43');
 const _defDeep = new THREE.Color('#d69a55');
 
+function copyMembraneValue(value) {
+  if (value?.clone) return value.clone();
+  if (ArrayBuffer.isView(value)) return value.slice();
+  if (Array.isArray(value)) return value.map(copyMembraneValue);
+  if (value && typeof value === 'object')
+    return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, copyMembraneValue(v)]));
+  return value;
+}
+
+class MembraneTarget {
+  #ribs;
+  #options;
+  constructor(ribs, options) {
+    const point = p => p && [p.x, p.y, p.z].every(Number.isFinite);
+    if (!Array.isArray(ribs) || !ribs.length || ribs.some(row =>
+      !Array.isArray(row) || row.length < 2 || row.some(p => !point(p))))
+      throw new TypeError('Membrane target requires finite rib points');
+    if (!Object.hasOwn(options, 'hinge')) throw new TypeError('Membrane target requires explicit hinge or null');
+    const h = options.hinge;
+    if (h !== null && typeof h !== 'object') throw new TypeError('Membrane hinge must be a frame or null');
+    if (h && (!point(options.wrist) || !point(h.wrist) ||
+      ['hingeNormal', 'hingeAxis', 'hingeTangent'].some(k => !point(h[k])) ||
+      ![1, -1].includes(options.hingeSide) ||
+      ['x', 'y', 'z'].some(k => options.wrist[k] !== h.wrist[k])))
+      throw new TypeError('Membrane target requires a matching wrist and complete hinge frame');
+    this.#ribs = copyMembraneValue(ribs);
+    this.#options = copyMembraneValue(options);
+    Object.freeze(this);
+  }
+  snapshot(ribs, spans) {
+    if (this.#ribs.length !== ribs || this.#ribs.some(row => row.length < spans))
+      throw new TypeError('Membrane target topology does not match captured sheet');
+    return { ribs: copyMembraneValue(this.#ribs), options: copyMembraneValue(this.#options) };
+  }
+}
+
 /**
  * A tube of fixed topology whose vertices are rewritten every frame.
  * Used for the spine, neck, tail, limbs and wing bones — pre-allocating means
@@ -364,6 +400,9 @@ export class Tube {
  * term that lets the sheet trail behind the bones as the wing beats.
  */
 export class Membrane {
+  /** Owned immutable target, independent of any integration history. */
+  static captureTarget(ribPoints, options) { return new MembraneTarget(ribPoints, options); }
+
   constructor({ ribs = 5, spans = 22, cols = 4, name = 'membrane' } = {}) {
     this.ribs = ribs;
     this.spans = spans;   // samples along each rib
@@ -410,16 +449,11 @@ export class Membrane {
    * Each evaluation runs the existing algorithm on detached state and returns
    * a new geometry, owned and disposed by the caller. Optional per-evaluation
    * membrane option overrides are copied; captured inputs stay unchanged.
+   * The second argument may replace the owned rib/hinge target, never the
+   * captured pre-transition lag history or dt.
    */
   captureEvaluation(ribPoints, o, dt) {
-    const copy = value => {
-      if (value?.clone) return value.clone();
-      if (ArrayBuffer.isView(value)) return value.slice();
-      if (Array.isArray(value)) return value.map(copy);
-      if (value && typeof value === 'object')
-        return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, copy(v)]));
-      return value;
-    };
+    const copy = copyMembraneValue;
     const layout = { ribs: this.ribs, spans: this.spans, cols: this.cols, name: this.name };
     const fields = ['_prev', '_cur', '_lagOrigin', '_lagNormal', '_lagAxis',
       '_lagTangent', '_hingeReady', '_palette', '_lagShape'];
@@ -427,13 +461,16 @@ export class Membrane {
     const attributes = Object.entries(this.geo.attributes)
       .filter(([k]) => k !== 'position' && k !== 'normal').map(([k, a]) => [k, a.clone()]);
     const index = this.geo.index.clone();
-    const ribs = copy(ribPoints), options = copy(o);
-    return (overrides = {}) => {
+    const options = copy(o);
+    const capturedTarget = Membrane.captureTarget(ribPoints, { ...o, hinge: o.hinge ?? null });
+    return (overrides = {}, target = capturedTarget) => {
+      if (!(target instanceof MembraneTarget)) throw new TypeError('Expected an owned membrane target');
+      const next = target.snapshot(layout.ribs, layout.spans);
       const membrane = new Membrane(layout);
       for (const k of fields) membrane[k] = copy(state[k]);
       for (const [k, a] of attributes) membrane.geo.setAttribute(k, a.clone());
       membrane.geo.setIndex(index.clone());
-      membrane.update(ribs, { ...options, ...copy(overrides) }, dt);
+      membrane.update(next.ribs, { ...options, ...next.options, ...copy(overrides) }, dt);
       return membrane.geometry;
     };
   }
