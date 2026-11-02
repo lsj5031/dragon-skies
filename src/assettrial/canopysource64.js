@@ -19,16 +19,19 @@ import {createContacts103} from './canopysource103-contact.js';
 import {createMaterial104} from './canopysource104-material.js';
 import {createTile105} from './canopysource105-tile.js';
 import {createWorld106} from './canopysource106-world.js';
+import {createRocks107} from './canopysource107-rocks.js';
 export { GLTFLoader };
 
 const fernBase='/forestasset63/fern_02/';
 const fernFiles=['fern_02_1k.gltf','fern_02.bin',
   ...['arm','diff','nor_gl'].map(k=>`textures/fern_02_${k}_1k.jpg`)];
 
-export function createCanopy64({scene,heightAt,canvas,timeoutMs=5000,woodland66=false,woodland67=false,woodland68=false,woodland69=false,woodland70=false,woodland71=false,woodland72=false,woodland73=false,woodland74=false,woodland75=false,woodland76=false,woodland77=false,woodland78=false,woodland79=false,woodland80=false,woodland81=false,woodland82=false,woodland83=false,woodland84=false,woodland85=false,original85=false,woodland86=false,woodland87=false,woodland88=false,woodland89=false,woodland90=false,woodland91=false,woodland92=false,woodland93=false,woodland94=false,woodland95=false,woodland96=false,woodland97=false,woodland98=false,woodland99=false,woodland100=false,woodland101=false,woodland102=false,woodland103=false,woodland104=false,woodland105=false,woodland106=false,renderer,world,terrain,forest,rocks}) {
-  woodland105=woodland105&&!woodland106;
-  woodland104=woodland104&&!woodland105&&!woodland106;
-  woodland103=woodland103||woodland104||woodland105||woodland106;
+export function createCanopy64({scene,heightAt,canvas,timeoutMs=5000,woodland66=false,woodland67=false,woodland68=false,woodland69=false,woodland70=false,woodland71=false,woodland72=false,woodland73=false,woodland74=false,woodland75=false,woodland76=false,woodland77=false,woodland78=false,woodland79=false,woodland80=false,woodland81=false,woodland82=false,woodland83=false,woodland84=false,woodland85=false,original85=false,woodland86=false,woodland87=false,woodland88=false,woodland89=false,woodland90=false,woodland91=false,woodland92=false,woodland93=false,woodland94=false,woodland95=false,woodland96=false,woodland97=false,woodland98=false,woodland99=false,woodland100=false,woodland101=false,woodland102=false,woodland103=false,woodland104=false,woodland105=false,woodland106=false,woodland107=false,renderer,world,terrain,forest,rocks}) {
+  if(woodland107&&timeoutMs===5000)timeoutMs=10000;
+  woodland106=woodland106&&!woodland107;
+  woodland105=woodland105&&!woodland106&&!woodland107;
+  woodland104=woodland104&&!woodland105&&!woodland106&&!woodland107;
+  woodland103=woodland103||woodland104||woodland105||woodland106||woodland107;
   woodland102=woodland102||woodland103;
   woodland101=woodland101&&!woodland102;
   woodland100=woodland100&&!woodland101&&!woodland102;
@@ -81,14 +84,15 @@ export function createCanopy64({scene,heightAt,canvas,timeoutMs=5000,woodland66=
   function show(on){if(state.status==='loaded'){
     if(woodland88&&on&&!shadows){shadows=createGroveShadows88({scene,renderer,terrain,group,rocks});state[woodland89?'woodland89':'woodland88'].shadows=shadows.state;}
     if(!on){shadows?.dispose();shadows=null;}
-    solid?.show(!!on);rockMaterialOwner?.show(!!on);composition?.show(!!on);terrain95?.show(!!on);group.visible=state.showing=!!on;
+    if(on){solid?.show(true);rockMaterialOwner?.show(true);}else{rockMaterialOwner?.show(false);solid?.show(false);}
+    composition?.show(!!on);terrain95?.show(!!on);group.visible=state.showing=!!on;
   }}
   function dispose(){
     if(state.status==='disposed')return;
     cancelled=true;controller.abort();clearTimeout(timer);
     finishCancellation();
-    solid?.dispose();
     rockMaterialOwner?.dispose();
+    solid?.dispose();
     terrain95?.dispose();
     shadows?.dispose();shadows=null;
     composition?.dispose();
@@ -262,8 +266,8 @@ export function createCanopy64({scene,heightAt,canvas,timeoutMs=5000,woodland66=
         if(woodland100)createCover100({fern:fern.scene,terrain,rocks,group,state,resources});
         if(woodland101)await createUnderstory101({loader,bytes,own,guard,urls,resources,fern:fern.scene,terrain,rocks,group,state});
         if(woodland102){
-          const result=await (woodland106?createWorld106:woodland105?createTile105:woodland104?createMaterial104:woodland103?createContacts103:createAreas102)({loader,bytes,own,guard,urls,resources,fern:fern.scene,terrain,rocks,group,state});
-          if(woodland104||woodland105||woodland106)rockMaterialOwner=result;
+          const result=await (woodland107?createRocks107:woodland106?createWorld106:woodland105?createTile105:woodland104?createMaterial104:woodland103?createContacts103:createAreas102)({loader,bytes,own,guard,urls,resources,fern:fern.scene,terrain,rocks,group,state,world});
+          if(woodland104||woodland105||woodland106||woodland107)rockMaterialOwner=result;
         }
         // Add after baseline composition so no floor anchor or fern is reassigned.
         if(woodland84)place(rooted.scene.children[0],14,607,1.1,'author-island-tree-84-LOD');
@@ -275,11 +279,19 @@ export function createCanopy64({scene,heightAt,canvas,timeoutMs=5000,woodland66=
           const materialName=woodland87?'tree_small_02_trunk':'island_tree_01';
           const trunks=[];group.traverse(o=>{if(o.material?.name===materialName)trunks.push(o);});
           if(trunks.length!==1)throw Error('Island86 requires exactly one original root/trunk');
-          solid=createIslandCollision86({world,trunk:trunks[0],materialName});
-          if(woodland87)state.woodland87.collision=solid.state;
-          if(woodland86)state.woodland86=solid.state;
-          state.collision=solid.state.policy;
-          if(woodland85)state.woodland85.collision=solid.state.policy;
+          //107 owns one complete replacement index, including an explicitly
+          // requested trunk. Never stack two writers on the same collision.
+          if(woodland107)rockMaterialOwner.prepare(trunks[0]);
+          else solid=createIslandCollision86({world,trunk:trunks[0],materialName});
+          const collisionState=woodland107?rockMaterialOwner.state:solid.state;
+          if(woodland87)state.woodland87.collision=collisionState;
+          if(woodland86)state.woodland86=collisionState;
+          state.collision=collisionState.policy;
+          if(woodland85)state.woodland85.collision=collisionState.policy;
+        }
+        if(woodland107&&!woodland86&&!woodland87){
+          await world.collision.assetsReady;guard();group.updateMatrixWorld(true);
+          rockMaterialOwner.prepare();state.collision=rockMaterialOwner.state.policy;
         }
         if(woodland66){
           if(!terrain?.geometry)throw Error('Woodland requires original terrain surface');
@@ -351,8 +363,8 @@ export function createCanopy64({scene,heightAt,canvas,timeoutMs=5000,woodland66=
       })]);
       guard();scene.add(group);state.status='loaded';
     }catch(e){
-      solid?.dispose();
       rockMaterialOwner?.dispose();
+      solid?.dispose();
       terrain95?.dispose();
       cancelled=true;controller.abort();group.clear();group.removeFromParent();free();
       if(state.status!=='disposed'){state.status='fallback';state.error=e.message;}
