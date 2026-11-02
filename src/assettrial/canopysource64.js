@@ -3,13 +3,15 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { createWoodland67 } from './canopysource64-woodland.js';
 import { createIslandCollision86 } from './islandcollision86.js';
 import {createGroveShadows88} from './canopysource88-grove.js';
+import {createLitter91} from './canopysource91-litter.js';
 export { GLTFLoader };
 
 const fernBase='/forestasset63/fern_02/';
 const fernFiles=['fern_02_1k.gltf','fern_02.bin',
   ...['arm','diff','nor_gl'].map(k=>`textures/fern_02_${k}_1k.jpg`)];
 
-export function createCanopy64({scene,heightAt,canvas,timeoutMs=5000,woodland66=false,woodland67=false,woodland68=false,woodland69=false,woodland70=false,woodland71=false,woodland72=false,woodland73=false,woodland74=false,woodland75=false,woodland76=false,woodland77=false,woodland78=false,woodland79=false,woodland80=false,woodland81=false,woodland82=false,woodland83=false,woodland84=false,woodland85=false,original85=false,woodland86=false,woodland87=false,woodland88=false,woodland89=false,woodland90=false,renderer,world,terrain,forest,rocks}) {
+export function createCanopy64({scene,heightAt,canvas,timeoutMs=5000,woodland66=false,woodland67=false,woodland68=false,woodland69=false,woodland70=false,woodland71=false,woodland72=false,woodland73=false,woodland74=false,woodland75=false,woodland76=false,woodland77=false,woodland78=false,woodland79=false,woodland80=false,woodland81=false,woodland82=false,woodland83=false,woodland84=false,woodland85=false,original85=false,woodland86=false,woodland87=false,woodland88=false,woodland89=false,woodland90=false,woodland91=false,renderer,world,terrain,forest,rocks}) {
+  woodland90=woodland90||woodland91;
   woodland89=woodland89||woodland90;
   woodland88=woodland88||woodland89;
   woodland85=woodland85||woodland86;
@@ -216,6 +218,7 @@ export function createCanopy64({scene,heightAt,canvas,timeoutMs=5000,woodland66=
             nativeLOD:woodland69,vista:woodland70,compact:woodland71,edge:woodland72,ownership:woodland73,patch:woodland74,floor:woodland75,pockets:woodland76,variation:woodland77,spatial:woodland78,ground79:woodland79,contact80:woodland80,roots81:woodland81,grove88:woodland88,transition89:woodland89,boundary90:woodland90,fern:fern.scene,rocks,group,heightAt});
           guard();state.woodland67.plants=plant;
         }
+        if(woodland91)await createLitter91({loader,bytes,own,guard,urls,resources,group,state,heightAt});
         // Add after baseline composition so no floor anchor or fern is reassigned.
         if(woodland84)place(rooted.scene.children[0],14,607,1.1,'author-island-tree-84-LOD');
         if(woodland85)place(rooted.scene.children[0],14,607,1.1,'author-island-tree-85-original-leaves');

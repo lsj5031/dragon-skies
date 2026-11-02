@@ -70,6 +70,7 @@ async function boot(){
   document.querySelector('#grove88').disabled=false;
   document.querySelector('#transition89').disabled=false;
   document.querySelector('#boundary90').disabled=false;
+  document.querySelector('#litter91').disabled=false;
   document.querySelector('#source85').disabled=false;
   document.querySelector('#play').disabled=false;
   window.__canopy64={load,show,view,dispose,game,get trial(){return trial;}};
@@ -101,6 +102,7 @@ document.querySelector('#asset87').onclick=()=>void load({woodland87:true});
 document.querySelector('#grove88').onclick=()=>void load({woodland88:true});
 document.querySelector('#transition89').onclick=()=>void load({woodland89:true});
 document.querySelector('#boundary90').onclick=()=>void load({woodland90:true});
+document.querySelector('#litter91').onclick=()=>void load({woodland91:true});
 document.querySelector('#source85').onclick=()=>void load({woodland85:true,original85:true});
 document.querySelector('#play').onclick=()=>{
   playing=!playing;
