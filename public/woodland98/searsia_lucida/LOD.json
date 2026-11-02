@@ -1,0 +1,206 @@
+{
+  "sourceBlendSHA256": "da1e9913490885c8eeac2fa935c713576f2adefa54d79655c137952a98d39f2c",
+  "file": "searsia_lucida_author_LOD2.glb",
+  "bytes": 9543444,
+  "sha256": "ac72e5640c074c139d13e4bc18f76ad8d64f1c4b9629ef6609be800709ba848f",
+  "selection": "all seven supplier-authored LOD2 objects; NO decimation or geometric edits; Blender glTF axis/UV/normal export only; PLACEHOLDER retained geometric partitions but omitted material names and references",
+  "materialPartitionEvidence": "MATERIALS.json independently matches every exported primitive's canonical triangle-position multiset to the original Blender material partition; runtime uses those proven identities",
+  "records": [
+    {
+      "name": "searsia_lucida_a_LOD2",
+      "triangles": 53424,
+      "vertices": 59484,
+      "dimensionsBlender": [
+        1.7659707069396973,
+        1.9656999111175537,
+        2.3391671180725098
+      ],
+      "matrixWorld": [
+        1.0,
+        0.0,
+        0.0,
+        1.5,
+        0.0,
+        1.0,
+        0.0,
+        0.7250000238418579,
+        0.0,
+        0.0,
+        1.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        1.0
+      ]
+    },
+    {
+      "name": "searsia_lucida_b_LOD2",
+      "triangles": 46988,
+      "vertices": 53926,
+      "dimensionsBlender": [
+        1.5098538398742676,
+        1.4679269790649414,
+        1.9957491159439087
+      ],
+      "matrixWorld": [
+        1.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        1.0,
+        0.0,
+        0.7250000238418579,
+        0.0,
+        0.0,
+        1.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        1.0
+      ]
+    },
+    {
+      "name": "searsia_lucida_c_LOD2",
+      "triangles": 37121,
+      "vertices": 42963,
+      "dimensionsBlender": [
+        1.511009931564331,
+        1.2531003952026367,
+        1.6817216873168945
+      ],
+      "matrixWorld": [
+        1.0,
+        0.0,
+        0.0,
+        -1.5,
+        0.0,
+        1.0,
+        0.0,
+        0.7250000238418579,
+        0.0,
+        0.0,
+        1.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        1.0
+      ]
+    },
+    {
+      "name": "searsia_lucida_d_LOD2",
+      "triangles": 27359,
+      "vertices": 31910,
+      "dimensionsBlender": [
+        1.1091148853302002,
+        0.9608019590377808,
+        1.4250428676605225
+      ],
+      "matrixWorld": [
+        1.0,
+        0.0,
+        0.0,
+        1.5000001192092896,
+        0.0,
+        1.0,
+        0.0,
+        -0.7250000238418579,
+        0.0,
+        0.0,
+        1.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        1.0
+      ]
+    },
+    {
+      "name": "searsia_lucida_e_LOD2",
+      "triangles": 13434,
+      "vertices": 15529,
+      "dimensionsBlender": [
+        1.0323121547698975,
+        0.6706714630126953,
+        1.0249791145324707
+      ],
+      "matrixWorld": [
+        1.0,
+        0.0,
+        0.0,
+        0.4999997615814209,
+        0.0,
+        1.0,
+        0.0,
+        -0.7250000238418579,
+        0.0,
+        0.0,
+        1.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        1.0
+      ]
+    },
+    {
+      "name": "searsia_lucida_f_LOD2",
+      "triangles": 3331,
+      "vertices": 3772,
+      "dimensionsBlender": [
+        0.6609767079353333,
+        0.4704916477203369,
+        0.7386258840560913
+      ],
+      "matrixWorld": [
+        1.0,
+        0.0,
+        0.0,
+        -0.5000002384185791,
+        0.0,
+        1.0,
+        0.0,
+        -0.7250000238418579,
+        0.0,
+        0.0,
+        1.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        1.0
+      ]
+    },
+    {
+      "name": "searsia_lucida_g_LOD2",
+      "triangles": 2885,
+      "vertices": 3359,
+      "dimensionsBlender": [
+        0.40028196573257446,
+        0.3195199966430664,
+        0.7868459820747375
+      ],
+      "matrixWorld": [
+        1.0,
+        0.0,
+        0.0,
+        -1.5,
+        0.0,
+        1.0,
+        0.0,
+        -0.7250000238418579,
+        0.0,
+        0.0,
+        1.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        1.0
+      ]
+    }
+  ]
+}

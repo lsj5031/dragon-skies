@@ -10,14 +10,16 @@ import {createSoil94} from './canopysource94-soil.js';
 import {createTerrain95} from './canopysource95-terrain.js';
 import {createGround96} from './canopysource96-ground.js';
 import {createUnderstory97} from './canopysource97-understory.js';
+import {createMasses98} from './canopysource98-masses.js';
 export { GLTFLoader };
 
 const fernBase='/forestasset63/fern_02/';
 const fernFiles=['fern_02_1k.gltf','fern_02.bin',
   ...['arm','diff','nor_gl'].map(k=>`textures/fern_02_${k}_1k.jpg`)];
 
-export function createCanopy64({scene,heightAt,canvas,timeoutMs=5000,woodland66=false,woodland67=false,woodland68=false,woodland69=false,woodland70=false,woodland71=false,woodland72=false,woodland73=false,woodland74=false,woodland75=false,woodland76=false,woodland77=false,woodland78=false,woodland79=false,woodland80=false,woodland81=false,woodland82=false,woodland83=false,woodland84=false,woodland85=false,original85=false,woodland86=false,woodland87=false,woodland88=false,woodland89=false,woodland90=false,woodland91=false,woodland92=false,woodland93=false,woodland94=false,woodland95=false,woodland96=false,woodland97=false,renderer,world,terrain,forest,rocks}) {
-  woodland96=woodland96||woodland97;
+export function createCanopy64({scene,heightAt,canvas,timeoutMs=5000,woodland66=false,woodland67=false,woodland68=false,woodland69=false,woodland70=false,woodland71=false,woodland72=false,woodland73=false,woodland74=false,woodland75=false,woodland76=false,woodland77=false,woodland78=false,woodland79=false,woodland80=false,woodland81=false,woodland82=false,woodland83=false,woodland84=false,woodland85=false,original85=false,woodland86=false,woodland87=false,woodland88=false,woodland89=false,woodland90=false,woodland91=false,woodland92=false,woodland93=false,woodland94=false,woodland95=false,woodland96=false,woodland97=false,woodland98=false,renderer,world,terrain,forest,rocks}) {
+  woodland97=woodland97&&!woodland98;
+  woodland96=woodland96||woodland97||woodland98;
   woodland95=woodland95&&!woodland96;
   woodland94=(woodland94||woodland95)&&!woodland96;
   woodland93=(woodland93||woodland94)&&!woodland96;
@@ -238,6 +240,7 @@ export function createCanopy64({scene,heightAt,canvas,timeoutMs=5000,woodland66=
         if(woodland95)terrain95=await createTerrain95({terrain,material:composition.material,bytes,resources,group,state});
         if(woodland96)ground96=await createGround96({composition,bytes,guard,urls,resources,group,state});
         if(woodland97)await createUnderstory97({loader,bytes,own,guard,urls,resources,group,state,terrain});
+        if(woodland98)await createMasses98({loader,bytes,own,guard,urls,resources,group,state,terrain});
         // Add after baseline composition so no floor anchor or fern is reassigned.
         if(woodland84)place(rooted.scene.children[0],14,607,1.1,'author-island-tree-84-LOD');
         if(woodland85)place(rooted.scene.children[0],14,607,1.1,'author-island-tree-85-original-leaves');

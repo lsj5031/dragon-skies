@@ -1,0 +1,135 @@
+{
+  "sourceBlendSHA256": "da1e9913490885c8eeac2fa935c713576f2adefa54d79655c137952a98d39f2c",
+  "geometryGLBSHA256": "ac72e5640c074c139d13e4bc18f76ad8d64f1c4b9629ef6609be800709ba848f",
+  "method": "Per-material canonical triangle-position multiset equals unchanged author LOD2 Blender source after glTF Y-up conversion; no inferred primitive ordering",
+  "variants": {
+    "searsia_lucida_a_LOD2": {
+      "primitives": [
+        {
+          "material": "searsia_lucida",
+          "triangles": 42864,
+          "sourceTrianglePositionSHA256": "0ff51ec9996ea075d37406195fe6529beda6d4e9b6b8877fddc96bb5e555b2ad",
+          "exportTrianglePositionSHA256": "0ff51ec9996ea075d37406195fe6529beda6d4e9b6b8877fddc96bb5e555b2ad",
+          "surfaceAreaSquareMeters": 3.8080254299039398
+        },
+        {
+          "material": "searsia_lucida_leaves",
+          "triangles": 10560,
+          "sourceTrianglePositionSHA256": "9e1bc829703fac0da1ebbc72fbc6a8fb2806d6e3c411334ac0cc12d8f3a3a9d6",
+          "exportTrianglePositionSHA256": "9e1bc829703fac0da1ebbc72fbc6a8fb2806d6e3c411334ac0cc12d8f3a3a9d6",
+          "surfaceAreaSquareMeters": 6.261574957318233
+        }
+      ]
+    },
+    "searsia_lucida_b_LOD2": {
+      "primitives": [
+        {
+          "material": "searsia_lucida",
+          "triangles": 37112,
+          "sourceTrianglePositionSHA256": "244149324a41c85c0f6c82b0b97fed6120ab0933eec8784f3bc3c13cd0936f57",
+          "exportTrianglePositionSHA256": "244149324a41c85c0f6c82b0b97fed6120ab0933eec8784f3bc3c13cd0936f57",
+          "surfaceAreaSquareMeters": 2.103680876369075
+        },
+        {
+          "material": "searsia_lucida_leaves",
+          "triangles": 9876,
+          "sourceTrianglePositionSHA256": "589512a9f32f80c5e95595b3eb331edefa5069fd3ebf5ed22483a1b244c90b9d",
+          "exportTrianglePositionSHA256": "589512a9f32f80c5e95595b3eb331edefa5069fd3ebf5ed22483a1b244c90b9d",
+          "surfaceAreaSquareMeters": 5.275295969806999
+        }
+      ]
+    },
+    "searsia_lucida_c_LOD2": {
+      "primitives": [
+        {
+          "material": "searsia_lucida",
+          "triangles": 29201,
+          "sourceTrianglePositionSHA256": "cbe152e9978c1edf4d9c57a659789d81e1133d404de6995e0ff4bcdbd2fdf889",
+          "exportTrianglePositionSHA256": "cbe152e9978c1edf4d9c57a659789d81e1133d404de6995e0ff4bcdbd2fdf889",
+          "surfaceAreaSquareMeters": 1.4680656489339654
+        },
+        {
+          "material": "searsia_lucida_leaves",
+          "triangles": 7920,
+          "sourceTrianglePositionSHA256": "221528a4e300706d8446e4bedd03f1e5d95ace7c1def68c05a44766d1dca54ae",
+          "exportTrianglePositionSHA256": "221528a4e300706d8446e4bedd03f1e5d95ace7c1def68c05a44766d1dca54ae",
+          "surfaceAreaSquareMeters": 4.365632753157991
+        }
+      ]
+    },
+    "searsia_lucida_d_LOD2": {
+      "primitives": [
+        {
+          "material": "searsia_lucida",
+          "triangles": 21419,
+          "sourceTrianglePositionSHA256": "2b0195b32b868dcafbd3ded12674154d3e725d09c63f73b7467a530a29700140",
+          "exportTrianglePositionSHA256": "2b0195b32b868dcafbd3ded12674154d3e725d09c63f73b7467a530a29700140",
+          "surfaceAreaSquareMeters": 0.822356052518509
+        },
+        {
+          "material": "searsia_lucida_leaves",
+          "triangles": 5940,
+          "sourceTrianglePositionSHA256": "bdc183b3620be3ca99c2d79154f825c11089115e335de182e724d161b61ed60b",
+          "exportTrianglePositionSHA256": "bdc183b3620be3ca99c2d79154f825c11089115e335de182e724d161b61ed60b",
+          "surfaceAreaSquareMeters": 2.9932434973088244
+        }
+      ]
+    },
+    "searsia_lucida_e_LOD2": {
+      "primitives": [
+        {
+          "material": "searsia_lucida",
+          "triangles": 10586,
+          "sourceTrianglePositionSHA256": "144d0f5eae89776f00d648ca8cf92db78b079a844267329d7b3d035f3464d2fd",
+          "exportTrianglePositionSHA256": "144d0f5eae89776f00d648ca8cf92db78b079a844267329d7b3d035f3464d2fd",
+          "surfaceAreaSquareMeters": 0.5125354156973628
+        },
+        {
+          "material": "searsia_lucida_leaves",
+          "triangles": 2848,
+          "sourceTrianglePositionSHA256": "a4e01bec261bc2f0bc74ce13b8c34a9a7ee6e85f00e50a1ae14a97311dd374d9",
+          "exportTrianglePositionSHA256": "a4e01bec261bc2f0bc74ce13b8c34a9a7ee6e85f00e50a1ae14a97311dd374d9",
+          "surfaceAreaSquareMeters": 1.530067379447249
+        }
+      ]
+    },
+    "searsia_lucida_f_LOD2": {
+      "primitives": [
+        {
+          "material": "searsia_lucida",
+          "triangles": 2643,
+          "sourceTrianglePositionSHA256": "4de65ada42199989d6afa206a134167c613afe1d7436d6e973ef71155a43535c",
+          "exportTrianglePositionSHA256": "4de65ada42199989d6afa206a134167c613afe1d7436d6e973ef71155a43535c",
+          "surfaceAreaSquareMeters": 0.14395560024648296
+        },
+        {
+          "material": "searsia_lucida_leaves",
+          "triangles": 688,
+          "sourceTrianglePositionSHA256": "a11327177e7ac74c3e431cce2489ce3e046a733ad415f41a215fb1f457903f18",
+          "exportTrianglePositionSHA256": "a11327177e7ac74c3e431cce2489ce3e046a733ad415f41a215fb1f457903f18",
+          "surfaceAreaSquareMeters": 0.43924404415479484
+        }
+      ]
+    },
+    "searsia_lucida_g_LOD2": {
+      "primitives": [
+        {
+          "material": "searsia_lucida",
+          "triangles": 2261,
+          "sourceTrianglePositionSHA256": "2e095add34e2af4ca9d56462c60e9f62b4d34da65481bb3080b0eeaf996f0844",
+          "exportTrianglePositionSHA256": "2e095add34e2af4ca9d56462c60e9f62b4d34da65481bb3080b0eeaf996f0844",
+          "surfaceAreaSquareMeters": 0.09020850719761113
+        },
+        {
+          "material": "searsia_lucida_leaves",
+          "triangles": 624,
+          "sourceTrianglePositionSHA256": "287e0bad4ec626ca1852d840763712fb6e94cffb46c5def5b5a32f003443edb5",
+          "exportTrianglePositionSHA256": "287e0bad4ec626ca1852d840763712fb6e94cffb46c5def5b5a32f003443edb5",
+          "surfaceAreaSquareMeters": 0.32917811471407465
+        }
+      ]
+    }
+  },
+  "wholeAtlasMeanAlpha": 0.5119820285537222,
+  "alphaLimitation": "Whole shared atlas mean alpha is not screen overdraw or foliage-only occupancy; double-sided alphaHash foliage and shadow depth still incur fragment work; nativeGPU/FPS unmeasured"
+}
