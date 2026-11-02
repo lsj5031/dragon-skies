@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import {riverTransmissionPars} from './forestscene-water-refraction.js';
 
 // Source river_flow: IOR1.333, transmission1, volume absorption(.8,.8,.8)/.1,
 // procedural bump. UV1/UV2 flow attributes did not survive the glTF export.
@@ -32,6 +33,7 @@ export function createRiverTranslation({root,scene,renderer,time=0,sourceCamera}
  material.onBeforeCompile=shader=>{
   compiledUniforms=shader.uniforms;
   Object.assign(shader.uniforms,uniforms);
+  shader.fragmentShader=shader.fragmentShader.replace('#include <transmission_pars_fragment>',riverTransmissionPars(THREE.ShaderChunk.transmission_pars_fragment));
   shader.vertexShader='varying vec3 vRiverWorld;\n'+shader.vertexShader;
   shader.vertexShader=shader.vertexShader.replace('#include <worldpos_vertex>','#include <worldpos_vertex>\nvRiverWorld=(modelMatrix*vec4(transformed,1.0)).xyz;');
   shader.fragmentShader=/* glsl */`
@@ -62,7 +64,7 @@ export function createRiverTranslation({root,scene,renderer,time=0,sourceCamera}
   `);
   shader.fragmentShader=shader.fragmentShader.replace('#include <transmission_fragment>',THREE.ShaderChunk.transmission_fragment.replace('material.thickness = thickness;','material.thickness = clamp(riverDepth, .02, 6.0);'));
  };
- material.customProgramCacheKey=()=> 'authored-river-physical-depth-v1';
+ material.customProgramCacheKey=()=> 'authored-river-physical-depth-valid-refraction-v2';
  let cube,environment,disposed=false,enabled=false;
  const originalVisibility=targets.map(t=>t.mesh.visible),probePosition=new THREE.Vector3(),anchor=new THREE.Vector3();
  sourceCamera?.getWorldPosition(anchor);let nearest=Infinity;
@@ -78,6 +80,7 @@ export function createRiverTranslation({root,scene,renderer,time=0,sourceCamera}
   finally{targets.forEach((t,i)=>{t.mesh.visible=originalVisibility[i];});pmrem.dispose();}
  }catch(error){material.dispose();ground.dispose();environment?.dispose();cube?.dispose();throw error;}
  const report={role:'approximate source-semantics translation, not Cycles fidelity',meshes:targets.map(t=>t.mesh.name),ior:1.333,transmission:1,roughness:.045,absorptionColor:[.8,.8,.8],absorptionDensity:.1,attenuationDistance:10,depthClamp:[.02,6],shoreFade:[.015,.22],time,groundSize:size,groundSourcePopulated:sourcePopulated,groundFilled:populated-sourcePopulated,groundPopulated:populated,groundSamples:size*size,groundTextureBytes:data.byteLength,cubeSize:128,probePosition:probePosition.toArray(),sourceGeometryUnchanged:true,missingSourceAttributes:['UV1','UV2'],replacement:'world-space analytic ripple normals; sampled terrain height with explicit neighbour-filled raster holes; fixed local scene-reflection probe'};
+ report.refractionFallback={borderTexels:12,policy:'blend radiance to unbent surface sample when refracted screen coordinate exits viewport or crosses behind camera',extraRenderTargets:0,extraTransmissionSamples:1};
  function show(on=true){if(disposed)throw Error('Water translation disposed');enabled=on;for(const t of targets)t.mesh.material=on?material:t.original;}
  function dispose(){
   if(disposed)return;

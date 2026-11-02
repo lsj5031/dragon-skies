@@ -3,6 +3,7 @@ import {mkdirSync,writeFileSync} from 'node:fs';
 import {resolve} from 'node:path';
 import {launch} from './woodlanddepth71-browser.mjs';
 const out=resolve(process.argv[2]);mkdirSync(out,{recursive:true});
+const prefix=process.argv.find(x=>x.startsWith('--prefix='))?.slice(9)??'water0908-final';
 const report={checks:[],errors:[],consoleErrors:[],pairs:{},requests:[]},save=()=>writeFileSync(resolve(out,'checks.json'),JSON.stringify(report,null,2));
 const browser=await launch();
 try{
@@ -22,7 +23,7 @@ try{
    const png=a.capture();
    return {png,parity:{position:c.position.toArray(),quaternion:c.quaternion.toArray(),projection:c.projectionMatrix.toArray(),target:a.controls.target.toArray(),fov:c.fov,dragon:a.dragon.group.matrixWorld.toArray(),time:a.state.time,baseline:a.inventory().baseline,volumeExcluded:a.state.volumeExcluded},inventory:a.inventory()};
   },v);
-  const name=`water0908-final-${v.name}-${stage}.png`;writeFileSync(resolve(out,name),Buffer.from(result.png.split(',')[1],'base64'));delete result.png;result.file=name;report.pairs[v.name]??={};report.pairs[v.name][stage]=result;save();
+  const name=`${prefix}-${v.name}-${stage}.png`;writeFileSync(resolve(out,name),Buffer.from(result.png.split(',')[1],'base64'));delete result.png;result.file=name;report.pairs[v.name]??={};report.pairs[v.name][stage]=result;save();
  }
  for(const v of views)await capture(v,'before');
  const requests=report.requests.length;await page.evaluate(()=>__forestScene.setWater(true));assert.equal(report.requests.length,requests);report.water=await page.evaluate(()=>__forestScene.water.report);assert.equal(report.water.groundPopulated,report.water.groundSamples);

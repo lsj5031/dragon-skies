@@ -1,0 +1,14 @@
+import assert from 'node:assert/strict';
+import * as THREE from 'three';
+import {riverTransmissionPars,refractionConfidence} from '../src/assettrial/forestscene-water-refraction.js';
+const source=THREE.ShaderChunk.transmission_pars_fragment,result=riverTransmissionPars(source);
+assert.equal((result.match(/vec4 riverTransmissionSample\(/g)??[]).length,1);
+assert.equal((result.match(/riverTransmissionSample\( refractionCoords/g)??[]).length,2);
+assert(!result.includes('getTransmissionSample( refractionCoords'));
+assert(result.includes('return mix(straight,bent,confidence)'));
+for(const uv of [[-.1,.5],[1.1,.5],[.5,-.1],[.5,1.1],[0,.5],[1,.5],[.5,0],[.5,1]])assert.equal(refractionConfidence(uv,1600,900),0);
+assert.equal(refractionConfidence([.5,.5],1600,900),1);
+assert.equal(refractionConfidence([.5,.5],1600,900,-1),0);
+assert.equal(refractionConfidence([6/1600,.5],1600,900),.5);
+for(const [w,h] of [[1600,900],[800,450],[640,360]])for(let i=-10;i<110;i++)assert(refractionConfidence([i/100,.5],w,h)>=0&&refractionConfidence([i/100,.5],w,h)<=1);
+console.log(JSON.stringify({pass:true,checks:6,coverage:['native normal and dispersion shader branches','offscreen/edge fallback','interior unchanged','behind-camera fallback','12-texel smooth radiance fade','viewport scaling and bounded confidence']}));
