@@ -256,5 +256,5 @@ export async function createWoodland67({terrain,forest,bytes,resources,urls,guar
     if(boundary90)createBoundary90({group,state,heightAt,rocks,...transition});
   }
   else if(grove88)createGrove88({terrain,material,group,resources,state,maps});
-  return {show,dispose:()=>show(false)};
+  return {show,dispose:()=>show(false),material};
 }

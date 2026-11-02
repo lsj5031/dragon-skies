@@ -7,13 +7,15 @@ import {createLitter91} from './canopysource91-litter.js';
 import {createSupport92} from './canopysource92-support.js';
 import {createLeaves93} from './canopysource93-leaves.js';
 import {createSoil94} from './canopysource94-soil.js';
+import {createTerrain95} from './canopysource95-terrain.js';
 export { GLTFLoader };
 
 const fernBase='/forestasset63/fern_02/';
 const fernFiles=['fern_02_1k.gltf','fern_02.bin',
   ...['arm','diff','nor_gl'].map(k=>`textures/fern_02_${k}_1k.jpg`)];
 
-export function createCanopy64({scene,heightAt,canvas,timeoutMs=5000,woodland66=false,woodland67=false,woodland68=false,woodland69=false,woodland70=false,woodland71=false,woodland72=false,woodland73=false,woodland74=false,woodland75=false,woodland76=false,woodland77=false,woodland78=false,woodland79=false,woodland80=false,woodland81=false,woodland82=false,woodland83=false,woodland84=false,woodland85=false,original85=false,woodland86=false,woodland87=false,woodland88=false,woodland89=false,woodland90=false,woodland91=false,woodland92=false,woodland93=false,woodland94=false,renderer,world,terrain,forest,rocks}) {
+export function createCanopy64({scene,heightAt,canvas,timeoutMs=5000,woodland66=false,woodland67=false,woodland68=false,woodland69=false,woodland70=false,woodland71=false,woodland72=false,woodland73=false,woodland74=false,woodland75=false,woodland76=false,woodland77=false,woodland78=false,woodland79=false,woodland80=false,woodland81=false,woodland82=false,woodland83=false,woodland84=false,woodland85=false,original85=false,woodland86=false,woodland87=false,woodland88=false,woodland89=false,woodland90=false,woodland91=false,woodland92=false,woodland93=false,woodland94=false,woodland95=false,renderer,world,terrain,forest,rocks}) {
+  woodland94=woodland94||woodland95;
   woodland93=woodland93||woodland94;
   woodland92=woodland92||woodland93;
   woodland91=woodland91||woodland92;
@@ -38,7 +40,7 @@ export function createCanopy64({scene,heightAt,canvas,timeoutMs=5000,woodland66=
   const state={status:'loading',showing:false,triangles:0,placements:[],disposals:0,
     collision:'unchanged; passable, isolated source proof only',error:null};
   const resources=new Set(),urls=new Set(),controller=new AbortController();
-  let cancelled=false,timer,finishCancellation,composition,solid,shadows;
+  let cancelled=false,timer,finishCancellation,composition,solid,shadows,terrain95;
   const cancellation=new Promise(resolve=>{finishCancellation=resolve;});
   const own=root=>root.traverse(o=>{
     if(o.geometry)resources.add(o.geometry);
@@ -57,13 +59,14 @@ export function createCanopy64({scene,heightAt,canvas,timeoutMs=5000,woodland66=
   function show(on){if(state.status==='loaded'){
     if(woodland88&&on&&!shadows){shadows=createGroveShadows88({scene,renderer,terrain,group,rocks});state[woodland89?'woodland89':'woodland88'].shadows=shadows.state;}
     if(!on){shadows?.dispose();shadows=null;}
-    solid?.show(!!on);composition?.show(!!on);group.visible=state.showing=!!on;
+    solid?.show(!!on);composition?.show(!!on);terrain95?.show(!!on);group.visible=state.showing=!!on;
   }}
   function dispose(){
     if(state.status==='disposed')return;
     cancelled=true;controller.abort();clearTimeout(timer);
     finishCancellation();
     solid?.dispose();
+    terrain95?.dispose();
     shadows?.dispose();shadows=null;
     composition?.dispose();
     group.visible=state.showing=false;group.removeFromParent();group.clear();
@@ -228,6 +231,7 @@ export function createCanopy64({scene,heightAt,canvas,timeoutMs=5000,woodland66=
         if(woodland92)await createSupport92({loader,bytes,own,guard,urls,resources,group,state,heightAt});
         if(woodland93)await createLeaves93({loader,bytes,own,guard,urls,resources,group,state,heightAt});
         if(woodland94)await createSoil94({bytes,guard,urls,resources,group,state,heightAt});
+        if(woodland95)terrain95=await createTerrain95({terrain,material:composition.material,bytes,resources,group,state});
         // Add after baseline composition so no floor anchor or fern is reassigned.
         if(woodland84)place(rooted.scene.children[0],14,607,1.1,'author-island-tree-84-LOD');
         if(woodland85)place(rooted.scene.children[0],14,607,1.1,'author-island-tree-85-original-leaves');
@@ -315,10 +319,11 @@ export function createCanopy64({scene,heightAt,canvas,timeoutMs=5000,woodland66=
       guard();scene.add(group);state.status='loaded';
     }catch(e){
       solid?.dispose();
+      terrain95?.dispose();
       cancelled=true;controller.abort();group.clear();group.removeFromParent();free();
       if(state.status!=='disposed'){state.status='fallback';state.error=e.message;}
     }finally{clearTimeout(timer);revoke();}
     return state;
   })();
-  return {group,state,ready,show,dispose};
+  return {group,state,ready,show,dispose,get terrain95(){return terrain95;}};
 }
