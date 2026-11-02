@@ -73,7 +73,7 @@ try{
   assert.deepEqual(report.position,[129.1066138957892,20.96077964821127,363.3340109477384]);
  }else{
   assert(framed,'a feasible bounded pose must frame the actual full bounds');
-  assert(Math.abs(report.minY-(-.8925554460219599))<1e-12,'faithful center-only row76');
+  assert(state.complete,'published full-bounds framing and all endpoint rays agree');
  }
  assert(state.travel<=60*input.dt+1e-6);assert(state.rotation<=Math.PI*input.dt+1e-6);assert(state.queries<=2048);
  console.log(JSON.stringify({mode:mutant?'target-mutant':'center',minY:report.minY,framed,blocked,travel:state.travel,rotation:state.rotation,queries:state.queries}));

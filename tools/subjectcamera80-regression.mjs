@@ -9,6 +9,7 @@ import {installPlatform} from './fromstart73-platform.mjs';
 import {withRawRayBounds} from './raw-ray-bounds83.mjs';
 const repo=new URL('../',import.meta.url).pathname,out=resolve(process.argv[2]);
 const mode=process.argv[3]??'candidate',require=createRequire(repo+'package.json');
+const captureTime=Number(process.argv[5]??33.67499999999873);
 const replayDeadline=Date.now()+690000;
 const sha=b=>createHash('sha256').update(b).digest('hex');
 const completion=JSON.parse(readFileSync(out+'/completion.json'));
@@ -65,7 +66,8 @@ try{
  ownedSolver=p.subjectCamera;
  if(mode==='capture'){
   globalThis.__capture88Before=data=>{
-   if(Math.abs(p.getTime()-33.67499999999873)>1e-7)return;
+   const previousCapture=captureTime-1/120;
+   if(Math.abs(p.getTime()-captureTime)>1e-7&&Math.abs(p.getTime()-previousCapture)>1e-7)return;
    data.group.updateMatrixWorld(true);
    const geometries=[],geometryIds=new Map(),objects=[],samples=[];
    data.group.traverseVisible(o=>{
@@ -94,7 +96,9 @@ try{
    }
    const camera={position:data.camera.position.toArray(),quaternion:data.camera.quaternion.toArray(),
     up:data.camera.up.toArray(),fov:data.camera.fov,aspect:data.camera.aspect,near:data.camera.near,far:data.camera.far};
-   writeFileSync(out+'/row76-state.json',JSON.stringify({time:p.getTime(),camera,
+   const captureName=Math.abs(captureTime-33.67499999999873)<1e-7?'row76-state':
+    Math.abs(p.getTime()-captureTime)<1e-7?'row64-state':'row63-state';
+   writeFileSync(out+'/'+captureName+'.json',JSON.stringify({time:p.getTime(),camera,
     bounds:{min:data.bounds.min.toArray(),max:data.bounds.max.toArray()},target:data.target.toArray(),dt:data.dt,roll:data.roll,samples,
     controller:{previous:data.previous?{position:data.previous.position.toArray(),quaternion:data.previous.quaternion.toArray()}:null,
      goal:data.goal?.toArray()??null,generation:data.generation,searchOffset:data.searchOffset,state:{...data.state}},
@@ -295,14 +299,14 @@ try{
    __setTime(__setTime(0)+2);__key('e');let index=0;
    for(const dt of[.15,.35,.7]){
     const end=__setTime(0)+dt;
-    while(__setTime(0)<end&&index<=76){__setTime(__setTime(0)+1/240);index++;}
-    if(index>76)break;
+    while(__setTime(0)<end&&__setTime(0)<captureTime-1e-7){__setTime(__setTime(0)+1/240);index++;}
+    if(__setTime(0)>=captureTime-1e-7)break;
    }
    const raw=gladeVisibility(),box=new T.Box3().setFromObject(d.group,true),projected=[];
    for(const x of[box.min.x,box.max.x])for(const y of[box.min.y,box.max.y])for(const z of[box.min.z,box.max.z])
     projected.push(new T.Vector3(x,y,z).project(p.camera).toArray());
    result.capture={index:index-1,time:__setTime(0),raw,projected,solver:{...p.subjectCamera.state}};
-   assert.equal(index-1,76);assert.equal(result.capture.time,33.67499999999873);
+   assert(Math.abs(result.capture.time-captureTime)<1e-7);
    result.status='ROW76_CONTINUOUS_STATE_CAPTURE_ONLY';save();
   }
   if(mode==='dense'){
