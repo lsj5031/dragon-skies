@@ -1,4 +1,4 @@
-// CPU-only: node tools/dragon-evaluation-regression.mjs OUTPUT_DIR [BASE184621] [BASE6F3A38F] [BASEFF399F0] [BASE3D50930] [BASED238D6A] [BASE1258A4C] [BASE55880B1] [BASE5D9ED17] [OLD_JAW_CALLER] [BASEBB04448] [OLD_HEAD_CALLER] [BASE78036FC] [OLD_NECK_CALLER]
+// CPU-only: node tools/dragon-evaluation-regression.mjs OUTPUT_DIR [BASE184621] [BASE6F3A38F] [BASEFF399F0] [BASE3D50930] [BASED238D6A] [BASE1258A4C] [BASE55880B1] [BASE5D9ED17] [OLD_JAW_CALLER] [BASEBB04448] [OLD_HEAD_CALLER] [BASE78036FC] [OLD_NECK_CALLER] [BASE029AB8B] [OLD_CREST_CALLER]
 import {registerHooks} from 'node:module';
 const target=new URL('./nonlinear-intratick-regression.mjs',import.meta.url).href;
 const appended=String.raw`
@@ -31,6 +31,36 @@ const appended=String.raw`
    sheets:d.wings.flatMap(w=>[w.mem,w.memArm]).map(m=>clone(Object.fromEntries(
     ['_prev','_cur','_lagOrigin','_lagNormal','_lagAxis','_lagTangent','_hingeReady','_palette','_lagShape','_tmp','_dir'].map(k=>[k,m[k]]))))};
  }
+ const SpikeStrip=d.spikes.constructor;
+ const crestInputsFor=actor=>({
+  ...Object.fromEntries(['body','bodyUp','bodySide','bodyTangent'].map(key=>[key,clone(actor.rig.j[key])])),
+  radiiY:actor._prof.radiiY.slice()
+ });
+ function crestEvaluation(owner,inputs){
+  let geometry;const set=SpikeStrip.prototype.set;
+  SpikeStrip.prototype.set=function(...args){
+   const result=set.apply(this,args);
+   if(this.name==='crest'){assert.equal(geometry,undefined);geometry=this.geometry.clone();}
+   return result;
+  };
+  try{
+   const value=owner.evaluate({},inputs===undefined?{}:{crestInputs:inputs});
+   assert(geometry,'Crest evaluation must call the actual SpikeStrip writer');
+   return {value,geometry};
+  }finally{SpikeStrip.prototype.set=set;}
+ }
+ function assertCrestAttributes(g,actual){
+  assert.deepEqual(Object.keys(g.attributes),Object.keys(actual.attributes));
+  for(const key of Object.keys(g.attributes)){
+   assert.equal(g.attributes[key].itemSize,actual.attributes[key].itemSize);
+   worldEqual(g.attributes[key].array,actual.attributes[key].array,'Exact crest attribute '+key);
+  }
+  worldEqual(g.index.array,actual.index.array,'Exact crest index');
+ }
+ function crestRange(owner,world){
+  const mesh=owner.metadata.meshes.find(m=>m.name==='crest'),lo=mesh.firstTriangle*9;
+  return world.subarray(lo,lo+mesh.triangleCount*9);
+ }
  const baselineDir=process.argv[3];
  const reference=baselineDir?readFileSync(baselineDir+'/after.f64'):null;
  if(reference){
@@ -62,7 +92,8 @@ const appended=String.raw`
  assert.equal(capture.metadata.meshes.filter(m=>m.ownership==='jaw-rigid-recomputed').length,4);
  assert.equal(capture.metadata.meshes.filter(m=>m.ownership==='upper-head-recomputed').length,8);
  assert.equal(capture.metadata.meshes.filter(m=>m.ownership==='neck-stitch-recomputed').length,1);
- assert.equal(capture.metadata.meshes.filter(m=>m.ownership==='accepted-snapshot').length,1);
+ assert.equal(capture.metadata.meshes.filter(m=>m.ownership==='crest-recomputed').length,1);
+ assert.equal(capture.metadata.meshes.filter(m=>m.ownership==='accepted-snapshot').length,0);
  assert.equal(capture.metadata.legSupportApplied,false);
  if(process.argv[4]){
   const saved=JSON.parse(readFileSync(process.argv[4]+'/nonlinear-intratick.json','utf8'));
@@ -450,6 +481,8 @@ const appended=String.raw`
  assertLegAttributes(fitted.geometries,supported);
  assertFeetAttributes(fitted,supported);
  const fittedJaw=jawEvaluation(fittedCapture);assertJawAttributes(fittedJaw,supported);
+ const fittedCrest=crestEvaluation(fittedCapture);assertCrestAttributes(fittedCrest.geometry,supported.spikes.geometry);
+ worldEqual(fittedCrest.value.worldTriangles,fittedWorld);fittedCrest.geometry.dispose();
  const fittedHead=headEvaluation(fittedCapture);assertHeadAttributes(fittedHead,supported);assertBodyAttributes(fittedHead,supported);
  const fittedHeadCaller=make(position);fittedHeadCaller._supportBlend=.6;
  fittedHeadCaller.flight.update(h);Object.assign(fittedHeadCaller.controls,fittedCapture.metadata.controls,headControls);fittedHeadCaller.repose(h);
@@ -586,6 +619,61 @@ const appended=String.raw`
    assert.equal(Buffer.compare(bytes(headChanged.value.worldTriangles).subarray(lo,hi),prior.subarray(lo,hi)),0,'Prior780 head alternate range '+mesh.name);
   }
  }
+ const crestDefault=crestEvaluation(capture);assertCrestAttributes(crestDefault.geometry,d.spikes.geometry);
+ worldEqual(crestDefault.value.worldTriangles,b.worldTriangles);
+ const crestCaller=make(position);
+ collision.beginStep(crestCaller.flight);collision.protectObject(crestCaller.group,crestCaller.flight);
+ crestCaller.flight.update(h);Object.assign(crestCaller.controls,capture.metadata.controls,{tailPitch:.65});crestCaller.repose(h);
+ const crestCallerWorld=actorTriangles(crestCaller.group),crestInputs=crestInputsFor(crestCaller);
+ const crestInputBefore=clone(crestInputs),crestChanged=crestEvaluation(capture,crestInputs);
+ assert.deepEqual(crestInputs,crestInputBefore,'Crest writer must not mutate supplied spine inputs');
+ assertCrestAttributes(crestChanged.geometry,crestCaller.spikes.geometry);
+ worldEqual(crestRange(capture,crestChanged.value.worldTriangles),crestRange(capture,crestCallerWorld),
+  'Explicit spine input crest must match actual production caller exactly');
+ worldEqual(crestChanged.value.worldTriangles,capture.evaluate({}, {crestInputs}).worldTriangles);
+ const changedCrest=capture.metadata.meshes.filter(m=>{
+  const lo=m.firstTriangle*9;return b.worldTriangles.subarray(lo,lo+m.triangleCount*9).some((v,k)=>v!==crestChanged.value.worldTriangles[lo+k]);
+ }).map(m=>m.name);
+ assert.deepEqual(changedCrest,['crest'],'Explicit crest inputs must not claim coherent body/wing spine replay');
+ const actualSpineChanges=capture.metadata.meshes.filter(m=>{
+  const lo=m.firstTriangle*9;return b.worldTriangles.subarray(lo,lo+m.triangleCount*9).some((v,k)=>v!==crestCallerWorld[lo+k]);
+ }).map(m=>m.name);
+ assert(actualSpineChanges.includes('body')&&actualSpineChanges.includes('membrane0'));
+ assert.deepEqual(liveState(),liveBefore,'Crest evaluations must not mutate live state');
+ worldEqual(capture.evaluate().worldTriangles,b.worldTriangles);
+ for(const bad of [null,0,[],{}, {...crestInputs,body:crestInputs.body.slice(1)},
+  {...crestInputs,bodyUp:crestInputs.bodyUp.map((p,k)=>k? p:{x:NaN,y:0,z:0})},
+  {...crestInputs,radiiY:[Infinity,...crestInputs.radiiY.slice(1)]},{...crestInputs,bones:1}])
+  assert.throws(()=>capture.evaluate({}, {crestInputs:bad}),/crestInputs/);
+ for(const key of ['fingerControls','wingControls','legControls','jawControls','headControls'])
+  assert.throws(()=>capture.evaluate({}, {crestInputs,[key]:{}}),/cannot be mixed/);
+ assert.throws(()=>capture.evaluate({membrane0:{sag:.2}},{crestInputs}),/cannot be mixed/);
+ const crestHashes=g=>Object.fromEntries([...Object.entries(g.attributes),['index',g.index]].map(([key,a])=>[key,
+  createHash('sha256').update(bytes(a.array)).digest('hex')]));
+ if(process.argv[16]){
+  const saved=JSON.parse(readFileSync(process.argv[16]+'/dragon-evaluation.json','utf8'));
+  for(const p of ['src/dragon/dragon.js','src/dragon/anatomy.js','src/dragon/parts.js'])
+   assert.equal(createHash('sha256').update(execFileSync('git',['-C',root,'show','029ab8b:'+p])).digest('hex'),saved.sourceSha256[p]);
+  for(const [name,data]of [['dragon-evaluated-first',b.worldTriangles],['dragon-wing-phase',wingChanged.worldTriangles],
+   ['dragon-leg-controls',legChanged.value.worldTriangles],['dragon-jaw-controls',jawChanged.value.worldTriangles],
+   ['dragon-head-controls',headChanged.value.worldTriangles],['dragon-legs-supported',fittedWorld]])
+   assert.equal(Buffer.compare(bytes(data),readFileSync(process.argv[16]+'/'+name+'.f64')),0,'Immutable029 entire buffer '+name);
+ }
+ if(process.argv[17]){
+  const original=JSON.parse(readFileSync(process.argv[17]+'/original-crest-caller.json','utf8'));
+  assert.equal(original.sourceSha256,createHash('sha256').update(execFileSync('git',['-C',root,'show','029ab8b:src/dragon/dragon.js'])).digest('hex'));
+  assert.equal(Buffer.compare(bytes(crestCallerWorld),readFileSync(process.argv[17]+'/original-crest-caller.f64')),0,'Full original-source spine caller exact');
+  assert.equal(Buffer.compare(bytes(b.worldTriangles),readFileSync(process.argv[17]+'/original-crest-default.f64')),0);
+  assert.deepEqual(JSON.parse(JSON.stringify(crestInputs)),original.inputs);
+  for(const [g,manifest]of [[crestDefault.geometry,original.defaultAttributes],[crestChanged.geometry,original.alternateAttributes]])
+   for(const [key,a]of [...Object.entries(g.attributes),['index',g.index]]){
+    const saved=manifest[key];assert.equal(a.array.constructor.name,saved.type);assert.equal(a.itemSize,saved.itemSize);
+    assert.equal(a.count,saved.count);assert.equal(Buffer.compare(bytes(a.array),readFileSync(process.argv[17]+'/'+saved.file)),0,'Original crest binary '+key);
+    assert.equal(createHash('sha256').update(bytes(a.array)).digest('hex'),saved.sha256);
+   }
+ }
+ writeFileSync(out+'dragon-crest-inputs.f64',bytes(crestChanged.value.worldTriangles));
+ writeFileSync(out+'dragon-crest-real-caller.f64',bytes(crestCallerWorld));
  const phase=capture.metadata.controls.flapPhase;
  d.flight.input.turn=-1;d.flight.flapBurst();
  collision.beginStep(d.flight);d.update(h,{captureEvaluation:true});
@@ -635,6 +723,8 @@ const appended=String.raw`
  worldEqual(coarseCapture.evaluate().worldTriangles,coarseWorld);
  const coarseFeet=legEvaluation(coarseCapture);assertFeetAttributes(coarseFeet,coarse);
  const coarseJaw=jawEvaluation(coarseCapture);assertJawAttributes(coarseJaw,coarse);
+ const coarseCrest=crestEvaluation(coarseCapture);assertCrestAttributes(coarseCrest.geometry,coarse.spikes.geometry);
+ worldEqual(coarseCrest.value.worldTriangles,coarseWorld);coarseCrest.geometry.dispose();
  const coarseHead=headEvaluation(coarseCapture);assertHeadAttributes(coarseHead,coarse);assertBodyAttributes(coarseHead,coarse);
  const coarseCaller=new Dragon({lod:'far',behaviour:'player',seed:2.1,start:new T.Vector3(0,60,0),ground:()=>0});
  coarseCaller.update(0);coarseCaller.flight.update(h);Object.assign(coarseCaller.controls,coarseCapture.metadata.controls,headControls);coarseCaller.repose(h);
@@ -721,6 +811,15 @@ const appended=String.raw`
   worldEqual(neckOwned.body.attributes[key].array,headChanged.body.attributes[key].array,'Owned neck port/base attribute '+key);
  worldEqual(neckOwned.body.index.array,headChanged.body.index.array,'Owned neck base index');
  neckOwned.body.dispose();for(const geometry of neckOwned.geometries.values())geometry.dispose();
+ d._prof.radiiY[5]*=1.4;d.rig.j.body[4].x+=.3;d.rig.j.bodyUp[5].z+=.3;
+ d.rig.j.bodySide[6].y+=.3;d.rig.j.bodyTangent[7].x+=.3;d.spikes.local[24]+=.3;
+ d._spikeCol.setRGB(.1,.2,.3);d._spikeTip.setRGB(.8,.7,.6);
+ d.spikes.geometry.index.setX(0,(d.spikes.geometry.index.getX(0)+1)%d.spikes.geometry.attributes.position.count);
+ d.spikeMesh.position.set(2,3,4);d.spikeMesh.scale.setScalar(2);
+ const crestOwned=crestEvaluation(capture);
+ worldEqual(crestOwned.value.worldTriangles,b.worldTriangles,'Crest must own spine frames, profile, blade template, colors, index and accepted transform');
+ assertCrestAttributes(crestOwned.geometry,crestDefault.geometry);
+ for(const value of [crestDefault,crestChanged,crestOwned])value.geometry.dispose();
  const sha=data=>createHash('sha256').update(Buffer.from(data.buffer,data.byteOffset,data.byteLength)).digest('hex');
  const report={status:'DRAGON_CAPTURED_ENDPOINT_CALLER_INTEGRATION_PASS',
   referenceParity:reference?'IMMUTABLE184621_EXACT':'NOT_REQUESTED',
@@ -733,6 +832,10 @@ const appended=String.raw`
   prior5d9Parity:process.argv[10]?'IMMUTABLE5D9ED17_EXACT':'NOT_REQUESTED',
   priorBb04Parity:process.argv[12]?'IMMUTABLEBB04448_EXACT':'NOT_REQUESTED',
   prior780Parity:process.argv[14]?'IMMUTABLE78036FC_EXACT':'NOT_REQUESTED',
+  crest:{explicitInputsOnly:true,changedMeshes:changedCrest,actualSpineChanges,unreplayedSpineChanges:actualSpineChanges.filter(n=>n!=='crest'),
+   defaultAttributes:crestHashes(crestDefault.geometry),alternateAttributes:crestHashes(crestChanged.geometry),
+   beforeEditOriginalCaller:process.argv[17]?'EXACT':'NOT_REQUESTED',prior029Parity:process.argv[16]?'EXACT':'NOT_REQUESTED',
+   ownedFramesProfileTemplateColorsIndex:true,nearCoarseSupportedDefaultExact:true,spineControlReplay:false},
   neck:{sharedProductionWriter:true,preStitchTemplateOwned:true,skullPortsOwned:true,
    defaultAttributesSha256:neckAttributeSha256(headDefault),headAttributesSha256:neckAttributeSha256(headChanged),
    beforeEditOriginalCaller:process.argv[15]?'EXACT':'NOT_REQUESTED',fittedAndCoarseHeadCallerExact:true,
@@ -748,7 +851,7 @@ const appended=String.raw`
    supportedAndCoarseDefaultExact:true,headPoseReplay:false},
   firstSha256:sha(b.worldTriangles),secondSha256:sha(capture.evaluate().worldTriangles),
   triangles:capture.metadata.triangleCount,meshes:70,recomputedMembranes:4,
-  recomputedFingers:8,recomputedLeading:2,recomputedTendons:2,recomputedWingClaws:10,recomputedLegs:4,recomputedToes:12,recomputedFootClaws:12,recomputedOral:2,recomputedJawRigid:4,recomputedUpperHead:8,recomputedNeckStitching:1,ownedOtherSnapshots:1,
+  recomputedFingers:8,recomputedLeading:2,recomputedTendons:2,recomputedWingClaws:10,recomputedLegs:4,recomputedToes:12,recomputedFootClaws:12,recomputedOral:2,recomputedJawRigid:4,recomputedUpperHead:8,recomputedNeckStitching:1,recomputedCrest:1,ownedOtherSnapshots:0,
   feet:{toeMeshes:12,footClawMeshes:12,nearAndCoarseDefaultExact:true,
    realCallerWorldAndAttributesExact:true,supportedDefaultExact:true,inputsProfilesGeometryOwned:true},
   legs:{controls:legControls,changedMeshes:changedLegs,sha256:sha(legChanged.value.worldTriangles),
@@ -767,7 +870,7 @@ const appended=String.raw`
   nextPhase:{before:phase,after:nextCapture.metadata.controls.flapPhase,
    sha256:sha(next.worldTriangles),acceptedExact:true,envelope:changedEnvelope},
   sourceSha256:Object.fromEntries(['src/dragon/dragon.js','src/dragon/anatomy.js','src/dragon/parts.js'].map(p=>[p,createHash('sha256').update(readFileSync(root+'/'+p)).digest('hex')])),
-  remainingOwnershipGaps:['Crest remains an accepted snapshot; body uses a frozen pre-stitch template, not spine replay',
+  remainingOwnershipGaps:['Crest reruns actual writers from explicit owned spine inputs; body uses a frozen pre-stitch template, not general spine replay',
    'Root/parent transforms are captured endpoint transforms, not flight integration',
    'Leg/toe/foot writers default to owned post-support inputs; legControls uses existing detached rig only with inactive support',
    'Support/landing fitting, root settling, terrain queries and flight integration remain live-only',
