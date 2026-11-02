@@ -1,13 +1,15 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { createWoodland67 } from './canopysource64-woodland.js';
+import { createIslandCollision86 } from './islandcollision86.js';
 export { GLTFLoader };
 
 const fernBase='/forestasset63/fern_02/';
 const fernFiles=['fern_02_1k.gltf','fern_02.bin',
   ...['arm','diff','nor_gl'].map(k=>`textures/fern_02_${k}_1k.jpg`)];
 
-export function createCanopy64({scene,heightAt,canvas,timeoutMs=5000,woodland66=false,woodland67=false,woodland68=false,woodland69=false,woodland70=false,woodland71=false,woodland72=false,woodland73=false,woodland74=false,woodland75=false,woodland76=false,woodland77=false,woodland78=false,woodland79=false,woodland80=false,woodland81=false,woodland82=false,woodland83=false,woodland84=false,woodland85=false,original85=false,terrain,forest,rocks}) {
+export function createCanopy64({scene,heightAt,canvas,timeoutMs=5000,woodland66=false,woodland67=false,woodland68=false,woodland69=false,woodland70=false,woodland71=false,woodland72=false,woodland73=false,woodland74=false,woodland75=false,woodland76=false,woodland77=false,woodland78=false,woodland79=false,woodland80=false,woodland81=false,woodland82=false,woodland83=false,woodland84=false,woodland85=false,original85=false,woodland86=false,world,terrain,forest,rocks}) {
+  woodland85=woodland85||woodland86;
   woodland79=woodland79||woodland80||woodland81||woodland82||woodland83||woodland84||woodland85;
   woodland78=woodland78||woodland79;
   woodland77=woodland77||woodland78;
@@ -25,7 +27,7 @@ export function createCanopy64({scene,heightAt,canvas,timeoutMs=5000,woodland66=
   const state={status:'loading',showing:false,triangles:0,placements:[],disposals:0,
     collision:'unchanged; passable, isolated source proof only',error:null};
   const resources=new Set(),urls=new Set(),controller=new AbortController();
-  let cancelled=false,timer,finishCancellation,composition;
+  let cancelled=false,timer,finishCancellation,composition,solid;
   const cancellation=new Promise(resolve=>{finishCancellation=resolve;});
   const own=root=>root.traverse(o=>{
     if(o.geometry)resources.add(o.geometry);
@@ -41,11 +43,12 @@ export function createCanopy64({scene,heightAt,canvas,timeoutMs=5000,woodland66=
     if(!r.ok)throw Error(`Canopy HTTP ${r.status}: ${path}`);
     return r.arrayBuffer();
   }
-  function show(on){if(state.status==='loaded'){composition?.show(!!on);group.visible=state.showing=!!on;}}
+  function show(on){if(state.status==='loaded'){solid?.show(!!on);composition?.show(!!on);group.visible=state.showing=!!on;}}
   function dispose(){
     if(state.status==='disposed')return;
     cancelled=true;controller.abort();clearTimeout(timer);
     finishCancellation();
+    solid?.dispose();
     composition?.dispose();
     group.visible=state.showing=false;group.removeFromParent();group.clear();
     free();revoke();state.status='disposed';state.disposals++;
@@ -204,6 +207,15 @@ export function createCanopy64({scene,heightAt,canvas,timeoutMs=5000,woodland66=
         // Add after baseline composition so no floor anchor or fern is reassigned.
         if(woodland84)place(rooted.scene.children[0],14,607,1.1,'author-island-tree-84-LOD');
         if(woodland85)place(rooted.scene.children[0],14,607,1.1,'author-island-tree-85-original-leaves');
+        if(woodland86){
+          await world.collision.assetsReady;guard();
+          group.updateMatrixWorld(true);
+          const trunks=[];group.traverse(o=>{if(o.material?.name==='island_tree_01')trunks.push(o);});
+          if(trunks.length!==1)throw Error('Island86 requires exactly one original root/trunk');
+          solid=createIslandCollision86({world,trunk:trunks[0]});
+          state.woodland86=solid.state;state.collision=solid.state.policy;
+          state.woodland85.collision=solid.state.policy;
+        }
         if(woodland66){
           if(!terrain?.geometry)throw Error('Woodland requires original terrain surface');
           // Reuse acquired native plants, with overlapping pockets and sparse
@@ -274,6 +286,7 @@ export function createCanopy64({scene,heightAt,canvas,timeoutMs=5000,woodland66=
       })]);
       guard();scene.add(group);state.status='loaded';
     }catch(e){
+      solid?.dispose();
       cancelled=true;controller.abort();group.clear();group.removeFromParent();free();
       if(state.status!=='disposed'){state.status='fallback';state.error=e.message;}
     }finally{clearTimeout(timer);revoke();}
