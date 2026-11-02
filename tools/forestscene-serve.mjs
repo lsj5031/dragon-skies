@@ -9,12 +9,14 @@ const subset=process.argv[4];
 if(subset&&!isAbsolute(subset))throw Error('Subset path must be absolute');
 const routes=new Map([['/__forestscene/pine-forest-scene.glb',file],...(subset?[['/__forestscene/authored-proxy-subset.glb',subset]]:[])]);
 const renderSlice=process.argv[5];
+const pineMask=process.argv[6];
+if(pineMask){if(!isAbsolute(pineMask))throw Error('Pine mask path must be absolute');routes.set('/__forestscene/pine-twig-translucency.png',pineMask);}
 if(renderSlice){if(!isAbsolute(renderSlice))throw Error('Render slice path must be absolute');routes.set('/__forestscene/authored-render-slice.glb',renderSlice);routes.set('/__forestscene/render-slice-provenance.json',renderSlice.replace(/authored-render-slice\.glb$/,'render-slice-provenance.json'));}
 function serve(req,res,next){
  const target=routes.get(req.url.split('?')[0]);if(!target)return next();
  if(!['GET','HEAD'].includes(req.method)){res.statusCode=405;return res.end();}
  let bytes;try{bytes=statSync(target).size;}catch{res.statusCode=404;return res.end('Local diagnostic file absent');}
- res.setHeader('Content-Type',target.endsWith('.json')?'application/json':'model/gltf-binary');res.setHeader('Content-Length',bytes);res.setHeader('Cache-Control','no-store');
+ res.setHeader('Content-Type',target.endsWith('.json')?'application/json':target.endsWith('.png')?'image/png':'model/gltf-binary');res.setHeader('Content-Length',bytes);res.setHeader('Cache-Control','no-store');
  if(req.method==='HEAD')return res.end();
  const stream=createReadStream(target);stream.on('error',()=>res.destroy());res.on('close',()=>stream.destroy());stream.pipe(res);
 }
