@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { trianglesWithinSkin } from './triangle-contact.js';
 
 // Registration can revisit the same static geometry (including terrain clones).
 // Cache static geometry/index work, never flight histories. Shared triangle
@@ -550,10 +551,11 @@ export function createCollision({
   };
 
   /** +Y ray intersections, one cell and one crossing per shell at shared edges. */
-  const insideAbove = (p) => {
+  const insideAbove = (p, spend = null) => {
     // A vertical containment ray needs only triangles under its XZ point.
     const hits = new Map();
     for (const [grid, size] of localGrids) for (const t of grid.get(key(Math.floor(p.x / size), Math.floor(p.z / size))) ?? []) {
+      if (spend && !spend()) return true; // unresolved containment stays conservative
       if (t[12] < 0) continue; // an open surface has no contained volume
       if (Math.abs(t[10]) < 1e-10) continue; // ray parallel to vertical face
       const y = t[1] - (t[9] * (p.x - t[0]) + t[11] * (p.z - t[2])) / t[10];
@@ -1249,10 +1251,10 @@ export function createCollision({
           center.set(x * 0.8, y * 0.8, z * 0.8);
           const r2 = Math.max(center.distanceToSquared(a), center.distanceToSquared(b), center.distanceToSquared(c));
           const k = `${x},${y},${z}`, prev = bins.get(k);
-          if (!prev) bins.set(k, { center: center.clone(), r2 });
-          else if (r2 > prev.r2) prev.r2 = r2;
+          if (!prev) bins.set(k, { center: center.clone(), r2, faces: [i] });
+          else { prev.r2 = Math.max(prev.r2, r2); prev.faces.push(i); }
         }
-        cached = { version: p.version, spheres: [...bins.values()].map(s => ({ center: s.center, r: Math.sqrt(s.r2) + 0.03 })) };
+        cached = { version: p.version, spheres: [...bins.values()].map(s => ({ center: s.center, r: Math.sqrt(s.r2) + 0.03, faces: s.faces })) };
         cache.set(o.geometry, cached);
       }
       const scale = o.matrixWorld.getMaxScaleOnAxis();
@@ -1263,6 +1265,7 @@ export function createCollision({
         const world = worldCover[coverCount] ??= { center: new THREE.Vector3(), r: 0 };
         world.saved = saved;
         world.meshName = o.name;
+        world.mesh = o;
         world.source = s;
         world.triangle = s.triangle;
         world.matrix = evidenceMatrix;
@@ -1359,6 +1362,54 @@ export function createCollision({
     let stanceRetreat = null, signedDirection = null;
     const signedOwner = geometricCoverRefinement && support && f.finiteSupportLanding &&
       f.perched && pendingPoses.has(f) ? signedCoverOwner(worldCover.slice(0, coverCount), support, true) : null;
+    const narrowphase = { work: 0, pairs: 0, discharged: 0, exhausted: false, budget: 65536 };
+    const spendNarrowphase = () => {
+      if (narrowphase.work >= narrowphase.budget) { narrowphase.exhausted = true; return false; }
+      narrowphase.work++; return true;
+    };
+    const actorTriangle = new THREE.Triangle(), solidTriangle = new THREE.Triangle();
+    const actualContact = s => {
+      // The opt-in support/pose-transaction path retains its existing sweep
+      // owner. This discharge applies only to ordinary endpoint response.
+      if (posedBodies.has(f)) return true;
+      const source = s.source, mesh = s.mesh, p = mesh.geometry.attributes.position, idx = mesh.geometry.index;
+      const faces = source.faces;
+      if (!faces && source.start === undefined) return true;
+      const skin = .03 * mesh.matrixWorld.getMaxScaleOnAxis();
+      const length = faces ? faces.length : (source.end - source.start) / 3;
+      for (let face = 0; face < length; face++) {
+        if (!spendNarrowphase()) return true;
+        const start = faces ? faces[face] : source.start + face * 3;
+        for (const [i, v] of [actorTriangle.a, actorTriangle.b, actorTriangle.c].entries())
+          v.fromBufferAttribute(p, idx ? idx.getX(start + i) : start + i).applyMatrix4(mesh.matrixWorld).add(offset);
+        // A fully embedded triangle need not cross a boundary. Never discharge
+        // volume containment merely because its skin distance is positive.
+        if ([actorTriangle.a, actorTriangle.b, actorTriangle.c].some(v => insideAbove(v, spendNarrowphase))) return true;
+        const {a, b, c} = actorTriangle;
+        const minX = Math.min(a.x,b.x,c.x)-skin, maxX = Math.max(a.x,b.x,c.x)+skin;
+        const minY = Math.min(a.y,b.y,c.y)-skin, maxY = Math.max(a.y,b.y,c.y)+skin;
+        const minZ = Math.min(a.z,b.z,c.z)-skin, maxZ = Math.max(a.z,b.z,c.z)+skin;
+        const stamp = ++query;
+        for (const [grid, size] of localGrids)
+          for (let x = Math.floor(minX/size); x <= Math.floor(maxX/size); x++)
+            for (let z = Math.floor(minZ/size); z <= Math.floor(maxZ/size); z++) {
+              if (!spendNarrowphase()) return true;
+              for (const t of grid.get(key(x,z)) ?? []) {
+                if (!spendNarrowphase()) return true;
+                if (t[15] === stamp) continue;
+                t[15] = stamp;
+                if (t[13]>maxY || t[14]<minY ||
+                    Math.min(t[0],t[3],t[6])>maxX || Math.max(t[0],t[3],t[6])<minX ||
+                    Math.min(t[2],t[5],t[8])>maxZ || Math.max(t[2],t[5],t[8])<minZ) continue;
+                solidTriangle.a.set(t[0],t[1],t[2]); solidTriangle.b.set(t[3],t[4],t[5]); solidTriangle.c.set(t[6],t[7],t[8]);
+                narrowphase.pairs++;
+                if (trianglesWithinSkin(actorTriangle, solidTriangle, skin)) return true;
+              }
+            }
+      }
+      narrowphase.discharged++;
+      return false;
+    };
     const solidCorrection = () => {
       deepest.set(0, 0, 0);
       if (support && Number.isFinite(limbMinimum)) {
@@ -1392,6 +1443,7 @@ export function createCollision({
             _normal.y > .5 && Math.abs(support.distanceToPoint(_point)) > 1e-6) continue;
         // nearest already supplied the surface point and normal. Containment
         // does not overwrite them; do not repeat the same triangle search.
+        if (!actualContact(s)) continue;
         const delta = sphereDelta(point, s.r, d, insideAbove(point));
         // A standing actor must retreat along its owned support instead of
         // riding a neighbouring raised edge as an invisible pedestal. Retreat
@@ -1562,7 +1614,7 @@ export function createCollision({
       f.targetAlt = Math.max(f.targetAlt, f.position.y);
       f.verticalSpeed = Math.max(0, f.verticalSpeed);
     }
-    return { ms: performance.now() - started, buildMs: built - started, solveMs: performance.now() - built, spheres: coverCount, pushes, bodyPushes, displacement: offset.length(), maxRadius, terrainLift, blocked, recovering, solidResidual,
+    return { ms: performance.now() - started, buildMs: built - started, solveMs: performance.now() - built, spheres: coverCount, pushes, bodyPushes, narrowphase, displacement: offset.length(), maxRadius, terrainLift, blocked, recovering, solidResidual,
       ...(poseTransactions.has(f) ? { accepted: !recovering, poseRejected: false } : {}),
       ...(transaction ? { snapshotMs: transaction.snapshotMs, snapshotBytes: transaction.snapshotBytes } : {}),
       ...(support ? { exactLimbSupport: { normal: support.normal.toArray(), constant: support.constant,
