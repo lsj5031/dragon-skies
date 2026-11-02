@@ -7,8 +7,8 @@ const fernBase='/forestasset63/fern_02/';
 const fernFiles=['fern_02_1k.gltf','fern_02.bin',
   ...['arm','diff','nor_gl'].map(k=>`textures/fern_02_${k}_1k.jpg`)];
 
-export function createCanopy64({scene,heightAt,canvas,timeoutMs=5000,woodland66=false,woodland67=false,woodland68=false,woodland69=false,woodland70=false,woodland71=false,woodland72=false,woodland73=false,woodland74=false,woodland75=false,woodland76=false,woodland77=false,woodland78=false,woodland79=false,woodland80=false,woodland81=false,woodland82=false,woodland83=false,woodland84=false,terrain,forest,rocks}) {
-  woodland79=woodland79||woodland80||woodland81||woodland82||woodland83||woodland84;
+export function createCanopy64({scene,heightAt,canvas,timeoutMs=5000,woodland66=false,woodland67=false,woodland68=false,woodland69=false,woodland70=false,woodland71=false,woodland72=false,woodland73=false,woodland74=false,woodland75=false,woodland76=false,woodland77=false,woodland78=false,woodland79=false,woodland80=false,woodland81=false,woodland82=false,woodland83=false,woodland84=false,woodland85=false,original85=false,terrain,forest,rocks}) {
+  woodland79=woodland79||woodland80||woodland81||woodland82||woodland83||woodland84||woodland85;
   woodland78=woodland78||woodland79;
   woodland77=woodland77||woodland78;
   woodland76=woodland76||woodland77;
@@ -64,8 +64,10 @@ export function createCanopy64({scene,heightAt,canvas,timeoutMs=5000,woodland66=
           own(background.scene);guard();
         }
         let rooted;
-        if(woodland83||woodland84){
-          rooted=await loader.parseAsync(await bytes(woodland84?'/woodland84/island_tree_realtime.glb':'/woodland83/island_tree_01.glb'),'');
+        if(woodland83||woodland84||woodland85){
+          const source=woodland85&&!original85?'/woodland85/island_tree_original_leaves.glb':
+            woodland84?'/woodland84/island_tree_realtime.glb':'/woodland83/island_tree_01.glb';
+          rooted=await loader.parseAsync(await bytes(source),'');
           own(rooted.scene);guard();
           let triangles=0,attributeBytes=0,indexBytes=0;
           rooted.scene.traverse(o=>{
@@ -78,7 +80,13 @@ export function createCanopy64({scene,heightAt,canvas,timeoutMs=5000,woodland66=
             attributeBytes+=Object.values(o.geometry.attributes).reduce((n,a)=>n+a.array.byteLength,0);
             indexBytes+=o.geometry.index?.array.byteLength??0;
           });
-          if(woodland84){
+          if(woodland85){
+            state.woodland85={source,variant:original85?'original source at small native role':'original leaf topology; Blender woody branches only',
+              addedActors:1,totalTrees:209,retainedNearFirs:8,positions:[[14,607]],yaw:1.1,
+              sourceTriangles:triangles,attributeBytes,indexBytes,rig:'none, static tree',
+              collision:'unchanged/passable art; collider mismatch blocks release',
+              policy:'no triangle cap; root and leaf/alpha topology exact source; all208baseline trees and192+48ferns unchanged'};
+          }else if(woodland84){
             if(triangles>200000)throw Error('Realtime Island Tree exceeds feasibility budget');
             state.woodland84={source:'/woodland84/island_tree_realtime.glb',
               variant:'complete native-scale coastal tree, installed Blender collapse LOD',
@@ -195,6 +203,7 @@ export function createCanopy64({scene,heightAt,canvas,timeoutMs=5000,woodland66=
         }
         // Add after baseline composition so no floor anchor or fern is reassigned.
         if(woodland84)place(rooted.scene.children[0],14,607,1.1,'author-island-tree-84-LOD');
+        if(woodland85)place(rooted.scene.children[0],14,607,1.1,'author-island-tree-85-original-leaves');
         if(woodland66){
           if(!terrain?.geometry)throw Error('Woodland requires original terrain surface');
           // Reuse acquired native plants, with overlapping pockets and sparse
