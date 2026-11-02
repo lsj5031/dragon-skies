@@ -24,7 +24,7 @@ export function massPlacements98(){
   });return placements;
 }
 
-export async function createMasses98({loader,bytes,own,guard,urls,resources,group,state,terrain}){
+export async function createMasses98({loader,bytes,own,guard,urls,resources,group,state,terrain,composition99=null}){
   const base='/woodland98/searsia_lucida/';
   const partition=JSON.parse(new TextDecoder().decode(await bytes(base+'MATERIALS.json')));
   const asset=await loader.parseAsync(await bytes(base+'searsia_lucida_author_LOD2.glb'),'');own(asset.scene);guard();
@@ -45,7 +45,7 @@ export async function createMasses98({loader,bytes,own,guard,urls,resources,grou
     resources.add(material);resources.add(depth);materials.set(name,material);depths.set(name,depth);
   }
   for(const material of unusedMaterials){resources.delete(material);material.dispose();}
-  const placements=massPlacements98(),height=triangleSampler97(terrain),v=new THREE.Vector3(),axis=new THREE.Vector3(0,1,0),batches=new Map();
+  const placements=composition99?.placements??massPlacements98(),height=triangleSampler97(terrain),v=new THREE.Vector3(),axis=new THREE.Vector3(0,1,0),batches=new Map();
   let addedTriangles=0,maxContactGap=0,alphaTriangles=0;
   const variants=sources.map(source=>{
     const pieces=[];source.traverse(o=>{if(o.isMesh)pieces.push(o);});
@@ -55,7 +55,8 @@ export async function createMasses98({loader,bytes,own,guard,urls,resources,grou
   });
   for(const placement of placements){
     const variant=variants[placement.variant],rotation=new THREE.Quaternion().setFromAxisAngle(axis,placement.yaw).multiply(variant.source.quaternion);
-    const matrix=new THREE.Matrix4().makeRotationFromQuaternion(rotation);matrix.setPosition(placement.x,0,placement.z);matrix.fromArray(new Float32Array(matrix.elements));
+    const matrix=new THREE.Matrix4().makeRotationFromQuaternion(rotation);if(composition99)matrix.scale(new THREE.Vector3().setScalar(placement.scale));
+    matrix.setPosition(placement.x,0,placement.z);matrix.fromArray(new Float32Array(matrix.elements));
     placement.x=matrix.elements[12];placement.z=matrix.elements[14];let y=-Infinity;
     for(const mesh of variant.pieces){const p=mesh.geometry.attributes.position;for(let i=0;i<p.count;i++){v.fromBufferAttribute(p,i).applyMatrix4(matrix);y=Math.max(y,height(v.x,v.z)-v.y);}}
     matrix.setPosition(placement.x,y,placement.z);const stored=new THREE.Matrix4().fromArray(new Float32Array(matrix.elements));let gap=Infinity;
@@ -67,18 +68,30 @@ export async function createMasses98({loader,bytes,own,guard,urls,resources,grou
       const triangles=mesh.geometry.index.count/3;addedTriangles+=triangles;if(mesh.material.alphaHash)alphaTriangles+=triangles;
     }
   }
-  const assembly=new THREE.Group();assembly.name='woodland98-authored-broad-masses';group.add(assembly);
+  const assembly=new THREE.Group();assembly.name=composition99?'woodland99-irregular-mixed-groups':'woodland98-authored-broad-masses';group.add(assembly);
   for(const [key,{mesh:source,matrices}] of batches){
-    const mesh=new THREE.InstancedMesh(source.geometry,source.material,matrices.length);mesh.name='woodland98-mass-'+key;
+    const mesh=new THREE.InstancedMesh(source.geometry,source.material,matrices.length);mesh.name=(composition99?'woodland99-group-':'woodland98-mass-')+key;
     matrices.forEach((m,i)=>mesh.setMatrixAt(i,m));mesh.instanceMatrix.needsUpdate=true;mesh.customDepthMaterial=depths.get(source.material.name);
     mesh.castShadow=mesh.receiveShadow=true;mesh.computeBoundingBox();mesh.computeBoundingSphere();resources.add(mesh);assembly.add(mesh);
   }
-  // Variants f/g were inspected but are not broad masses; release unused geometry now.
-  for(const variant of variants.slice(5))for(const mesh of variant.pieces){resources.delete(mesh.geometry);mesh.geometry.dispose();}
+  // Release unused authored variants;98 excludes f/g,99 uses the lower forms.
+  for(const [i,variant] of variants.entries())if(!placements.some(p=>p.variant===i))for(const mesh of variant.pieces){resources.delete(mesh.geometry);mesh.geometry.dispose();}
   state.triangles+=addedTriangles;
   state.woodland98={source:base+'searsia_lucida_author_LOD2.glb',plants:placements.length,clusters:48,batches:batches.size,variants:variants.map(v=>({name:v.source.name,triangles:v.triangles})),
     placements,addedTriangles,alphaTriangles,maximumAbsoluteContactGap:maxContactGap,removed97Plants:1280,removed97Triangles:8721280,
     triangleDeltaFrom97:addedTriangles-8721280,nativeScale:1,newSolidObstacles:0,collision:'explicitly pass-through shrubs; existing collision unchanged',
     alphaPolicy:'original official alpha PNG; stable alphaHash on foliage and matching private depth; no blending sort, no tint; overdraw not inferred from triangle count',
     policy:'supplier authored LOD2 a-e physical broad masses; f/g inspected and excluded as small; replace97 assignment, unchanged96 floor/208 trees/240 ferns/log/gameplay'};
+  if(composition99){
+    const q=state.woodland98;delete state.woodland98;
+    state.woodland99={...q,clusters:new Set(placements.map(p=>p.cluster)).size,nativeScale:'uniform scale .78–1.15 around authored size',
+      removed98Plants:192,removed98Triangles:6840868,triangleDeltaFrom98:addedTriangles-6840868,rockBounds:composition99.rockBounds,clearing:composition99.clearing,
+      policy:'remove98 rows; fewer irregular mixed-height groups; mature C/D/E near view and juvenile f/g rock/root transition; clear central opening and trunk collars; unchanged96 floor/source PBR/gameplay; explicit pass-through'};
+    delete state.woodland99.removed97Plants;delete state.woodland99.removed97Triangles;delete state.woodland99.triangleDeltaFrom97;
+    state.woodland99.maturePlants=placements.filter(p=>p.role==='group-mature').length;
+    state.woodland99.lowPlants=placements.length-state.woodland99.maturePlants;
+    state.woodland99.alphaSurfaceAreaSquareMeters=placements.reduce((n,p)=>n+partition.variants[variants[p.variant].source.name].primitives[1].surfaceAreaSquareMeters*p.scale*p.scale,0);
+    state.woodland99.wholeAtlasMeanAlpha=partition.wholeAtlasMeanAlpha;
+    if(placements.length>=192||addedTriangles>=6840868||alphaTriangles>=1425332)throw Error('99 composition exceeded98 plant/triangle/alpha cost ceiling');
+  }
 }

@@ -78,6 +78,7 @@ async function boot(){
   document.querySelector('#ground96').disabled=false;
   document.querySelector('#understory97').disabled=false;
   document.querySelector('#masses98').disabled=false;
+  document.querySelector('#groups99').disabled=false;
   document.querySelector('#source85').disabled=false;
   document.querySelector('#play').disabled=false;
   window.__canopy64={load,show,view,dispose,game,get trial(){return trial;}};
@@ -117,6 +118,7 @@ document.querySelector('#terrain95').onclick=()=>void load({woodland95:true});
 document.querySelector('#ground96').onclick=()=>void load({woodland96:true});
 document.querySelector('#understory97').onclick=()=>void load({woodland97:true});
 document.querySelector('#masses98').onclick=()=>void load({woodland98:true});
+document.querySelector('#groups99').onclick=()=>void load({woodland99:true});
 document.querySelector('#source85').onclick=()=>void load({woodland85:true,original85:true});
 document.querySelector('#play').onclick=()=>{
   playing=!playing;
