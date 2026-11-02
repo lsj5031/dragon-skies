@@ -19,7 +19,7 @@ function view(name=document.querySelector('#view').value){
 async function load(options={}){
   pauseInspection();
   trial?.dispose();
-  const next=trial=game.__createCanopy64({scene:game.__three.scene,heightAt:game.__ground,
+  const next=trial=(options.nativeBank?game.__createNativeBank:game.__createCanopy64)({scene:game.__three.scene,heightAt:game.__ground,
     canvas:game.__three.renderer.domElement,renderer:game.__three.renderer,terrain:game.__world.map.terrain,
     forest:game.__world.map.group.getObjectByName('forest'),rocks:game.__world.map.coast?.group,world:game.__world,...options});
   label();await next.ready;label();return next.state;
@@ -87,6 +87,7 @@ async function boot(){
   document.querySelector('#tile105').disabled=false;
   document.querySelector('#world106').disabled=false;
   document.querySelector('#rocks107').disabled=false;
+  document.querySelector('#native-bank').disabled=false;
   document.querySelector('#source85').disabled=false;
   document.querySelector('#play').disabled=false;
   window.__canopy64={load,show,view,dispose,game,get trial(){return trial;}};
@@ -135,6 +136,7 @@ document.querySelector('#material104').onclick=()=>void load({woodland104:true})
 document.querySelector('#tile105').onclick=()=>void load({woodland105:true});
 document.querySelector('#world106').onclick=()=>void load({woodland106:true});
 document.querySelector('#rocks107').onclick=()=>void load({woodland107:true});
+document.querySelector('#native-bank').onclick=()=>void load({nativeBank:true});
 document.querySelector('#source85').onclick=()=>void load({woodland85:true,original85:true});
 document.querySelector('#play').onclick=()=>{
   playing=!playing;
