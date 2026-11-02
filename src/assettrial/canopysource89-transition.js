@@ -84,4 +84,5 @@ export function createTransition89({material,group,resources,state,maps}){
     crownSupports:crowns.length,fernSupports:ferns.length,bounds,fieldSize:size,fieldBytes:data.byteLength,
     soilSamplePhases:3,soilTileMeters:1,grassTileMeters:1.4,spatialCellMeters:6,
     policy:'continuous actual-crown/fern density and native-map transition; no convex outline, root disks, tint or geometry changes'};
+  return {field,bounds};
 }

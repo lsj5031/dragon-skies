@@ -1,0 +1,205 @@
+{
+  "trial": 90,
+  "source": {
+    "asset": "Fern 02",
+    "source": "https://polyhaven.com/a/fern_02",
+    "authors": [
+      "Rico Cilliers",
+      "Rob Tuytel"
+    ],
+    "license": "CC0-1.0",
+    "rights": "https://polyhaven.com/license",
+    "licenseURL": "https://creativecommons.org/publicdomain/zero/1.0/",
+    "modifications": "Downloaded files unmodified. Runtime alpha PNG assigned to MeshStandardMaterial alphaMap, alphaTest 0.5, no transparency; native variants relocated and yawed on current terrain. Existing pine LOD borrowed separately.",
+    "files": [
+      {
+        "file": "fern_02_1k.gltf",
+        "url": "https://dl.polyhaven.org/file/ph-assets/Models/gltf/1k/fern_02/fern_02_1k.gltf",
+        "bytes": 6899,
+        "md5": "cf276874d37bfb73c299504a6b355b77",
+        "sha256": "33974295ee19670af4877705fc7d91f33f42d6302f0d44a625e072271223031f"
+      },
+      {
+        "file": "textures/fern_02_arm_1k.jpg",
+        "url": "https://dl.polyhaven.org/file/ph-assets/Models/jpg/1k/fern_02/fern_02_arm_1k.jpg",
+        "bytes": 280359,
+        "md5": "1bbb2b22951f450720d28e17d93a2987",
+        "sha256": "ebfb5d76ce9cbdaec20bcd22dce9b755f0b1b8650ef29ca13555e3e6961025d7"
+      },
+      {
+        "file": "textures/fern_02_diff_1k.jpg",
+        "url": "https://dl.polyhaven.org/file/ph-assets/Models/jpg/1k/fern_02/fern_02_diff_1k.jpg",
+        "bytes": 315705,
+        "md5": "82c18a6cfd5ae91c37c0e078f591181c",
+        "sha256": "a828a6e7b4c01c826911e2eac4b3afc7457dab7b3b392a31c681ed88b7d50029"
+      },
+      {
+        "file": "textures/fern_02_nor_gl_1k.jpg",
+        "url": "https://dl.polyhaven.org/file/ph-assets/Models/jpg/1k/fern_02/fern_02_nor_gl_1k.jpg",
+        "bytes": 367222,
+        "md5": "43aed63dff79554f6064627515afd9d7",
+        "sha256": "45bce132c6e96a0864bc89ab5da51361ab3f4afa83a6669ae499ab5ca811f621"
+      },
+      {
+        "file": "fern_02.bin",
+        "url": "https://dl.polyhaven.org/file/ph-assets/Models/gltf/8k/fern_02/fern_02.bin",
+        "bytes": 176176,
+        "md5": "c061e9255f7d36ae9ce0e92ef3e100b2",
+        "sha256": "fe1abb762bcbbc7ad9e86925c8080437a62add257d9280e9142fdc85c226e64c"
+      },
+      {
+        "file": "textures/fern_02_alpha_1k.png",
+        "url": "https://dl.polyhaven.org/file/ph-assets/Models/png/1k/fern_02/fern_02_alpha_1k.png",
+        "bytes": 114589,
+        "md5": "1421e5e36946c23a7ddcc907de89025c",
+        "sha256": "ea3c64284c7ebdeedf484d2d816eae92825ec526140c3bb83859ddc7a64001f9"
+      }
+    ],
+    "totalBytes": 1260950
+  },
+  "verifiedSourceFiles": [
+    {
+      "file": "fern_02_1k.gltf",
+      "sha256": "33974295ee19670af4877705fc7d91f33f42d6302f0d44a625e072271223031f",
+      "bytes": 6899
+    },
+    {
+      "file": "textures/fern_02_arm_1k.jpg",
+      "sha256": "ebfb5d76ce9cbdaec20bcd22dce9b755f0b1b8650ef29ca13555e3e6961025d7",
+      "bytes": 280359
+    },
+    {
+      "file": "textures/fern_02_diff_1k.jpg",
+      "sha256": "a828a6e7b4c01c826911e2eac4b3afc7457dab7b3b392a31c681ed88b7d50029",
+      "bytes": 315705
+    },
+    {
+      "file": "textures/fern_02_nor_gl_1k.jpg",
+      "sha256": "45bce132c6e96a0864bc89ab5da51361ab3f4afa83a6669ae499ab5ca811f621",
+      "bytes": 367222
+    },
+    {
+      "file": "fern_02.bin",
+      "sha256": "fe1abb762bcbbc7ad9e86925c8080437a62add257d9280e9142fdc85c226e64c",
+      "bytes": 176176
+    },
+    {
+      "file": "textures/fern_02_alpha_1k.png",
+      "sha256": "ea3c64284c7ebdeedf484d2d816eae92825ec526140c3bb83859ddc7a64001f9",
+      "bytes": 114589
+    }
+  ],
+  "acquisition": "none; existing authored CC0 Fern02, honestly ferns not grass",
+  "rejectedExistingGrass": [
+    {
+      "path": "models/grass.glb",
+      "archivePath": "Models/GLTF format/grass.glb",
+      "bytes": 11496,
+      "sha256": "260e41d3e5f2472492ed7b475c5b92a30b13ce2bad408535b5ff50574d4575e7",
+      "bounds": [
+        [
+          [
+            -0.1988366,
+            0,
+            -0.239338756
+          ],
+          [
+            0.1822374,
+            0.254,
+            0.152844042
+          ]
+        ]
+      ],
+      "animations": 0,
+      "skins": 0,
+      "images": []
+    },
+    {
+      "path": "models/grass_large.glb",
+      "archivePath": "Models/GLTF format/grass_large.glb",
+      "bytes": 18504,
+      "sha256": "af49a595624abca7249824eeefb944d4baf974abeeb5b16110d175da3563d6cd",
+      "bounds": [
+        [
+          [
+            -0.199141771,
+            0,
+            -0.212095484
+          ],
+          [
+            0.209856063,
+            0.254,
+            0.1957935
+          ]
+        ]
+      ],
+      "animations": 0,
+      "skins": 0,
+      "images": []
+    },
+    {
+      "path": "models/grass_leafs.glb",
+      "archivePath": "Models/GLTF format/grass_leafs.glb",
+      "bytes": 4608,
+      "sha256": "8bc4c0b17c2e64c34e1acbf7c4a2fd8c04cfcd7155328e61767887b2ced112c7",
+      "bounds": [
+        [
+          [
+            -0.123039968,
+            -1.80477853e-16,
+            -0.133426413
+          ],
+          [
+            0.11144603,
+            0.1425,
+            0.123881839
+          ]
+        ]
+      ],
+      "animations": 0,
+      "skins": 0,
+      "images": []
+    },
+    {
+      "path": "models/grass_leafsLarge.glb",
+      "archivePath": "Models/GLTF format/grass_leafsLarge.glb",
+      "bytes": 13988,
+      "sha256": "a68b9b3d9639afaeb4ace840d5a8e3f21ffc4e8afc1eab15566500fbb2bee3e3",
+      "bounds": [
+        [
+          [
+            -0.241610274,
+            -1.80477853e-16,
+            -0.243062243
+          ],
+          [
+            0.23428686,
+            0.1425,
+            0.244245991
+          ]
+        ]
+      ],
+      "animations": 0,
+      "skins": 0,
+      "images": []
+    }
+  ],
+  "rejection": "stylized14\u201325cm solid cyan-green shapes, no source PBR maps; not suitable for scanned fern/fir slice",
+  "policy": "translate144existing plants; retain48instanced+48near; exact source geometry/maps/yaw/scale;89terrain/88shadows unchanged",
+  "sourceVariantTriangles": [
+    2384,
+    2248,
+    784,
+    816
+  ],
+  "sourceAccessorBytes": 176176,
+  "sourceBinaryBytes": 176176,
+  "existing192InstanceMatrixBytes": 12288,
+  "addedGeometryTextureInstanceBytes": 0,
+  "addedTriangles": 0,
+  "addedDrawCalls": 0,
+  "totalResidentTriangles": 12387032,
+  "nativeGpuMeasured": false,
+  "defaultEnabled": false,
+  "aestheticAcceptance": false
+}
