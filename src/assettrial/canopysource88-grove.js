@@ -7,10 +7,8 @@ function hull(points){
   return [...half(sorted),...half([...sorted].reverse())];
 }
 
-export function createGrove88({terrain,material,group,resources,state,maps}){
-  const roots=state.placements.filter(p=>p.kind.includes('fir'));
-  if(roots.length!==8)throw Error('Grove88 requires the eight unchanged near trees');
-  const boundary=hull(roots),details=group.getObjectByName('woodland79-floor-detail');
+export function removeFloorCopies88({group,resources,state}){
+  const details=group.getObjectByName('woodland79-floor-detail');
   let removedTriangles=0,removedMaskBytes=0;
   // Retain all192 fern instances. Remove the old transparent terrain copies.
   for(const mesh of [...details.children].filter(o=>!o.isInstancedMesh)){
@@ -22,6 +20,13 @@ export function createGrove88({terrain,material,group,resources,state,maps}){
     mesh.removeFromParent();
   }
   state.triangles-=removedTriangles;
+  return {removedFloorTriangles:removedTriangles,removedMaskBytes};
+}
+
+export function createGrove88({terrain,material,group,resources,state,maps}){
+  const roots=state.placements.filter(p=>p.kind.includes('fir'));
+  if(roots.length!==8)throw Error('Grove88 requires the eight unchanged near trees');
+  const boundary=hull(roots),subtraction=removeFloorCopies88({group,resources,state});
   const edges=boundary.map((a,i)=>{
     const b=boundary[(i+1)%boundary.length],dx=b[0]-a[0],dz=b[1]-a[1],length=Math.hypot(dx,dz);
     return `groveDistance=max(groveDistance,dot(vWPos.xz-vec2(${a[0].toFixed(6)},${a[1].toFixed(6)}),vec2(${(dz/length).toFixed(8)},${(-dx/length).toFixed(8)})));`;
@@ -57,7 +62,7 @@ export function createGrove88({terrain,material,group,resources,state,maps}){
   // The rejected autumn-leaf assignment is not kept resident in the soil trial.
   for(const texture of maps.forest_floor){resources.delete(texture);texture.dispose();}
   state.woodland88={trees:208,ferns:240,nearTrees:8,addedTrees:0,boundary,
-    removedFloorTriangles:removedTriangles,removedMaskBytes,addedGeometryBytes:0,
+    ...subtraction,addedGeometryBytes:0,
     addedTextureBytes:0,textureSources:['grass001','grass_path_2'],tileMeters:[1.4,1],soilPhases:2,
     policy:'one continuous forest-floor surface on original terrain, asset-map edge blend; no tinted overlays, disks, root warp or extra burial'};
 }
