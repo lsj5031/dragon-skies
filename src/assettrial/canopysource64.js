@@ -7,8 +7,8 @@ const fernBase='/forestasset63/fern_02/';
 const fernFiles=['fern_02_1k.gltf','fern_02.bin',
   ...['arm','diff','nor_gl'].map(k=>`textures/fern_02_${k}_1k.jpg`)];
 
-export function createCanopy64({scene,heightAt,canvas,timeoutMs=5000,woodland66=false,woodland67=false,woodland68=false,woodland69=false,woodland70=false,woodland71=false,woodland72=false,woodland73=false,woodland74=false,woodland75=false,woodland76=false,woodland77=false,woodland78=false,woodland79=false,woodland80=false,woodland81=false,woodland82=false,woodland83=false,terrain,forest,rocks}) {
-  woodland79=woodland79||woodland80||woodland81||woodland82||woodland83;
+export function createCanopy64({scene,heightAt,canvas,timeoutMs=5000,woodland66=false,woodland67=false,woodland68=false,woodland69=false,woodland70=false,woodland71=false,woodland72=false,woodland73=false,woodland74=false,woodland75=false,woodland76=false,woodland77=false,woodland78=false,woodland79=false,woodland80=false,woodland81=false,woodland82=false,woodland83=false,woodland84=false,terrain,forest,rocks}) {
+  woodland79=woodland79||woodland80||woodland81||woodland82||woodland83||woodland84;
   woodland78=woodland78||woodland79;
   woodland77=woodland77||woodland78;
   woodland76=woodland76||woodland77;
@@ -64,8 +64,8 @@ export function createCanopy64({scene,heightAt,canvas,timeoutMs=5000,woodland66=
           own(background.scene);guard();
         }
         let rooted;
-        if(woodland83){
-          rooted=await loader.parseAsync(await bytes('/woodland83/island_tree_01.glb'),'');
+        if(woodland83||woodland84){
+          rooted=await loader.parseAsync(await bytes(woodland84?'/woodland84/island_tree_realtime.glb':'/woodland83/island_tree_01.glb'),'');
           own(rooted.scene);guard();
           let triangles=0,attributeBytes=0,indexBytes=0;
           rooted.scene.traverse(o=>{
@@ -78,7 +78,15 @@ export function createCanopy64({scene,heightAt,canvas,timeoutMs=5000,woodland66=
             attributeBytes+=Object.values(o.geometry.attributes).reduce((n,a)=>n+a.array.byteLength,0);
             indexBytes+=o.geometry.index?.array.byteLength??0;
           });
-          state.woodland83={source:'/woodland83/island_tree_01.glb',
+          if(woodland84){
+            if(triangles>200000)throw Error('Realtime Island Tree exceeds feasibility budget');
+            state.woodland84={source:'/woodland84/island_tree_realtime.glb',
+              variant:'complete native-scale coastal tree, installed Blender collapse LOD',
+              addedActors:1,totalTrees:209,retainedNearFirs:8,positions:[[14,607]],yaw:1.1,
+              sourceTriangles:triangles,attributeBytes,indexBytes,rig:'none, static tree',
+              collision:'unchanged/passable art; collider mismatch blocks release',
+              policy:'add one small coastal actor; retain all208baseline trees and192+48ferns; no root warp/burial or floor/collision changes'};
+          }else state.woodland83={source:'/woodland83/island_tree_01.glb',
             variant:'complete independent Island Tree01 native LOD0',replacements:1,
             positions:[[28.5,579]],sourceTriangles:triangles,replacedTriangles:128464,
             attributeBytes,indexBytes,rig:'none, static tree',
@@ -185,6 +193,8 @@ export function createCanopy64({scene,heightAt,canvas,timeoutMs=5000,woodland66=
             nativeLOD:woodland69,vista:woodland70,compact:woodland71,edge:woodland72,ownership:woodland73,patch:woodland74,floor:woodland75,pockets:woodland76,variation:woodland77,spatial:woodland78,ground79:woodland79,contact80:woodland80,roots81:woodland81,fern:fern.scene,rocks,group,heightAt});
           guard();state.woodland67.plants=plant;
         }
+        // Add after baseline composition so no floor anchor or fern is reassigned.
+        if(woodland84)place(rooted.scene.children[0],14,607,1.1,'author-island-tree-84-LOD');
         if(woodland66){
           if(!terrain?.geometry)throw Error('Woodland requires original terrain surface');
           // Reuse acquired native plants, with overlapping pockets and sparse
