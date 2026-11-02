@@ -42,7 +42,9 @@ export function createSubjectCamera({ camera, sources }) {
     const preferred = camera.position.clone(), center = bounds.getCenter(new THREE.Vector3());
     const start = previous?.position.clone() ?? preferred.clone();
     const startQuaternion = previous?.quaternion.clone() ?? camera.quaternion.clone();
-    const maxStep = Math.max(0, dt) * Math.min(60, start.distanceTo(target) * 1.5);
+    // Moving posed bounds may require retreat faster than distance-damped
+    // following. Use the actual translation budget, not a second soft ceiling.
+    const maxStep = Math.max(0, dt) * 60;
     const orient = position => {
       view.position.copy(position); view.up.set(0, 1, 0);
       view.lookAt(target); view.rotateZ(roll); view.updateMatrixWorld(true);
