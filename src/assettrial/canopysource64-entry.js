@@ -61,6 +61,7 @@ async function boot(){
   document.querySelector('#floor79').disabled=false;
   document.querySelector('#contact80').disabled=false;
   document.querySelector('#roots81').disabled=false;
+  document.querySelector('#author82').disabled=false;
   document.querySelector('#play').disabled=false;
   window.__canopy64={load,show,view,dispose,game,get trial(){return trial;}};
 }
@@ -82,6 +83,7 @@ document.querySelector('#cull').onclick=()=>void load({woodland78:true});
 document.querySelector('#floor79').onclick=()=>void load({woodland79:true});
 document.querySelector('#contact80').onclick=()=>void load({woodland80:true});
 document.querySelector('#roots81').onclick=()=>void load({woodland81:true});
+document.querySelector('#author82').onclick=()=>void load({woodland82:true});
 document.querySelector('#play').onclick=()=>{
   playing=!playing;
   if(playing)game.__resume();else game.__pause(true);

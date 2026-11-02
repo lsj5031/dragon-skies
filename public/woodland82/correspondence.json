@@ -1,0 +1,379 @@
+{
+  "object": "fir_tree_01_a_LOD1",
+  "triangles": {
+    "fir_tree_01_bark": 21422,
+    "fir_tree_01_trunk_a": 84308,
+    "fir_tree_01_twig": 66744,
+    "fir_tree_01_dead_branches": 4970
+  },
+  "total": 177444,
+  "uvLoops": 355404,
+  "uvSHA256": "fdc63661e9ba1701cd0fe0613d4652fd3b73d66ed3e2fc9d6c676551bd078582",
+  "policy": "Complete author LOD1. Exact corner UV attribute converted to UV layer, no simplification.",
+  "bytes": 33741368,
+  "sha256": "c001c2ccaf93865142edf4df2b191843de987afcf642de7da50edca090793f9b",
+  "adaptation": "Original named PNG diffuse/roughness/normal and twig alpha exported as portable PBR. Blender procedural hue/noise, translucency and mixed trunk shader are not reproduced.",
+  "variantInspection": [
+    {
+      "object": "fir_tree_01_a_LOD0",
+      "vertices": 5337567,
+      "materials": [
+        "fir_tree_01_bark",
+        "fir_tree_01_trunk_a",
+        "fir_tree_01_twig",
+        "fir_tree_01_dead_branches"
+      ],
+      "nativeBounds": [
+        [
+          -3.2191364765167236,
+          3.314642906188965
+        ],
+        [
+          -2.8860607147216797,
+          3.540762424468994
+        ],
+        [
+          -0.08020533621311188,
+          18.84490394592285
+        ]
+      ],
+      "lowerFootprint": [
+        [
+          -0.5313907861709595,
+          0.5951550006866455
+        ],
+        [
+          -0.570921003818512,
+          0.6002976894378662
+        ]
+      ],
+      "uvAttribute": {
+        "domain": "CORNER",
+        "type": "FLOAT_VECTOR",
+        "count": 8391329
+      }
+    },
+    {
+      "object": "fir_tree_01_a_LOD1",
+      "vertices": 138058,
+      "materials": [
+        "fir_tree_01_bark",
+        "fir_tree_01_trunk_a",
+        "fir_tree_01_twig",
+        "fir_tree_01_dead_branches"
+      ],
+      "nativeBounds": [
+        [
+          -3.2415592670440674,
+          3.3417060375213623
+        ],
+        [
+          -2.9079246520996094,
+          3.5591228008270264
+        ],
+        [
+          -0.08020533621311188,
+          18.8743953704834
+        ]
+      ],
+      "lowerFootprint": [
+        [
+          -0.5313907861709595,
+          0.5951550006866455
+        ],
+        [
+          -0.570921003818512,
+          0.6002976894378662
+        ]
+      ],
+      "uvAttribute": {
+        "domain": "CORNER",
+        "type": "FLOAT_VECTOR",
+        "count": 355404
+      },
+      "triangles": 177444
+    },
+    {
+      "object": "fir_tree_01_a_LOD2",
+      "vertices": 73227,
+      "materials": [
+        "fir_tree_01_bark",
+        "fir_tree_01_trunk_a",
+        "fir_tree_01_twig",
+        "fir_tree_01_dead_branches"
+      ],
+      "nativeBounds": [
+        [
+          -3.2415592670440674,
+          3.3415348529815674
+        ],
+        [
+          -2.907454490661621,
+          3.5599477291107178
+        ],
+        [
+          -0.08021006733179092,
+          18.8768367767334
+        ]
+      ],
+      "lowerFootprint": [
+        [
+          -0.5313907861709595,
+          0.5950853824615479
+        ],
+        [
+          -0.5709737539291382,
+          0.600381076335907
+        ]
+      ],
+      "uvAttribute": {
+        "domain": "CORNER",
+        "type": "FLOAT_VECTOR",
+        "count": 166959
+      },
+      "triangles": 70661
+    },
+    {
+      "object": "fir_tree_01_b_LOD0",
+      "vertices": 2899226,
+      "materials": [
+        "fir_tree_01_bark",
+        "fir_tree_01_trunk_b",
+        "fir_tree_01_twig",
+        "fir_tree_01_dead_branches"
+      ],
+      "nativeBounds": [
+        [
+          -2.5643720626831055,
+          3.04821515083313
+        ],
+        [
+          -2.917130947113037,
+          3.1395397186279297
+        ],
+        [
+          -0.08676454424858093,
+          13.968441009521484
+        ]
+      ],
+      "lowerFootprint": [
+        [
+          -0.5695438981056213,
+          0.6633718609809875
+        ],
+        [
+          -0.5547819137573242,
+          0.7006494998931885
+        ]
+      ],
+      "uvAttribute": {
+        "domain": "CORNER",
+        "type": "FLOAT_VECTOR",
+        "count": 4623816
+      }
+    },
+    {
+      "object": "fir_tree_01_b_LOD1",
+      "vertices": 90714,
+      "materials": [
+        "fir_tree_01_bark",
+        "fir_tree_01_trunk_b",
+        "fir_tree_01_twig",
+        "fir_tree_01_dead_branches"
+      ],
+      "nativeBounds": [
+        [
+          -2.5891804695129395,
+          3.042766571044922
+        ],
+        [
+          -2.9264464378356934,
+          3.1580493450164795
+        ],
+        [
+          -0.08676454424858093,
+          13.990761756896973
+        ]
+      ],
+      "lowerFootprint": [
+        [
+          -0.5695438981056213,
+          0.6633718609809875
+        ],
+        [
+          -0.5547819137573242,
+          0.7006494998931885
+        ]
+      ],
+      "uvAttribute": {
+        "domain": "CORNER",
+        "type": "FLOAT_VECTOR",
+        "count": 257480
+      },
+      "triangles": 128464
+    },
+    {
+      "object": "fir_tree_01_b_LOD2",
+      "vertices": 48164,
+      "materials": [
+        "fir_tree_01_bark",
+        "fir_tree_01_trunk_b",
+        "fir_tree_01_twig",
+        "fir_tree_01_dead_branches"
+      ],
+      "nativeBounds": [
+        [
+          -2.5891804695129395,
+          3.042766571044922
+        ],
+        [
+          -2.9264464378356934,
+          3.1580493450164795
+        ],
+        [
+          -0.08676454424858093,
+          13.990761756896973
+        ]
+      ],
+      "lowerFootprint": [
+        [
+          -0.5695438981056213,
+          0.6633646488189697
+        ],
+        [
+          -0.5547907948493958,
+          0.7007052898406982
+        ]
+      ],
+      "uvAttribute": {
+        "domain": "CORNER",
+        "type": "FLOAT_VECTOR",
+        "count": 138411
+      },
+      "triangles": 54927
+    },
+    {
+      "object": "fir_tree_01_c_LOD0",
+      "vertices": 620039,
+      "materials": [
+        null,
+        "fir_tree_01_bark",
+        "fir_tree_01_twig",
+        "fir_tree_01_dead_branches",
+        "fir_tree_01_trunk_c"
+      ],
+      "nativeBounds": [
+        [
+          -2.747030735015869,
+          3.558908462524414
+        ],
+        [
+          -2.9699645042419434,
+          2.9962728023529053
+        ],
+        [
+          -0.09382282942533493,
+          14.426758766174316
+        ]
+      ],
+      "lowerFootprint": [
+        [
+          -0.6787248253822327,
+          0.5437984466552734
+        ],
+        [
+          -0.5266891121864319,
+          0.6609033346176147
+        ]
+      ],
+      "uvAttribute": {
+        "domain": "CORNER",
+        "type": "FLOAT_VECTOR",
+        "count": 1016858
+      }
+    },
+    {
+      "object": "fir_tree_01_c_LOD1",
+      "vertices": 43277,
+      "materials": [
+        "fir_tree_01_bark",
+        "fir_tree_01_twig",
+        "fir_tree_01_dead_branches",
+        "fir_tree_01_trunk_c"
+      ],
+      "nativeBounds": [
+        [
+          -2.761598587036133,
+          3.5874412059783936
+        ],
+        [
+          -2.982006311416626,
+          3.023411273956299
+        ],
+        [
+          -0.09382282942533493,
+          14.451992988586426
+        ]
+      ],
+      "lowerFootprint": [
+        [
+          -0.6787248253822327,
+          0.5437984466552734
+        ],
+        [
+          -0.5266891121864319,
+          0.6609033346176147
+        ]
+      ],
+      "uvAttribute": {
+        "domain": "CORNER",
+        "type": "FLOAT_VECTOR",
+        "count": 138191
+      },
+      "triangles": 68879
+    },
+    {
+      "object": "fir_tree_01_c_LOD2",
+      "vertices": 22574,
+      "materials": [
+        "fir_tree_01_bark",
+        "fir_tree_01_twig",
+        "fir_tree_01_dead_branches",
+        "fir_tree_01_trunk_c"
+      ],
+      "nativeBounds": [
+        [
+          -2.761598587036133,
+          3.5883054733276367
+        ],
+        [
+          -2.982006311416626,
+          3.023411273956299
+        ],
+        [
+          -0.09382282942533493,
+          14.45848560333252
+        ]
+      ],
+      "lowerFootprint": [
+        [
+          -0.6787248253822327,
+          0.5437984466552734
+        ],
+        [
+          -0.5266891121864319,
+          0.660910427570343
+        ]
+      ],
+      "uvAttribute": {
+        "domain": "CORNER",
+        "type": "FLOAT_VECTOR",
+        "count": 75670
+      },
+      "triangles": 31512
+    }
+  ],
+  "rig": "not applicable, static authored tree",
+  "newAcquisitions": 0,
+  "sourceSHA256": "153d20aae6d7c63a4c52689d91e8bead78f6d17a70e11ef4d03d19953383de00"
+}

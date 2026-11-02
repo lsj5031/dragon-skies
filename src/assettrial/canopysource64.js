@@ -7,8 +7,8 @@ const fernBase='/forestasset63/fern_02/';
 const fernFiles=['fern_02_1k.gltf','fern_02.bin',
   ...['arm','diff','nor_gl'].map(k=>`textures/fern_02_${k}_1k.jpg`)];
 
-export function createCanopy64({scene,heightAt,canvas,timeoutMs=5000,woodland66=false,woodland67=false,woodland68=false,woodland69=false,woodland70=false,woodland71=false,woodland72=false,woodland73=false,woodland74=false,woodland75=false,woodland76=false,woodland77=false,woodland78=false,woodland79=false,woodland80=false,woodland81=false,terrain,forest,rocks}) {
-  woodland79=woodland79||woodland80||woodland81;
+export function createCanopy64({scene,heightAt,canvas,timeoutMs=5000,woodland66=false,woodland67=false,woodland68=false,woodland69=false,woodland70=false,woodland71=false,woodland72=false,woodland73=false,woodland74=false,woodland75=false,woodland76=false,woodland77=false,woodland78=false,woodland79=false,woodland80=false,woodland81=false,woodland82=false,terrain,forest,rocks}) {
+  woodland79=woodland79||woodland80||woodland81||woodland82;
   woodland78=woodland78||woodland79;
   woodland77=woodland77||woodland78;
   woodland76=woodland76||woodland77;
@@ -63,6 +63,26 @@ export function createCanopy64({scene,heightAt,canvas,timeoutMs=5000,woodland66=
           background=await loader.parseAsync(await bytes('/woodlandlod69/fir_b_author_lod2.glb'),'');
           own(background.scene);guard();
         }
+        let alternate;
+        if(woodland82){
+          alternate=await loader.parseAsync(await bytes('/woodland82/fir_a_author_lod1.glb'),'');
+          own(alternate.scene);guard();
+          alternate.scene.traverse(o=>{
+            if(o.material?.name!=='fir_tree_01_twig')return;
+            o.material.alphaHash=true;o.material.transparent=false;
+            o.material.depthWrite=true;o.material.alphaTest=0;o.material.needsUpdate=true;
+          });
+          let triangles=0,attributeBytes=0,indexBytes=0;
+          alternate.scene.traverse(o=>{if(o.isMesh){
+            triangles+=(o.geometry.index?.count??o.geometry.attributes.position.count)/3;
+            attributeBytes+=Object.values(o.geometry.attributes).reduce((n,a)=>n+a.array.byteLength,0);
+            indexBytes+=o.geometry.index?.array.byteLength??0;
+          }});
+          state.woodland82={source:'/woodland82/fir_a_author_lod1.glb',variant:'complete author A LOD1',
+            replacements:1,positions:[[28.5,579]],sourceTriangles:triangles,replacedTriangles:128464,
+            attributeBytes,indexBytes,rig:'none, static tree',
+            policy:'one complete native-scale authored A instead of one B; same79mounting convention, no80burial/81warp, exact source normals/UV/PBR; remaining200native+7nearB/192+48ferns unchanged'};
+        }
         // Author uses continuous dithered coverage, not the rejected CLIP
         // assignment to decimated LOD0 needle geometry. Alpha is embedded in
         // the exported base color and shares the exact author LOD1 card UVs.
@@ -110,8 +130,10 @@ export function createCanopy64({scene,heightAt,canvas,timeoutMs=5000,woodland66=
           tree.traverse(o=>{if(o.isMesh)state.triangles+=(o.geometry.index?.count??o.geometry.attributes.position.count)/3;});
           state.placements.push({kind,x,z,y:wrapper.position.y,yaw,height:bounds.max.y-bounds.min.y});
         };
-        for(const [x,z,yaw] of [[24,584,.3],[18.8,580,2.1],[28.5,579,4.2]])
-          place(canopy.scene.children[0],x,z,yaw,'author-fir-B-LOD1');
+        for(const [x,z,yaw] of [[24,584,.3],[18.8,580,2.1],[28.5,579,4.2]]){
+          const useA=woodland82&&x===28.5;
+          place(useA?alternate.scene.children[0]:canopy.scene.children[0],x,z,yaw,useA?'author-fir-A-LOD1':'author-fir-B-LOD1');
+        }
         // Overlapping native-scale fronds, not a grid of isolated tiny plants.
         for(let i=0;i<48;i++){
           if(woodland66||woodland67)break;
