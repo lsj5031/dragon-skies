@@ -1,4 +1,4 @@
-// CPU-only: node tools/dragon-evaluation-regression.mjs OUTPUT_DIR [BASE184621] [BASE6F3A38F] [BASEFF399F0] [BASE3D50930] [BASED238D6A] [BASE1258A4C]
+// CPU-only: node tools/dragon-evaluation-regression.mjs OUTPUT_DIR [BASE184621] [BASE6F3A38F] [BASEFF399F0] [BASE3D50930] [BASED238D6A] [BASE1258A4C] [BASE55880B1]
 import {registerHooks} from 'node:module';
 const target=new URL('./nonlinear-intratick-regression.mjs',import.meta.url).href;
 const appended=String.raw`
@@ -27,7 +27,7 @@ const appended=String.raw`
   const flight=Object.fromEntries(Object.entries(d.flight).filter(([k])=>k!=='collision'));
   return {flight:clone(flight),rig:clone(d.rig),nodes,
    support:[d._supportBlend,d._supportArrivalRevision],
-   tubes:[...d.wings.flatMap(w=>[w.lead,...w.fingers,...(w.tendon?[w.tendon]:[])]),...d.legs.map(l=>l.tube)].map(t=>clone(t._frames)),
+   tubes:[...d.wings.flatMap(w=>[w.lead,...w.fingers,...(w.tendon?[w.tendon]:[])]),...d.legs.flatMap(l=>[l.tube,...l.toes])].map(t=>clone(t._frames)),
    sheets:d.wings.flatMap(w=>[w.mem,w.memArm]).map(m=>clone(Object.fromEntries(
     ['_prev','_cur','_lagOrigin','_lagNormal','_lagAxis','_lagTangent','_hingeReady','_palette','_lagShape','_tmp','_dir'].map(k=>[k,m[k]]))))};
  }
@@ -56,7 +56,9 @@ const appended=String.raw`
  assert.equal(capture.metadata.meshes.filter(m=>m.ownership==='tendon-recomputed').length,2);
  assert.equal(capture.metadata.meshes.filter(m=>m.ownership==='wing-claw-recomputed').length,10);
  assert.equal(capture.metadata.meshes.filter(m=>m.ownership==='leg-recomputed').length,4);
- assert.equal(capture.metadata.meshes.filter(m=>m.ownership==='accepted-snapshot').length,40);
+ assert.equal(capture.metadata.meshes.filter(m=>m.ownership==='toe-recomputed').length,12);
+ assert.equal(capture.metadata.meshes.filter(m=>m.ownership==='foot-claw-recomputed').length,12);
+ assert.equal(capture.metadata.meshes.filter(m=>m.ownership==='accepted-snapshot').length,16);
  assert.equal(capture.metadata.legSupportApplied,false);
  if(process.argv[4]){
   const saved=JSON.parse(readFileSync(process.argv[4]+'/nonlinear-intratick.json','utf8'));
@@ -135,7 +137,7 @@ const appended=String.raw`
  }
  const familyFirst=familyEvaluation(wingControls),wingChanged=familyFirst.value;
  worldEqual(wingChanged.worldTriangles,capture.evaluate({}, {wingControls}).worldTriangles);
- const wingMeshes=capture.metadata.meshes.filter(m=>!['accepted-snapshot','leg-recomputed'].includes(m.ownership));
+ const wingMeshes=capture.metadata.meshes.filter(m=>['membrane-recomputed','finger-recomputed','leading-recomputed','tendon-recomputed','wing-claw-recomputed'].includes(m.ownership));
  const changedWings=capture.metadata.meshes.filter(m=>{
   const start=m.firstTriangle*9,end=start+m.triangleCount*9;
   return b.worldTriangles.subarray(start,end).some((v,i)=>v!==wingChanged.worldTriangles[start+i]);
@@ -185,14 +187,19 @@ const appended=String.raw`
  }
  assertClawAttributes(familyFirst.claws,independent);
  function legEvaluation(owner,options={}){
-  const geometries=new Map(),set=Tube.prototype.set;
+  const geometries=new Map(),toes=new Map(),footClaws=new Map(),set=Tube.prototype.set,dispose=Geometry.prototype.dispose;
   Tube.prototype.set=function(...args){
    const result=set.apply(this,args);
    if(/^leg[0-3]$/.test(this.name))geometries.set(this.name,this.geometry.clone());
+   if(/^toe[0-3]-[0-2]$/.test(this.name))toes.set(this.name,this.geometry.clone());
    return result;
   };
-  try{return {value:owner.evaluate({},options),geometries};}
-  finally{Tube.prototype.set=set;}
+  Geometry.prototype.dispose=function(){
+   if(/^footclaw[0-3]-[0-2]$/.test(this.name))footClaws.set(this.name,this.clone());
+   return dispose.call(this);
+  };
+  try{return {value:owner.evaluate({},options),geometries,toes,footClaws};}
+  finally{Tube.prototype.set=set;Geometry.prototype.dispose=dispose;}
  }
  function assertLegAttributes(geometries,actor){
   assert.equal(geometries.size,4);
@@ -205,27 +212,41 @@ const appended=String.raw`
   }
  }
  const legDefault=legEvaluation(capture);assertLegAttributes(legDefault.geometries,d);
+ function assertFeetAttributes(result,actor){
+  const toes=actor.legs.flatMap(l=>l.toes),claws=actor.legs.flatMap(l=>l.claws);
+  assert.equal(result.toes.size,toes.length);assert.equal(result.footClaws.size,12);
+  for(const part of [...toes,...claws]){
+   const geometry=part.geometry,owned=(part.name.startsWith('toe')?result.toes:result.footClaws).get(part.name);
+   assert(owned,'Missing procedural foot geometry '+part.name);
+   assert.deepEqual(Object.keys(owned.attributes),Object.keys(geometry.attributes));
+   for(const k of Object.keys(geometry.attributes))
+    worldEqual(owned.attributes[k].array,geometry.attributes[k].array,'Real foot caller attribute '+part.name+'/'+k);
+   worldEqual(owned.index.array,geometry.index.array,'Real foot caller index '+part.name);
+  }
+ }
+ assertFeetAttributes(legDefault,d);
  worldEqual(capture.evaluate({}, {legControls:{}}).worldTriangles,b.worldTriangles,'Unchanged raw leg controls must remain endpoint exact');
  const legControls={frontLegTuck:.12,hindLegTuck:.23,frontLegReach:.55};
  const legChanged=legEvaluation(capture,{legControls});
  worldEqual(legChanged.value.worldTriangles,capture.evaluate({}, {legControls}).worldTriangles);
- const legMeshes=capture.metadata.meshes.filter(m=>m.ownership==='leg-recomputed');
+ const limbMeshes=capture.metadata.meshes.filter(m=>['leg-recomputed','toe-recomputed','foot-claw-recomputed'].includes(m.ownership));
  const changedLegs=capture.metadata.meshes.filter(m=>{
   const lo=m.firstTriangle*9,hi=lo+m.triangleCount*9;
   return b.worldTriangles.subarray(lo,hi).some((v,k)=>v!==legChanged.value.worldTriangles[lo+k]);
  }).map(m=>m.name);
- assert.deepEqual(changedLegs,legMeshes.map(m=>m.name),'Leg controls must change exactly four procedural leg tubes');
+ assert.deepEqual(changedLegs,limbMeshes.map(m=>m.name),'Leg controls must move all twenty-eight leg/toe/foot ranges');
  const legCaller=make(position);
  collision.beginStep(legCaller.flight);collision.protectObject(legCaller.group,legCaller.flight);
  worldEqual(actorTriangles(legCaller.group),before);
  legCaller.flight.update(h);Object.assign(legCaller.flight.controls,capture.metadata.controls,legControls);
  legCaller.repose(h);
  const legCallerWorld=actorTriangles(legCaller.group);
- for(const mesh of legMeshes){
+ for(const mesh of limbMeshes){
   const lo=mesh.firstTriangle*9,hi=lo+mesh.triangleCount*9;
   worldEqual(legChanged.value.worldTriangles.subarray(lo,hi),legCallerWorld.subarray(lo,hi),'Leg positive-history real caller range '+mesh.name);
  }
  assertLegAttributes(legChanged.geometries,legCaller);
+ assertFeetAttributes(legChanged,legCaller);
  assert.throws(()=>capture.evaluate({}, {legControls:{wingFold:.5}}),/Unsupported scoped leg control/);
  assert.throws(()=>capture.evaluate({}, {legControls:{frontLegTuck:NaN}}),/Unsupported rig control/);
  assert.throws(()=>capture.evaluate({}, {legControls:0}),/controls object/);
@@ -237,6 +258,7 @@ const appended=String.raw`
  const fitted=legEvaluation(fittedCapture);
  worldEqual(fitted.value.worldTriangles,fittedWorld,'Captured post-support leg inputs must preserve actual fitted caller');
  assertLegAttributes(fitted.geometries,supported);
+ assertFeetAttributes(fitted,supported);
  const pureSupported=supported.rig.captureEvaluation(supported.flight.controls,supported.flight.t)();
  let supportResidual=0;
  for(let i=0;i<4;i++)for(let k=0;k<4;k++)
@@ -245,6 +267,9 @@ const appended=String.raw`
  assert.throws(()=>fittedCapture.evaluate({}, {legControls}),/inactive support fitting/);
  supported.rig.j.legs[0].joints[1].x+=.5;
  worldEqual(fittedCapture.evaluate().worldTriangles,fittedWorld,'Fitted joint capture must own post-support inputs');
+ supported.rig.j.legs[0].claws[0].pos.x+=.25;
+ supported.rig.j.legs[0].claws[0].quat.setFromAxisAngle(new T.Vector3(0,1,0),.37);
+ worldEqual(fittedCapture.evaluate().worldTriangles,fittedWorld,'Fitted foot positions and quaternions must be owned');
  assert.deepEqual(liveState(),liveBefore);
  writeFileSync(out+'dragon-leg-controls.f64',bytes(legChanged.value.worldTriangles));
  writeFileSync(out+'dragon-leg-real-caller.f64',bytes(legCallerWorld));
@@ -321,6 +346,18 @@ const appended=String.raw`
   assert.equal(Buffer.compare(bytes(b.worldTriangles),readFileSync(process.argv[8]+'/dragon-evaluated-first.f64')),0,'Immutable1258 default endpoint');
   assert.equal(Buffer.compare(bytes(wingChanged.worldTriangles),readFileSync(process.argv[8]+'/dragon-wing-phase.f64')),0,'Entire prior1258 wing alternate buffer');
  }
+ if(process.argv[9]){
+  const saved=JSON.parse(readFileSync(process.argv[9]+'/dragon-evaluation.json','utf8'));
+  for(const p of ['src/dragon/dragon.js','src/dragon/anatomy.js','src/dragon/parts.js'])
+   assert.equal(createHash('sha256').update(execFileSync('git',['-C',root,'show','55880b1:'+p])).digest('hex'),saved.sourceSha256[p]);
+  for(const [name,data]of [['dragon-evaluated-first',b.worldTriangles],['dragon-wing-phase',wingChanged.worldTriangles],['dragon-legs-supported',fittedWorld]])
+   assert.equal(Buffer.compare(bytes(data),readFileSync(process.argv[9]+'/'+name+'.f64')),0,'Immutable55880b1 '+name);
+  const priorLeg=readFileSync(process.argv[9]+'/dragon-leg-controls.f64');
+  for(const mesh of capture.metadata.meshes.filter(m=>!['toe-recomputed','foot-claw-recomputed'].includes(m.ownership))){
+   const lo=mesh.firstTriangle*9*8,hi=lo+mesh.triangleCount*9*8;
+   assert.equal(Buffer.compare(bytes(legChanged.value.worldTriangles).subarray(lo,hi),priorLeg.subarray(lo,hi)),0,'Preserved55880b1 leg alternate range '+mesh.name);
+  }
+ }
  const phase=capture.metadata.controls.flapPhase;
  d.flight.input.turn=-1;d.flight.flapBurst();
  collision.beginStep(d.flight);d.update(h,{captureEvaluation:true});
@@ -368,6 +405,7 @@ const appended=String.raw`
  const coarseWorld=coarseCapture.evaluate().worldTriangles;
  worldEqual(coarseWorld,actorTriangles(coarse.group),'Coarse finger sampling must also preserve its normal caller');
  worldEqual(coarseCapture.evaluate().worldTriangles,coarseWorld);
+ const coarseFeet=legEvaluation(coarseCapture);assertFeetAttributes(coarseFeet,coarse);
  d.rig.j.legs[0].joints[1].x+=.7;
  d._legOptsForeFine.flatten[15]=.9;
  const legsOwned=legEvaluation(capture);
@@ -375,8 +413,25 @@ const appended=String.raw`
  for(const [name,geometry]of legDefault.geometries)
   for(const k of Object.keys(geometry.attributes))
    worldEqual(legsOwned.geometries.get(name).attributes[k].array,geometry.attributes[k].array,'Owned leg attribute '+name+'/'+k);
- for(const group of [legDefault,legChanged,fitted,legsOwned])
-  for(const geometry of group.geometries.values())geometry.dispose();
+ d._toeOptsFore.radii[2]*=1.5;
+ for(const leg of d.rig.j.legs)for(const claw of leg.claws){
+  claw.pos.y+=.3;claw.quat.set(0,0,0,1);
+ }
+ for(const node of d.legs.flatMap(l=>l.claws)){
+  const pos=node.geometry.attributes.position;pos.setX(0,pos.getX(0)+.4);
+  node.geometry.index.setX(0,(node.geometry.index.getX(0)+1)%pos.count);
+  node.position.set(5,6,7);node.scale.setScalar(2);node.quaternion.set(0,0,0,1);
+ }
+ const feetOwned=legEvaluation(capture);
+ worldEqual(feetOwned.value.worldTriangles,b.worldTriangles,'Toe profiles and foot-claw local geometry/transforms must be owned');
+ for(const kind of ['toes','footClaws'])for(const [name,geometry]of legDefault[kind]){
+  const owned=feetOwned[kind].get(name);
+  for(const k of Object.keys(geometry.attributes))
+   worldEqual(owned.attributes[k].array,geometry.attributes[k].array,'Owned foot attribute '+name+'/'+k);
+  worldEqual(owned.index.array,geometry.index.array,'Owned foot index '+name);
+ }
+ for(const group of [legDefault,legChanged,fitted,legsOwned,coarseFeet,feetOwned])
+  for(const geometry of [...group.geometries.values(),...group.toes.values(),...group.footClaws.values()])geometry.dispose();
  const sha=data=>createHash('sha256').update(Buffer.from(data.buffer,data.byteOffset,data.byteLength)).digest('hex');
  const report={status:'DRAGON_CAPTURED_ENDPOINT_CALLER_INTEGRATION_PASS',
   referenceParity:reference?'IMMUTABLE184621_EXACT':'NOT_REQUESTED',
@@ -385,9 +440,12 @@ const appended=String.raw`
   prior3dParity:process.argv[6]?'IMMUTABLE3D50930_EXACT':'NOT_REQUESTED',
   priorD238Parity:process.argv[7]?'IMMUTABLED238D6A_EXACT':'NOT_REQUESTED',
   prior1258Parity:process.argv[8]?'IMMUTABLE1258A4C_EXACT':'NOT_REQUESTED',
+  prior5588Parity:process.argv[9]?'IMMUTABLE55880B1_EXACT':'NOT_REQUESTED',
   firstSha256:sha(b.worldTriangles),secondSha256:sha(capture.evaluate().worldTriangles),
   triangles:capture.metadata.triangleCount,meshes:70,recomputedMembranes:4,
-  recomputedFingers:8,recomputedLeading:2,recomputedTendons:2,recomputedWingClaws:10,recomputedLegs:4,ownedOtherSnapshots:40,
+  recomputedFingers:8,recomputedLeading:2,recomputedTendons:2,recomputedWingClaws:10,recomputedLegs:4,recomputedToes:12,recomputedFootClaws:12,ownedOtherSnapshots:16,
+  feet:{toeMeshes:12,footClawMeshes:12,nearAndCoarseDefaultExact:true,
+   realCallerWorldAndAttributesExact:true,supportedDefaultExact:true,inputsProfilesGeometryOwned:true},
   legs:{controls:legControls,changedMeshes:changedLegs,sha256:sha(legChanged.value.worldTriangles),
    realCallerRangesAndAttributesExact:true,positiveHistory:true,repeatExact:true,inputsOwned:true,
    fittedDefaultExact:true,supportResidual,activeSupportOverrideRejected:true,supportReplay:false},
@@ -404,9 +462,9 @@ const appended=String.raw`
   nextPhase:{before:phase,after:nextCapture.metadata.controls.flapPhase,
    sha256:sha(next.worldTriangles),acceptedExact:true,envelope:changedEnvelope},
   sourceSha256:Object.fromEntries(['src/dragon/dragon.js','src/dragon/anatomy.js','src/dragon/parts.js'].map(p=>[p,createHash('sha256').update(readFileSync(root+'/'+p)).digest('hex')])),
-  remainingOwnershipGaps:['40 other meshes remain owned accepted snapshots, not procedural replay',
+  remainingOwnershipGaps:['16 body/crest/head meshes remain owned accepted snapshots, not procedural replay',
    'Root/parent transforms are captured endpoint transforms, not flight integration',
-   'Leg tubes default to owned post-support joints; legControls uses existing detached rig only with inactive support',
+   'Leg/toe/foot writers default to owned post-support inputs; legControls uses existing detached rig only with inactive support',
    'Support/landing fitting, root settling, terrain queries and flight integration remain live-only',
    'Finger control alternatives do not update membranes, leading bones, claws or the rest of the actor',
    'wingControls updates fingers, membranes, leading bones, tendons and wing claws, not body/head/limb families',
