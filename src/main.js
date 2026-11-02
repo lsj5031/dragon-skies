@@ -8,6 +8,7 @@ import { createRocks, createSurf } from './world/rocks.js';
 import { createMap } from './world/map.js';
 import { createLandmarks } from './world/landmarks.js';
 import { createCollision } from './world/collision.js';
+import { createSubjectCamera } from './world/subject-camera.js';
 import { createEggs } from './world/eggs.js';
 import { createHud } from './ui/hud.js';
 import { createActions } from './dragon/actions.js';
@@ -94,6 +95,9 @@ orbit.maxDistance = 400;
 orbit.enabled = false;
 
 const Y_AXIS = new THREE.Vector3(0, 1, 0);
+const subjectCamera = params.get('subjectCamera') === 'posed' ? createSubjectCamera({
+  camera, sources: [map.group, marks.group, rocks.mesh],
+}) : null;
 const camRig = {
   mode: params.get('cam') ?? 'cinematic',
   pos: new THREE.Vector3(0, 26, -44),
@@ -107,6 +111,7 @@ const camRig = {
 /** put the cinematic rig straight behind the dragon, no spring travel */
 function snapCamera() {
   if (!dragon) return;
+  subjectCamera?.reset();
   const st = dragon.state;
   const q = new THREE.Quaternion().setFromAxisAngle(Y_AXIS, st.heading ?? 0);
   const back = 9.0 + (st.speed ?? 0) * 0.28;
@@ -125,9 +130,10 @@ function updateCamera(dt, dragon) {
   const cam = camRig;
   cam.t += dt;
 
-  if (cam.mode === 'manual') return;
+  if (cam.mode === 'manual') { subjectCamera?.reset(); return; }
 
   if (cam.mode === 'head') {
+    subjectCamera?.reset();
     // Close-up on the skull while the animal flies. The rig is locked to the
     // head's own transform, so a banking turn swings the camera with it, and
     // sits in the front hemisphere where the neck and wings can't clip it.
@@ -162,6 +168,7 @@ function updateCamera(dt, dragon) {
   }
 
   if (cam.mode === 'orbit') {
+    subjectCamera?.reset();
     orbit.enabled = true;
     if (dragon) orbit.target.lerp(dragon.state.position, 1 - Math.pow(0.02, dt));
     orbit.update();
@@ -246,6 +253,9 @@ function updateCamera(dt, dragon) {
   const roll = dragon ? -dragon.state.roll * 0.08 : 0;
   camera.rotateZ(roll + Math.sin(cam.t * 0.19) * 0.012);
   if (bounds && !bounds.isEmpty()) {
+    if (subjectCamera) subjectCamera.update({ group: dragon.instance.group, bounds, target: cam.look, dt,
+      roll: roll + Math.sin(cam.t * .19) * .012 });
+    else {
     const corners = [];
     for (const x of [bounds.min.x, bounds.max.x])
       for (const y of [bounds.min.y, bounds.max.y])
@@ -298,6 +308,7 @@ function updateCamera(dt, dragon) {
         camera.position.lerpVectors(previous, camera.position, 60 * dt / lensTravel);
       camera.lookAt(cam.look);
       camera.rotateZ(roll + Math.sin(cam.t * 0.19) * 0.012);
+    }
     }
     cam.pos.copy(camera.position);
   }
