@@ -1,0 +1,10 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="icon" href="data:,"><title>Authored forest runtime evaluation</title>
+<style>body{margin:0;background:#64717e;color:#fff;font:14px system-ui}canvas{display:block;width:100vw;height:100vh}aside{position:fixed;top:12px;left:12px;max-width:760px;padding:12px;background:#17201de8}button,select{font:inherit;margin:3px;padding:5px}p{margin:5px 0}#status{white-space:pre-wrap}</style></head>
+<body><canvas id="scene"></canvas><aside><strong>Authored Pine Forest, non-game evaluation sample</strong>
+<p>Default OFF. No gameplay terrain/collision integration. Export fidelity under evaluation, no CG acceptance.</p>
+<button id="load">Load local 210 MB derivative</button><button id="toggle">Hide / show scene</button><button id="dragon">Show baseline dragon</button><button id="dispose">Dispose scene</button>
+<label><input id="volume" type="checkbox">Diagnostic: exclude unsupported fog-volume mesh</label>
+<button id="subset">Load bounded authored viewport proxies (not full-quality trees)</button>
+<select id="view"><option>orbit</option><option>ground</option><option>above</option></select><span id="status">OFF, no GLB request</span></aside>
+<script type="module" src="./forestscene-runtime.js"></script></body></html>
