@@ -44,7 +44,7 @@ export function rockAnchors100(rocks,height){
   return anchors;
 }
 
-export function createCover100({fern,terrain,rocks,group,state,resources,placements101=null}){
+export function createCover100({fern,terrain,rocks,group,state,resources,placements101=null,assemblyName=null,meshPrefix=null}){
   const height=triangleSampler97(terrain),anchors=placements101?[]:rockAnchors100(rocks,height),placements=placements101??coverPlacements100(anchors);
   const sources=fern.children.filter(o=>o.isMesh),depths=new Map(),batches=new Map(),v=new THREE.Vector3(),up=new THREE.Vector3(0,1,0);
   if(sources.length!==4)throw Error('Cover100 requires four original Fern02 variants');
@@ -72,14 +72,14 @@ export function createCover100({fern,terrain,rocks,group,state,resources,placeme
     triangles+=variants[placement.variant].triangles;sourceSurfaceAreaSquareMeters+=sourceAreas[placement.variant]*placement.scale**2;
   }
   if(triangles>=(placements101?1200000:428660)||maxHeight>.7||maxContactGap>.00005)throw Error('Cover exceeds alpha/height/original-triangle contact limit '+JSON.stringify({triangles,maxHeight,maxContactGap}));
-  const assembly=new THREE.Group();assembly.name=placements101?'woodland101-connected-low-cover':'woodland100-native-low-cover';group.add(assembly);
+  const assembly=new THREE.Group();assembly.name=assemblyName??(placements101?'woodland101-connected-low-cover':'woodland100-native-low-cover');group.add(assembly);
   for(const [key,{source,matrices}] of batches){
     const m=source.material;
     if(!depths.has(m)){
       const d=new THREE.MeshDepthMaterial({depthPacking:THREE.RGBADepthPacking,map:m.map,alphaMap:m.alphaMap,alphaTest:m.alphaTest,side:m.side});
       depths.set(m,d);resources.add(d);
     }
-    const mesh=new THREE.InstancedMesh(source.geometry,m,matrices.length);mesh.name=(placements101?'woodland101-cover-':'woodland100-cover-')+key;
+    const mesh=new THREE.InstancedMesh(source.geometry,m,matrices.length);mesh.name=(meshPrefix??(placements101?'woodland101-cover-':'woodland100-cover-'))+key;
     matrices.forEach((m,i)=>mesh.setMatrixAt(i,m));mesh.instanceMatrix.needsUpdate=true;mesh.customDepthMaterial=depths.get(m);mesh.castShadow=mesh.receiveShadow=true;
     mesh.computeBoundingBox();mesh.computeBoundingSphere();assembly.add(mesh);resources.add(mesh);
   }
