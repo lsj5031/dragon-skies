@@ -1732,8 +1732,8 @@ export class Dragon {
 
   /**
    * After update(dt, { captureEvaluation: true }) and caller acceptance, capture
-   * an owned endpoint evaluator. Membranes are recomputed; other meshes are
-   * accepted-geometry snapshots, NOT a flight/support replay or intra-tick path.
+   * an owned endpoint evaluator. Membranes and wing fingers are recomputed;
+   * other meshes are snapshots, NOT a flight/support replay or intra-tick path.
    */
   captureEvaluation() {
     const pose = this._poseEvaluation;
@@ -1753,12 +1753,14 @@ export class Dragon {
     this.group.traverseVisible(node => {
       if (!node.isMesh) return;
       const geometry = node.geometry, evaluate = pose.membranes.get(geometry);
-      const position = evaluate ? null : geometry.attributes.position.clone();
+      const finger = pose.fingers.get(geometry);
+      const position = evaluate || finger ? null : geometry.attributes.position.clone();
       const index = geometry.index?.clone() ?? null, matrix = matrixFor(node);
       const count = (index?.count ?? geometry.attributes.position.count) / 3;
-      records.push({ evaluate, position, index, matrix, name: node.name });
+      records.push({ evaluate, finger, position, index, matrix, name: node.name });
       meshes.push(Object.freeze({ name: node.name, firstTriangle: triangleCount,
-        triangleCount: count, ownership: evaluate ? 'membrane-recomputed' : 'accepted-snapshot',
+        triangleCount: count, ownership: evaluate ? 'membrane-recomputed'
+          : finger ? 'finger-recomputed' : 'accepted-snapshot',
         matrixWorld: Object.freeze(matrix.elements.slice()) }));
       triangleCount += count;
     });
@@ -1766,14 +1768,24 @@ export class Dragon {
       rootPosition: Object.freeze(this.flight.position.toArray()),
       rootQuaternion: Object.freeze(this.flight.quaternion.toArray()),
       meshes: Object.freeze(meshes), triangleCount,
-      scope: 'Captured endpoint inputs: membrane evaluation, non-membrane geometry snapshots; no trajectory' });
-    // Overrides are membrane options keyed by captured mesh name, not a replay
-    // of flight controls, rib pose, support, or the non-membrane meshes.
-    return Object.freeze({ metadata, evaluate(membraneOptions = {}) {
+      scope: 'Captured endpoint inputs: membrane/finger evaluation, other geometry snapshots; no trajectory' });
+    // First argument overrides named membrane options; the second may override
+    // kinematic controls for fingers only. Neither is a whole-actor replay.
+    return Object.freeze({ metadata, evaluate(membraneOptions = {}, options = {}) {
+      for (const key of Object.keys(membraneOptions)) {
+        if (!records.some(r => r.evaluate && r.name === key))
+          throw new TypeError(`Expected a captured membrane mesh name, not whole-actor control: ${key}`);
+      }
+      for (const key of Object.keys(options)) {
+        if (key !== 'fingerControls') throw new TypeError(`Only scoped fingerControls are supported: ${key}`);
+      }
+      const fingerPose = pose.rigEvaluation(options.fingerControls);
       const worldTriangles = new Float64Array(triangleCount * 9), v = new THREE.Vector3();
       let at = 0;
       for (const record of records) {
-        const geometry = record.evaluate?.(membraneOptions[record.name]);
+        const geometry = record.finger
+          ? evaluateFinger(record.finger, fingerPose.wings[record.finger.side])
+          : record.evaluate?.(membraneOptions[record.name]);
         const position = geometry?.attributes.position ?? record.position;
         const index = geometry ? geometry.index : record.index;
         for (let i = 0; i < (index?.count ?? position.count); i++) {
@@ -1869,7 +1881,8 @@ export class Dragon {
 
   _applyPose(dt, captureEvaluation = false) {
     this._poseEvaluation = null;
-    const captured = captureEvaluation ? { membranes: new Map(), time: this.flight.t, dt,
+    const captured = captureEvaluation ? { membranes: new Map(), fingers: new Map(),
+      rigEvaluation: this.rig.captureEvaluation(this.flight.controls, this.flight.t), time: this.flight.t, dt,
       controls: Object.freeze({ ...this.flight.controls }) } : null;
     const state = this.flight.state ?? { position: this.flight.position, quaternion: this.flight.quaternion, speed: this.flight.speed };
     const j = this.rig.pose(this.flight.controls, this.flight.t);
@@ -2032,14 +2045,20 @@ export class Dragon {
             stripe: _FINGER_STRIPE_COARSE,
           });
       for (let f = 0; f < 4; f++) {
-        liftInto(jw.wrist, _fingerCtrl4[0]);
-        liftInto(jw.fingers[f + 1][1], _fingerCtrl4[1]);
-        liftInto(jw.fingers[f + 1][2], _fingerCtrl4[2]);
-        liftInto(jw.fingers[f + 1][3], _fingerCtrl4[3]);
-        const pts = fine
-          ? sampleSegments(_fingerCtrl4, _FINGER_SEG_STEPS, 0.28, _fingerPts11)
-          : resample(_fingerCtrl4, 5, _fingerPts5);
+        const pts = fingerPath(jw, f, fine, nrm, _fingerCtrl4, fine ? _fingerPts11 : _fingerPts5);
         w.fingers[f].set(pts, fingerOpts);
+        if (captured) {
+          const tube = w.fingers[f];
+          captured.fingers.set(tube.geometry, {
+            side: s, finger: f, fine,
+            layout: { rings: tube.rings, sides: tube.sides, name: tube.name,
+              capStart: tube.capStart, capEnd: tube.capEnd },
+            options: { radii: fingerOpts.radii.slice(), radiiY: fingerOpts.radiiY.slice(),
+              top: fingerOpts.top.clone(), side: fingerOpts.side.clone(),
+              belly: fingerOpts.belly.clone(), stripe: fingerOpts.stripe.slice() },
+            uv: tube.geometry.attributes.uv.clone(), index: tube.geometry.index.clone(),
+          });
+        }
       }
 
       // membrane
@@ -2211,18 +2230,40 @@ export class Dragon {
 
   /** mean up-normal of a wing, used to keep the bones on the top surface */
   _wingNormal(jw) {
-    const span = _wnSpan.subVectors(jw.wrist, jw.shoulder).normalize();
-    const chord = _wnChord.subVectors(jw.fingers[1][3], jw.wrist).normalize();
-    const n = _wnOut.crossVectors(span, chord);
-    if (n.lengthSq() < 1e-8) n.set(0, 1, 0);
-    n.normalize();
-    if (n.y < 0) n.negate();
-    return n;
+    return wingNormal(jw);
   }
 
   get state() { return this.flight.state ?? { position: this.flight.position, quaternion: this.flight.quaternion, speed: this.flight.speed, roll: this.flight.roll, pitch: this.flight.pitch }; }
   flapBurst() { this.flight.flapBurst(); }
   newMood() { this.flight.reseed(this.flight.seed + 3.77); }
+}
+
+function wingNormal(jw) {
+  const span = _wnSpan.subVectors(jw.wrist, jw.shoulder).normalize();
+  const chord = _wnChord.subVectors(jw.fingers[1][3], jw.wrist).normalize();
+  const n = _wnOut.crossVectors(span, chord);
+  if (n.lengthSq() < 1e-8) n.set(0, 1, 0);
+  n.normalize();
+  if (n.y < 0) n.negate();
+  return n;
+}
+
+function fingerPath(jw, finger, fine, normal, control, out) {
+  control[0].copy(jw.wrist).addScaledVector(normal, 0.008);
+  for (let k = 1; k < 4; k++)
+    control[k].copy(jw.fingers[finger + 1][k]).addScaledVector(normal, 0.008);
+  return fine ? sampleSegments(control, _FINGER_SEG_STEPS, 0.28, out)
+    : resample(control, 5, out);
+}
+
+function evaluateFinger(captured, wing) {
+  const tube = new Tube(captured.layout);
+  tube.geometry.setAttribute('uv', captured.uv.clone());
+  tube.geometry.setIndex(captured.index.clone());
+  const control = Array.from({ length: 4 }, () => new THREE.Vector3());
+  const points = fingerPath(wing, captured.finger, captured.fine, wingNormal(wing), control, []);
+  tube.set(points, captured.options);
+  return tube.geometry;
 }
 
 function retractArmRoot(geometry, totalCols, spans) {

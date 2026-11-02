@@ -154,6 +154,21 @@ export class DragonRig {
     this.neckPitchSum = 0;
   }
 
+  /** Detached kinematics only: no flight integration or loaded support fitting. */
+  captureEvaluation(c, t) {
+    const lod = this.lod, controls = { ...c };
+    const profile = this.prof ? { radii: this.prof.radii.slice(), radiiY: this.prof.radiiY.slice() } : null;
+    return (overrides = {}) => {
+      for (const [key, value] of Object.entries(overrides)) {
+        if (!Object.hasOwn(controls, key) || !Number.isFinite(value))
+          throw new TypeError(`Unsupported rig control: ${key}`);
+      }
+      const rig = new DragonRig({ lod });
+      if (profile) rig.prof = { radii: profile.radii.slice(), radiiY: profile.radiiY.slice() };
+      return rig.pose({ ...controls, ...overrides }, t);
+    };
+  }
+
   /**
    * @param {object} c controls (see flight.js) — all values already smoothed
    * @param {number} t simulation time, used for the idle micro-motion
