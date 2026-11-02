@@ -682,51 +682,19 @@ export function buildHead(skinMat = MAT.skinHead(), hornMat = MAT.horn()) {
     cavRadiiX.push(THREE.MathUtils.lerp(cavBaseRX[a], cavBaseRX[a + 1], t));
   }
   const cav = new Tube({ rings: cavZ.length, sides: 24, name: 'mouth', capStart: true, capEnd: true });
-  const computeCavFrame = (jawAngle) => {
-    const ca = Math.cos(jawAngle), sa = Math.sin(jawAngle);
-    const pts = [], ry = [];
-    for (let idx = 0; idx < cavZ.length; idx++) {
-      const z = cavZ[idx];
-      const zLoc = Math.max(0, z - 0.140);
-      const yTop = biteAt(z) + cavRoofLift[idx];
-      const yJawTopLocal = sampleTable(JAW, zLoc, 1) - cavFloorDrop[idx];
-      const yFloorWorld = JAW_PIVOT_Y + yJawTopLocal * ca - zLoc * sa;
-      const yBotRaw = THREE.MathUtils.lerp(yFloorWorld, biteAt(z) + 0.004, cavFrontPinch[idx]);
-      const yBot = Math.min(yBotRaw, yTop - 0.014);
-      pts.push(new THREE.Vector3(0, 0.5 * (yTop + yBot), z));
-      ry.push(0.5 * (yTop - yBot));
-    }
-    return { pts, ry };
-  };
-  const initCav = computeCavFrame(0.200);
+  const cavityInputs = { cavZ, cavRoofLift, cavFloorDrop, cavFrontPinch, cavRadiiX,
+    sides: cav.sides, capStartAt: cav.capStartAt, capEndAt: cav.capEndAt,
+    positionCount: cav.geometry.attributes.position.count };
+  const initCav = cavityFrame(cavityInputs, 0.200);
   cav.set(initCav.pts, {
     radii: cavRadiiX,
     radiiY: initCav.ry,
     top: C('#4c1714'), side: C('#63201c'), belly: C('#38100e'),
     stripe: new Array(cavZ.length).fill(0.12),
   });
-  const makeOralCavityUpdater = (posAttr) => {
-    if (!posAttr || posAttr.count !== cav.geometry.attributes.position.count) return null;
-    let lastCavAngle = 0.200;
-    return (jawAngle) => {
-      if (Math.abs(jawAngle - lastCavAngle) < 1e-4) return;
-      lastCavAngle = jawAngle;
-      const { pts, ry } = computeCavFrame(jawAngle);
-      const sides = cav.sides;
-      for (let i = 0; i < cavZ.length; i++) {
-        const z = cavZ[i], cy = pts[i].y, rY = ry[i], rX = cavRadiiX[i];
-        for (let j = 0; j < sides; j++) {
-          const th = (j / sides) * Math.PI * 2;
-          const idx = i * sides + j;
-          posAttr.setXYZ(idx, Math.sin(th) * rX, cy + Math.cos(th) * rY, z);
-        }
-      }
-      if (cav.capStartAt >= 0) posAttr.setXYZ(cav.capStartAt, 0, pts[0].y, cavZ[0]);
-      if (cav.capEndAt >= 0) posAttr.setXYZ(cav.capEndAt, 0, pts.at(-1).y, cavZ.at(-1));
-      posAttr.needsUpdate = true;
-    };
-  };
-  const updateCavity = makeOralCavityUpdater(cav.geometry.attributes.position);
+  const cavityState = { lastCavAngle: 0.200 };
+  const makeOralCavityUpdater = posAttr => makeCavityUpdater(posAttr, cavityInputs);
+  const updateCavity = makeCavityUpdater(cav.geometry.attributes.position, cavityInputs, cavityState);
   const mouthMesh = new THREE.Mesh(cav.geometry, createCgMouthMaterial());
   mouthMesh.name = 'mouth';
   mouthMesh.frustumCulled = false;
@@ -793,32 +761,9 @@ export function buildHead(skinMat = MAT.skinHead(), hornMat = MAT.horn()) {
   cheekMesh.name = 'commissures';
   cheekMesh.frustumCulled = false;
   g.add(cheekMesh);
-  const jawPoint = new THREE.Vector3(), tissuePoint = new THREE.Vector3(), tissueNormal = new THREE.Vector3();
   const updateOralCavity = angle => {
     updateCavity(angle);
-    const ca = Math.cos(angle), sa = Math.sin(angle);
-    cheekAnchors.forEach(({ upper, lower, side, u }, r) => {
-      jawPoint.set(lower.x, JAW_PIVOT_Y + lower.y * ca - lower.z * sa,
-        0.14 + lower.y * sa + lower.z * ca);
-      for (let c = 0; c < cheekCols; c++) {
-        const v = c / (cheekCols - 1);
-        tissuePoint.copy(upper).lerp(jawPoint, v);
-        tissuePoint.x += side * 0.002 * Math.sin(v * Math.PI) * Math.sin(u * Math.PI);
-        // Round the free mouth corner back toward the hinge, without
-        // extending its attachment across the cheek or covering the jaw.
-        const corner = smoothstep(0.55, 1, u) * Math.sin(v * Math.PI);
-        tissuePoint.z -= 0.022 * corner;
-        tissuePoint.x -= side * 0.006 * corner;
-        cheekPos.setXYZ(r * cheekCols + c, tissuePoint.x, tissuePoint.y, tissuePoint.z);
-      }
-    });
-    cheekPos.needsUpdate = true;
-    cheekGeo.computeVertexNormals();
-    cheekAnchors.forEach(({ upperNormal, lowerNormal }, r) => {
-      cheekGeo.attributes.normal.setXYZ(r * cheekCols, upperNormal.x, upperNormal.y, upperNormal.z);
-      tissueNormal.set(lowerNormal.x, lowerNormal.y * ca - lowerNormal.z * sa, lowerNormal.y * sa + lowerNormal.z * ca);
-      cheekGeo.attributes.normal.setXYZ(r * cheekCols + cheekCols - 1, tissueNormal.x, tissueNormal.y, tissueNormal.z);
-    });
+    writeCommissures(cheekGeo, cheekAnchors, cheekCols, angle);
   };
   updateOralCavity(0.2);
 
@@ -1246,7 +1191,10 @@ export function buildHead(skinMat = MAT.skinHead(), hornMat = MAT.horn()) {
   // lower jaw should have been
   g.add(jawPivot);
 
-  return { group: g, jawPivot, updateOralCavity, makeOralCavityUpdater, skull: skull.geometry, skullSides: skull.sides,
+  return { group: g, jawPivot, updateOralCavity, makeOralCavityUpdater,
+    oralWriter: { inputs: { cavity: cavityInputs, anchors: cheekAnchors, cheekCols }, state: cavityState,
+      mouth: cav.geometry, commissures: cheekGeo },
+    skull: skull.geometry, skullSides: skull.sides,
     neckRing: stations.findIndex(s => Math.abs(s[0] + 0.02) < 1e-6) };
 }
 
@@ -1311,6 +1259,7 @@ export class Dragon {
     this.jawPivot = head.jawPivot;
     this._updateOralCavity = head.updateOralCavity;
     this._makeOralCavityUpdater = head.makeOralCavityUpdater;
+    this._oralWriter = head.oralWriter;
     this.headAssetStatus = 'procedural';
     this.headAssetUrl = null;
     this.headAssetError = null;
@@ -1732,8 +1681,8 @@ export class Dragon {
 
   /**
    * After update(dt, { captureEvaluation: true }) and caller acceptance, capture
-   * an owned endpoint evaluator. Wing and leg/toe/foot writers are reevaluated;
-   * other meshes are snapshots, NOT a flight/support replay or intra-tick path.
+   * an owned endpoint evaluator. Wing, limb and jaw articulation writers are
+   * reevaluated; other meshes are snapshots, NOT flight/support/intra-tick replay.
    */
   captureEvaluation() {
     const pose = this._poseEvaluation;
@@ -1756,12 +1705,19 @@ export class Dragon {
       const tube = pose.tubes.get(geometry);
       const claw = pose.claws.has(node) ? { ...pose.claws.get(node), name: node.name,
         geometry: geometry.clone(), parentMatrix: matrixFor(node.parent) } : null;
-      const position = evaluate || tube || claw ? null : geometry.attributes.position.clone();
+      const oral = pose.oral?.names.get(geometry);
+      const jaw = this.headAssetStatus === 'procedural' && node.parent === this.jawPivot ? {
+        name: node.name, geometry: geometry.clone(),
+        localMatrix: new THREE.Matrix4().compose(node.position, node.quaternion, node.scale),
+        pivotPosition: this.jawPivot.position.clone(), pivotRotation: this.jawPivot.rotation.clone(),
+        pivotScale: this.jawPivot.scale.clone(), parentMatrix: matrixFor(this.jawPivot.parent) } : null;
+      const position = evaluate || tube || claw || jaw || oral ? null : geometry.attributes.position.clone();
       const index = geometry.index?.clone() ?? null, matrix = matrixFor(node);
       const count = (index?.count ?? geometry.attributes.position.count) / 3;
-      records.push({ evaluate, membrane, tube, claw, position, index, matrix, name: node.name });
+      records.push({ evaluate, membrane, tube, claw, jaw, oral, position, index, matrix, name: node.name });
       meshes.push(Object.freeze({ name: node.name, firstTriangle: triangleCount,
         triangleCount: count, ownership: evaluate ? 'membrane-recomputed'
+          : oral ? 'oral-recomputed' : jaw ? 'jaw-rigid-recomputed'
           : tube ? `${tube.kind}-recomputed` : claw ? (claw.kind === 'foot' ? 'foot-claw-recomputed' : 'wing-claw-recomputed') : 'accepted-snapshot',
         matrixWorld: Object.freeze(matrix.elements.slice()) }));
       triangleCount += count;
@@ -1771,7 +1727,7 @@ export class Dragon {
       rootPosition: Object.freeze(this.flight.position.toArray()),
       rootQuaternion: Object.freeze(this.flight.quaternion.toArray()),
       meshes: Object.freeze(meshes), triangleCount,
-      scope: 'Wing evaluation and leg/toe/foot writers from owned post-support inputs; other snapshots, no support/root replay' });
+      scope: 'Wing, limb and six-mesh jaw articulation from owned inputs; other snapshots, no support/root replay' });
     // First argument overrides named membrane options. Scoped wingControls uses
     // one pose for membranes, wing tubes and claws; fingerControls remains finger-only.
     return Object.freeze({ metadata, evaluate(membraneOptions = {}, options = {}) {
@@ -1780,8 +1736,17 @@ export class Dragon {
           throw new TypeError(`Expected a captured membrane mesh name, not whole-actor control: ${key}`);
       }
       for (const key of Object.keys(options)) {
-        if (!['fingerControls', 'wingControls', 'legControls'].includes(key))
-          throw new TypeError(`Only scoped fingerControls, wingControls or legControls are supported: ${key}`);
+        if (!['fingerControls', 'wingControls', 'legControls', 'jawControls'].includes(key))
+          throw new TypeError(`Only scoped fingerControls, wingControls, legControls or jawControls are supported: ${key}`);
+      }
+      if (options.jawControls !== undefined) {
+        if (!options.jawControls || typeof options.jawControls !== 'object' || Array.isArray(options.jawControls))
+          throw new TypeError('jawControls must be a controls object');
+        if (!pose.oral) throw new TypeError('Jaw controls require the procedural oral articulation family');
+        if (options.legControls || options.wingControls || options.fingerControls || Object.keys(membraneOptions).length)
+          throw new TypeError('jawControls cannot be mixed with other scoped overrides');
+        for (const key of Object.keys(options.jawControls))
+          if (key !== 'jaw') throw new TypeError(`Unsupported scoped jaw control: ${key}`);
       }
       if (options.legControls !== undefined) {
         if (!options.legControls || typeof options.legControls !== 'object' || Array.isArray(options.legControls))
@@ -1814,12 +1779,15 @@ export class Dragon {
         writeArmOptions(arm, wing, fan, folded);
         return [Membrane.captureTarget(wing.ribPoints, fan), Membrane.captureTarget(wing.armRibs, arm)];
       }) : null;
+      const jawValue = options.jawControls ? pose.rigEvaluation(options.jawControls).jaw : pose.controls.jaw;
+      const oralGeometries = pose.oral?.evaluate(jawAngle(jawValue));
       const worldTriangles = new Float64Array(triangleCount * 9), v = new THREE.Vector3();
       let at = 0;
       for (const record of records) {
         const claw = record.claw ? evaluateClaw(record.claw, record.claw.kind === 'foot'
           ? legPose?.legs[record.claw.leg] ?? record.claw.inputs : basePose.wings[record.claw.side]) : null;
-        const geometry = claw?.geometry ?? (record.tube
+        const jaw = record.jaw ? evaluateJaw(record.jaw, jawValue) : null;
+        const geometry = jaw?.geometry ?? (record.oral ? oralGeometries[record.oral] : null) ?? claw?.geometry ?? (record.tube
           ? record.tube.kind === 'leg'
             ? evaluateLegTube(record.tube, legPose?.legs[record.tube.leg].joints ?? record.tube.joints)
             : record.tube.kind === 'toe'
@@ -1830,7 +1798,7 @@ export class Dragon {
             targets?.[record.membrane.side][record.membrane.arm ? 1 : 0]));
         const position = geometry?.attributes.position ?? record.position;
         const index = geometry ? geometry.index : record.index;
-        const matrix = claw?.matrix ?? record.matrix;
+        const matrix = jaw?.matrix ?? claw?.matrix ?? record.matrix;
         for (let i = 0; i < (index?.count ?? position.count); i++) {
           v.fromBufferAttribute(position, index ? index.getX(i) : i).applyMatrix4(matrix);
           worldTriangles[at++] = v.x; worldTriangles[at++] = v.y; worldTriangles[at++] = v.z;
@@ -2015,7 +1983,10 @@ export class Dragon {
     // ---------------------------------------------------------- head
     this.headGroup.position.copy(j.head.pos);
     this.headGroup.quaternion.copy(j.head.quat);
-    this.jawPivot.rotation.x = 0.200 + Math.max(0, j.jaw - 0.25) * 0.72;
+    if (captured && this.headAssetStatus === 'procedural') captured.oral = {
+      evaluate: captureOralEvaluation(this._oralWriter),
+      names: new Map([[this._oralWriter.mouth, 'mouth'], [this._oralWriter.commissures, 'commissures']]) };
+    writeJawPose(this.jawPivot, j.jaw);
     this._updateOralCavity?.(this.jawPivot.rotation.x);
 
     // ---------------------------------------------------------- wings
@@ -2328,6 +2299,113 @@ function legPath(joints, leg, fine, control, out) {
   return sampleSegments(control, _LEG_SEG_STEPS, 0.24, out);
 }
 
+function cavityFrame(inputs, jawAngle) {
+  const { cavZ, cavRoofLift, cavFloorDrop, cavFrontPinch } = inputs;
+  const ca = Math.cos(jawAngle), sa = Math.sin(jawAngle);
+  const pts = [], ry = [];
+  for (let idx = 0; idx < cavZ.length; idx++) {
+    const z = cavZ[idx];
+    const zLoc = Math.max(0, z - 0.140);
+    const yTop = biteAt(z) + cavRoofLift[idx];
+    const yJawTopLocal = sampleTable(JAW, zLoc, 1) - cavFloorDrop[idx];
+    const yFloorWorld = JAW_PIVOT_Y + yJawTopLocal * ca - zLoc * sa;
+    const yBotRaw = THREE.MathUtils.lerp(yFloorWorld, biteAt(z) + 0.004, cavFrontPinch[idx]);
+    const yBot = Math.min(yBotRaw, yTop - 0.014);
+    pts.push(new THREE.Vector3(0, 0.5 * (yTop + yBot), z));
+    ry.push(0.5 * (yTop - yBot));
+  }
+  return { pts, ry };
+}
+
+function makeCavityUpdater(posAttr, inputs, state = { lastCavAngle: 0.200 }) {
+  const { cavZ, cavRadiiX } = inputs;
+  if (!posAttr || posAttr.count !== inputs.positionCount) return null;
+  return (jawAngle) => {
+    if (Math.abs(jawAngle - state.lastCavAngle) < 1e-4) return;
+    state.lastCavAngle = jawAngle;
+    const { pts, ry } = cavityFrame(inputs, jawAngle);
+    const sides = inputs.sides;
+    for (let i = 0; i < cavZ.length; i++) {
+      const z = cavZ[i], cy = pts[i].y, rY = ry[i], rX = cavRadiiX[i];
+      for (let j = 0; j < sides; j++) {
+        const th = (j / sides) * Math.PI * 2;
+        const idx = i * sides + j;
+        posAttr.setXYZ(idx, Math.sin(th) * rX, cy + Math.cos(th) * rY, z);
+      }
+    }
+    if (inputs.capStartAt >= 0) posAttr.setXYZ(inputs.capStartAt, 0, pts[0].y, cavZ[0]);
+    if (inputs.capEndAt >= 0) posAttr.setXYZ(inputs.capEndAt, 0, pts.at(-1).y, cavZ.at(-1));
+    posAttr.needsUpdate = true;
+  };
+}
+
+function writeCommissures(cheekGeo, cheekAnchors, cheekCols, angle) {
+  const cheekPos = cheekGeo.attributes.position;
+  const jawPoint = new THREE.Vector3(), tissuePoint = new THREE.Vector3(), tissueNormal = new THREE.Vector3();
+  const ca = Math.cos(angle), sa = Math.sin(angle);
+  cheekAnchors.forEach(({ upper, lower, side, u }, r) => {
+    jawPoint.set(lower.x, JAW_PIVOT_Y + lower.y * ca - lower.z * sa,
+      0.14 + lower.y * sa + lower.z * ca);
+    for (let c = 0; c < cheekCols; c++) {
+      const v = c / (cheekCols - 1);
+      tissuePoint.copy(upper).lerp(jawPoint, v);
+      tissuePoint.x += side * 0.002 * Math.sin(v * Math.PI) * Math.sin(u * Math.PI);
+      // Round the free mouth corner back toward the hinge, without
+      // extending its attachment across the cheek or covering the jaw.
+      const corner = smoothstep(0.55, 1, u) * Math.sin(v * Math.PI);
+      tissuePoint.z -= 0.022 * corner;
+      tissuePoint.x -= side * 0.006 * corner;
+      cheekPos.setXYZ(r * cheekCols + c, tissuePoint.x, tissuePoint.y, tissuePoint.z);
+    }
+  });
+  cheekPos.needsUpdate = true;
+  cheekGeo.computeVertexNormals();
+  cheekAnchors.forEach(({ upperNormal, lowerNormal }, r) => {
+    cheekGeo.attributes.normal.setXYZ(r * cheekCols, upperNormal.x, upperNormal.y, upperNormal.z);
+    tissueNormal.set(lowerNormal.x, lowerNormal.y * ca - lowerNormal.z * sa, lowerNormal.y * sa + lowerNormal.z * ca);
+    cheekGeo.attributes.normal.setXYZ(r * cheekCols + cheekCols - 1, tissueNormal.x, tissueNormal.y, tissueNormal.z);
+  });
+}
+
+function captureOralEvaluation(writer) {
+  const inputs = { cavity: Object.fromEntries(Object.entries(writer.inputs.cavity)
+    .map(([key, value]) => [key, Array.isArray(value) ? value.slice() : value])),
+    anchors: writer.inputs.anchors.map(anchor => Object.fromEntries(Object.entries(anchor)
+      .map(([key, value]) => [key, value.clone ? value.clone() : value]))),
+    cheekCols: writer.inputs.cheekCols };
+  const state = { ...writer.state };
+  const templates = { mouth: writer.mouth.clone(), commissures: writer.commissures.clone() };
+  return angle => {
+    const geometries = Object.fromEntries(Object.entries(templates).map(([name, template]) => {
+      const geometry = template.clone(); geometry.name = name;
+      return [name, geometry];
+    }));
+    makeCavityUpdater(geometries.mouth.attributes.position, inputs.cavity, { ...state })(angle);
+    writeCommissures(geometries.commissures, inputs.anchors, inputs.cheekCols, angle);
+    return geometries;
+  };
+}
+
+function jawAngle(jaw) {
+  return 0.200 + Math.max(0, jaw - 0.25) * 0.72;
+}
+
+function writeJawPose(pivot, jaw) {
+  pivot.rotation.x = jawAngle(jaw);
+}
+
+function evaluateJaw(captured, jaw) {
+  const pivot = new THREE.Object3D();
+  pivot.position.copy(captured.pivotPosition);
+  pivot.rotation.copy(captured.pivotRotation);
+  pivot.scale.copy(captured.pivotScale);
+  writeJawPose(pivot, jaw);
+  const pivotMatrix = new THREE.Matrix4().compose(pivot.position, pivot.quaternion, pivot.scale)
+    .premultiply(captured.parentMatrix);
+  const matrix = captured.localMatrix.clone().premultiply(pivotMatrix);
+  const geometry = captured.geometry.clone(); geometry.name = captured.name;
+  return { geometry, matrix };
+}
 function captureLegInputs(leg) {
   return { joints: leg.joints.map(point => point.clone()),
     claws: leg.claws.map(claw => ({ pos: claw.pos.clone(), quat: claw.quat.clone() })) };
