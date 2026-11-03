@@ -221,6 +221,7 @@ export function createCollision({
   iterations = 12,
   jawCoverRefinement = false,
   geometricCoverRefinement = false,
+  memoizeContainment = false,
 } = {}) {
   const ground = terrain ? createTerrainEnvelope(terrain) : null;
   const previous = new WeakMap();
@@ -1368,6 +1369,26 @@ export function createCollision({
       narrowphase.work++; return true;
     };
     const actorTriangle = new THREE.Triangle(), solidTriangle = new THREE.Triangle();
+    let containmentMemo;
+    const containedVertex = (mesh, index, v) => {
+      if (!containmentMemo) return insideAbove(v, spendNarrowphase);
+      let vertices = containmentMemo.get(mesh);
+      if (!vertices) { vertices = new Map(); containmentMemo.set(mesh, vertices); }
+      const cached = vertices.get(index);
+      if (cached && Object.is(cached[0], v.x) && Object.is(cached[1], v.y) &&
+          Object.is(cached[2], v.z)) {
+        // Preserve the original proof frontier and conservative exhaustion,
+        // including a budget which runs out partway through a cached query.
+        for (let i = 0; i < cached[4]; i++) if (!spendNarrowphase()) return true;
+        return cached[3];
+      }
+      const before = narrowphase.work;
+      const inside = insideAbove(v, spendNarrowphase);
+      // An exhausted ray is an unresolved answer, never a reusable proof.
+      if (!narrowphase.exhausted)
+        vertices.set(index, [v.x, v.y, v.z, inside, narrowphase.work - before]);
+      return inside;
+    };
     const actualContact = s => {
       // The opt-in support/pose-transaction path retains its existing sweep
       // owner. This discharge applies only to ordinary endpoint response.
@@ -1384,7 +1405,8 @@ export function createCollision({
           v.fromBufferAttribute(p, idx ? idx.getX(start + i) : start + i).applyMatrix4(mesh.matrixWorld).add(offset);
         // A fully embedded triangle need not cross a boundary. Never discharge
         // volume containment merely because its skin distance is positive.
-        if ([actorTriangle.a, actorTriangle.b, actorTriangle.c].some(v => insideAbove(v, spendNarrowphase))) return true;
+        if ([actorTriangle.a, actorTriangle.b, actorTriangle.c].some((v, i) =>
+          containedVertex(mesh, idx ? idx.getX(start + i) : start + i, v))) return true;
         const {a, b, c} = actorTriangle;
         const minX = Math.min(a.x,b.x,c.x)-skin, maxX = Math.max(a.x,b.x,c.x)+skin;
         const minY = Math.min(a.y,b.y,c.y)-skin, maxY = Math.max(a.y,b.y,c.y)+skin;
@@ -1411,6 +1433,8 @@ export function createCollision({
       return false;
     };
     const solidCorrection = () => {
+      // No cached answer survives an offset change, pose, or collider solve.
+      containmentMemo = memoizeContainment ? new WeakMap() : null;
       deepest.set(0, 0, 0);
       if (support && Number.isFinite(limbMinimum)) {
         const depth = .002 - limbMinimum - support.normal.dot(offset);

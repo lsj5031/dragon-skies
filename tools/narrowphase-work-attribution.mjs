@@ -20,13 +20,16 @@ const read=fs.readFileSync,out=resolve(process.argv[2]),original=read(target);fs
  rep('if (!spendNarrowphase()) return true;\n        const start = faces',`spendNarrowphase.kind='faces';if (!spendNarrowphase()) return true;\n        const start = faces`);
  rep('const start = faces ? faces[face] : source.start + face * 3;',`const start = faces ? faces[face] : source.start + face * 3;
  workTrace.context.face=start;const stat=workTrace.current,faceKey=mesh.uuid+':'+start;if(stat.faceKeys.has(faceKey))stat.repeatedFaces++;stat.faceKeys.add(faceKey);`);
- rep('if ([actorTriangle.a, actorTriangle.b, actorTriangle.c].some(v => insideAbove(v, spendNarrowphase))) return true;',`if ([actorTriangle.a, actorTriangle.b, actorTriangle.c].some((v,i) => {const k=mesh.uuid+':'+(idx?idx.getX(start+i):start+i);if(stat.indexKeys.has(k))stat.repeatedIndexedVertices++;stat.indexKeys.add(k);return insideAbove(v,spendNarrowphase);})) return true;`);
+ const oldCall='if ([actorTriangle.a, actorTriangle.b, actorTriangle.c].some(v => insideAbove(v, spendNarrowphase))) return true;';
+ const memoCall='if ([actorTriangle.a, actorTriangle.b, actorTriangle.c].some((v, i) =>\n          containedVertex(mesh, idx ? idx.getX(start + i) : start + i, v))) return true;';
+ const hasMemo=s.includes(memoCall);
+ rep(hasMemo?memoCall:oldCall,`if ([actorTriangle.a, actorTriangle.b, actorTriangle.c].some((v,i) => {stat.vertexQueries++;const k=mesh.uuid+':'+(idx?idx.getX(start+i):start+i);if(stat.indexKeys.has(k))stat.repeatedIndexedVertices++;stat.indexKeys.add(k);spendNarrowphase.kind='memoized';return ${hasMemo?'containedVertex(mesh,idx?idx.getX(start+i):start+i,v)':'insideAbove(v,spendNarrowphase)'};})) return true;`);
  rep('const stamp = ++query;\n        for (const [grid, size] of localGrids)',`const stamp = ++query;spendNarrowphase.kind='cells';\n        for (const [grid, size] of localGrids)`);
  rep('for (const t of grid.get(key(x,z)) ?? []) {\n                if (!spendNarrowphase()) return true;',`for (const t of grid.get(key(x,z)) ?? []) {
                 spendNarrowphase.kind='candidates';if (!spendNarrowphase()) return true;spendNarrowphase.kind='cells';`);
  rep('if (t[15] === stamp) continue;\n                t[15] = stamp;',`if (t[15] === stamp) {workTrace.current.repeatedCandidates++;continue;}\n                t[15] = stamp;`);
  rep('const solidCorrection = () => {',`const solidCorrection = () => {
- const stat={offset:offset.toArray(),calls:0,faces:0,containment:0,cells:0,candidates:0,containsCalls:0,repeatedVertices:0,repeatedFaces:0,repeatedCandidates:0,openSkips:0,verticalSkips:0,repeatedIndexedVertices:0,vertexKeys:new Set(),faceKeys:new Set(),indexKeys:new Set()};workTrace.current=stat;workTrace.passes.push(stat);spendNarrowphase.stat=stat;`);
+ const stat={offset:offset.toArray(),calls:0,faces:0,containment:0,memoized:0,vertexQueries:0,cells:0,candidates:0,containsCalls:0,repeatedVertices:0,repeatedFaces:0,repeatedCandidates:0,openSkips:0,verticalSkips:0,repeatedIndexedVertices:0,vertexKeys:new Set(),faceKeys:new Set(),indexKeys:new Set()};workTrace.current=stat;workTrace.passes.push(stat);spendNarrowphase.stat=stat;`);
  rep('return { ms: performance.now() - started, buildMs: built - started, solveMs:',`globalThis.__collisionWorkTrace={passes:workTrace.passes.map(({vertexKeys,faceKeys,indexKeys,...p})=>p),firstExhaustion:workTrace.firstExhaustion};\n    return { ms: performance.now() - started, buildMs: built - started, solveMs:`);
  return typeof value==='string'?s:Buffer.from(s);
 };syncBuiltinESMExports();
@@ -50,8 +53,8 @@ for(const [name,c]of Object.entries(report.cases)){
   endpoints++;let sum=0;
   const trace=t.trace??{passes:[]};
   for(const p of trace.passes){
-   sum+=p.faces+p.containment+p.cells+p.candidates;
-   assert(p.repeatedIndexedVertices<=p.containsCalls);
+   sum+=p.faces+p.containment+p.cells+p.candidates+p.memoized;
+   assert(p.repeatedIndexedVertices<=p.vertexQueries);
    assert(p.repeatedVertices<=p.containsCalls);
    assert(p.repeatedCandidates<=p.candidates);
   }
