@@ -1865,6 +1865,7 @@ export function createCollision({
     projectSphere,
     protectObject,
     beginPose,
+    usesAcceptedPoseTransaction: f => poseTransactions.has(f),
     useContactAwareAdvancement: f => {
       if (!poseTransactions.has(f)) throw Error('Accepted pose transactions are required');
       contactAdvancement.add(f);
