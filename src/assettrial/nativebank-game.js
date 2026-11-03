@@ -8,15 +8,16 @@ import {applyNativePineTranslucency} from './nativebank-pine-translucency.js';
 import {createGroveGroundTransition} from './nativebank-ground-transition.js';
 import {loadAuthoredGroundLayers} from './nativebank-ground-material.js';
 import {installNativeEmbeddedImages} from './nativebank-images.js';
+import {createNativeNeighbourStand} from './nativebank-neighbour-stand.js';
 import {createNativeGroveShadows} from './nativebank-scene-shadows.js';
 import {BANK_TRANSLATION,BANK_CENTER,BANK_RADIUS,BANK_RING,joinBankTerrain,clipBankGeometry,subtractBankGeometry} from './nativebank-terrain.js';
 
-export function createNativeBank({scene,renderer,camera,existingSceneShadows,world,timeoutMs=60000,nativeTrees=true,nativePineTranslucency=false,nativeGrove=false,nativeGroveShadows=false}){
+export function createNativeBank({scene,renderer,camera,existingSceneShadows,world,timeoutMs=60000,nativeTrees=true,nativePineTranslucency=false,nativeGrove=false,nativeGroveShadows=false,nativeNeighbourStand=false}){
  const bankRadius=nativeGrove?18:BANK_RADIUS;
  const state={status:'loading',showing:false,triangles:0,error:null,role:'native terrain/river and pass-through ground vegetation; native trees excluded, no new solid obstacles'};
  const {map,collision,marks,rocks}=world,terrain=map.terrain,originalGeometry=terrain.geometry,originalMaterial=terrain.material;
  const root=new THREE.Group();root.name='native_bank_game_trial';root.visible=false;scene.add(root);
- let resources=new Set(),water,joined,index,sampler,sourceCamera,saved,prepared,retired=[],forestSaved,finished=false,cancel,pineTransport,groundTransition,baselineJoined,baselineIndex,transitionIndex,groundEnabled=true,sceneShadows,shadowsRequested=nativeGroveShadows;
+ let resources=new Set(),water,joined,index,sampler,sourceCamera,saved,prepared,retired=[],forestSaved,finished=false,cancel,pineTransport,groundTransition,baselineJoined,baselineIndex,transitionIndex,groundEnabled=true,sceneShadows,neighbourStand,shadowsRequested=nativeGroveShadows;
  const controller=new AbortController(),cancelled=new Promise(r=>{cancel=r;});
  const forest=map.group.getObjectByName('forest'),transform=new THREE.Matrix4().makeTranslation(...BANK_TRANSLATION);
  const timer=setTimeout(()=>{if(!finished){state.error='Native bank load timeout';dispose();state.status='failed';}},timeoutMs);
@@ -109,6 +110,13 @@ export function createNativeBank({scene,renderer,camera,existingSceneShadows,wor
    state.triangles=joined.geometry.index.count/3+(river?river.geometry.index.count/3:0)+state.nativeVegetationTriangles;state.translation=BANK_TRANSLATION;state.scale=1;state.sourceMatricesUnchanged=true;state.license={id:provenance.licenseID,url:provenance.license,archiveSHA256:provenance.originalArchiveSHA256,renderSliceSHA256:provenance.sha256};
    if(nativeGrove)state.grove={radius:bankRadius,actors:eligible.length,sourceBytes:provenance.bytes,logicalTriangles:provenance.logicalTriangles,maturePine:provenance.maturePine,water:false,policy:'original occupied mature pine and coherent source ground/vegetation; no water/reflection allocation'};
    if(trees){state.triangles+=trees.report.renderTriangles;state.excludedNativeTrees=[];}
+   if(nativeNeighbourStand){
+    if(!nativeGrove||!trees)throw Error('Neighbour stand requires the authored grove');
+    await collision.assetsReady;guard();terrain.updateWorldMatrix(true,false);
+    const support=new THREE.Mesh(joined.geometry,originalMaterial);support.matrixAutoUpdate=false;support.matrix.copy(terrain.matrixWorld);support.updateMatrixWorld(true);
+    neighbourStand=createNativeNeighbourStand({trees,forest,terrain:support,rocks:map.coast.group,camera});
+    root.add(neighbourStand.root);collect(neighbourStand.root);state.neighbourStand=neighbourStand.report;state.triangles+=neighbourStand.report.renderTriangles;state.sourceMatricesUnchanged=false;state.originalGroveSourceMatricesUnchanged=true;
+   }
    const keep=collect(root,new Set());keep.add(joined.geometry);if(groundTransition){keep.add(baselineJoined.geometry);keep.add(groundTransition.material);for(const t of groundTransition.textures??[])keep.add(t);}if(pineMask)keep.add(pineMask);const keepImages=new Set([...keep].filter(r=>r.isTexture).map(r=>r.source?.data));const discarded=new Set([...resources].filter(r=>!keep.has(r)));
    if(trees)for(const depth of trees.depthMaterials){keep.add(depth);discarded.delete(depth);}
    // A retained texture may share its bitmap with a discarded texture object.
@@ -130,8 +138,8 @@ export function createNativeBank({scene,renderer,camera,existingSceneShadows,wor
     replacement.name='native_bank_exterior_'+replacements.length;root.add(replacement);replacement.updateWorldMatrix(true,true);replacements.push(replacement);
    }
    const nativeTerrain=terrain.clone(false);nativeTerrain.geometry=joined.geometry;nativeTerrain.userData={};
-   index=createCollision({terrain:nativeTerrain,sources:[...common,...map.coast.group.children.filter(o=>!retired.some(r=>r.object===o)),...replacements,...(trees?.trunks??[])]});
-   if(groundTransition){transitionIndex=index;nativeTerrain.geometry=baselineJoined.geometry;baselineIndex=createCollision({terrain:nativeTerrain,sources:[...common,...map.coast.group.children.filter(o=>!retired.some(r=>r.object===o)),...replacements,...(trees?.trunks??[])]});}
+   index=createCollision({terrain:nativeTerrain,sources:[...common,...map.coast.group.children.filter(o=>!retired.some(r=>r.object===o)),...replacements,...(trees?.trunks??[]),...(neighbourStand?.trunks??[])]});
+   if(groundTransition){transitionIndex=index;nativeTerrain.geometry=baselineJoined.geometry;baselineIndex=createCollision({terrain:nativeTerrain,sources:[...common,...map.coast.group.children.filter(o=>!retired.some(r=>r.object===o)),...replacements,...(trees?.trunks??[]),...(neighbourStand?.trunks??[])]});}
    const outside={samples:0,maxError:0,footprint:[patch.min.x,patch.max.x,patch.min.z,patch.max.z],clippedMeshes:[]},a=new THREE.Vector3(),b=new THREE.Vector3(),c=new THREE.Vector3();
    for(const r of retired)r.object.traverse(mesh=>{if(!mesh.isMesh)return;const p=mesh.geometry.attributes.position,ix=mesh.geometry.index;
     for(let i=0;i<ix.count;i+=3*307){a.fromBufferAttribute(p,ix.getX(i)).applyMatrix4(mesh.matrixWorld);b.fromBufferAttribute(p,ix.getX(i+1)).applyMatrix4(mesh.matrixWorld);c.fromBufferAttribute(p,ix.getX(i+2)).applyMatrix4(mesh.matrixWorld);a.add(b).add(c).multiplyScalar(1/3);
@@ -143,11 +151,11 @@ export function createNativeBank({scene,renderer,camera,existingSceneShadows,wor
    state.outside=outside;
    if(forest?.isInstancedMesh){const original=forest.instanceMatrix.array.slice(),hidden=original.slice(),matrix=new THREE.Matrix4();let removed=0;
     forest.geometry.computeBoundingBox();
-    for(let i=0;i<forest.count;i++){forest.getMatrixAt(i,matrix);const bounds=forest.geometry.boundingBox.clone().applyMatrix4(matrix).applyMatrix4(forest.matrixWorld);if(bounds.min.x>=patch.min.x&&bounds.max.x<=patch.max.x&&bounds.min.z>=patch.min.z&&bounds.max.z<=patch.max.z){hidden.fill(0,i*16,i*16+16);hidden[i*16+15]=1;removed++;}}
+    for(let i=0;i<forest.count;i++){forest.getMatrixAt(i,matrix);const bounds=forest.geometry.boundingBox.clone().applyMatrix4(matrix).applyMatrix4(forest.matrixWorld);if(bounds.min.x>=patch.min.x&&bounds.max.x<=patch.max.x&&bounds.min.z>=patch.min.z&&bounds.max.z<=patch.max.z||neighbourStand?.hiddenIndices.has(i)){hidden.fill(0,i*16,i*16+16);hidden[i*16+15]=1;removed++;}}
     forestSaved={original,hidden};state.originalTreesHidden=removed;
    }
    state.collision={before:collision.triCount,after:index.triCount,newSolidObstacles:0,clippedRoots:retired.map(r=>r.object.name),exteriorSurfacesPreserved:true,foliageAndWaterExcluded:true,joinedTerrainShared:true,radius:3.4,iterations:12};
-   if(trees){state.collision.newSolidObstacles=trees.trunks.length;state.collision.nativeWoodTriangles=trees.report.woodTriangles;}
+   if(trees){state.collision.newSolidObstacles=trees.trunks.length+(neighbourStand?.trunks.length??0);state.collision.nativeWoodTriangles=trees.report.woodTriangles+(neighbourStand?.report.woodTriangles??0);}
    state.resources={geometryBytes:[...resources].filter(r=>r.isBufferGeometry).reduce((n,g)=>n+Object.values(g.attributes).reduce((s,a)=>s+a.array.byteLength,g.index?.array.byteLength??0),0),textures:[...resources].filter(r=>r.isTexture).length,instancedOwners:[...resources].filter(r=>r.isInstancedMesh).length};
    guard();state.status='loaded';finished=true;clearTimeout(timer);
   }catch(e){if(!controller.signal.aborted){state.error=e.message;dispose();state.status='failed';}}

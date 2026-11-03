@@ -7,6 +7,7 @@ import {launch} from './woodlanddepth71-browser.mjs';
 const out=resolve(process.argv[2]);mkdirSync(out,{recursive:true});
 const altitude=process.argv.includes('--low-pass')?22:32;
 const nativeOnly=process.argv.includes('--native-only');
+const neighbourStand=process.argv.includes('--neighbour-stand');
 const attributeMarker=process.argv.includes('--attribute-marker'),blobNegative=process.argv.includes('--blob-negative');
 const report={checks:[],frames:[],errors:[],consoleErrors:[],method:'Deterministic actual game fixed steps (1/60s requests,1/120s physics), real keyboard events and cinematic camera. Intermediate GPU draws suppressed; accepted poses render via __advanceFrame(0), the actual main render path. NOT foreground RAF elapsed flight or display FPS.',renderer:'Headless Chrome ANGLE SwiftShader'};
 report.networkFailures=[];report.httpErrors=[];report.consoleLocations=[];
@@ -105,11 +106,19 @@ try{
   window.flightRefs={materials,meshes,geometries,lights:scene.children.filter(o=>o.isLight),sun:scene.children.find(o=>o.isDirectionalLight),sunVisible:scene.children.find(o=>o.isDirectionalLight).visible,sunCast:scene.children.find(o=>o.isDirectionalLight).castShadow,hook:Object.getOwnPropertyDescriptor(scene,'onBeforeRender'),renderer:Object.fromEntries(['enabled','type','autoUpdate','needsUpdate'].map(k=>[k,renderer.shadowMap[k]])),terrain:g.__world.map.terrain.geometry,material:g.__world.map.terrain.material,collision:g.__world.collision,descriptors:Object.getOwnPropertyDescriptors(g.__world.collision),forest:g.__world.map.group.getObjectByName('forest'),forestData:g.__world.map.group.getObjectByName('forest').instanceMatrix.array.slice()};
  });
  if(blobNegative)await page.evaluate(()=>{const w=__canopy64.game,fetch=w.fetch.bind(w);w.nativeBlockedBlobFetches=[];w.fetch=(input,...args)=>{const url=typeof input==='string'?input:input.url;if(url.startsWith('blob:')){w.nativeBlockedBlobFetches.push(url);return Promise.reject(new TypeError('Injected embedded blob transport failure'));}return fetch(input,...args);};});
- await page.evaluate(()=>__canopy64.load({nativeBank:true,nativeGrove:true,nativeGroveShadows:true,timeoutMs:80000}));report.loaded=await page.evaluate(()=>__canopy64.trial.state);check('actual mature grove loaded with real shadow option',report.loaded.status==='loaded'&&report.loaded.trees.trees.length===55);
+ await page.evaluate(neighbourStand=>__canopy64.load({nativeBank:true,nativeGrove:true,nativeGroveShadows:true,nativeNeighbourStand:neighbourStand,timeoutMs:80000}),neighbourStand);report.loaded=await page.evaluate(()=>__canopy64.trial.state);check('actual mature grove loaded with real shadow option',report.loaded.status==='loaded'&&report.loaded.trees.trees.length===55);
  if(blobNegative){report.blockedBlobFetches=await page.evaluate(()=>__canopy64.game.nativeBlockedBlobFetches);check('native embedded images require no blob URL fetch even when that transport is rejected',report.blockedBlobFetches.length===0&&report.loaded.assetLoads.every(r=>r.images.length&&!r.errors.length));}
  await page.evaluate(()=>{
   const e=__canopy64;e.trial.show(true);window.shadowUpdateCalls=0;const o=e.trial.sceneShadows,update=o.update;o.update=function(...args){shadowUpdateCalls++;return update.apply(this,args);};
  });
+ if(neighbourStand){
+  report.standCollision=await page.evaluate(()=>{
+   const g=__canopy64.game,T=g.__three.THREE,root=__canopy64.trial.root.getObjectByName('native_neighbour_authored_stand'),wood=new Set(['pine_bark','pine_trunk_04','fir_bark','fir_sapling_branches']);let samples=0,maxError=0;
+   root.traverse(o=>{if(!o.isMesh||!wood.has(o.material.name))return;const p=o.geometry.attributes.position,ix=o.geometry.index;for(let i=0;i<ix.count;i+=3*Math.max(1,Math.floor(ix.count/3/6))){const v=new T.Vector3();for(let j=0;j<3;j++)v.add(new T.Vector3().fromBufferAttribute(p,ix.getX(i+j)));v.multiplyScalar(1/3).applyMatrix4(o.matrixWorld);const error=g.__world.collision.nearest(v,.01);if(error<0)throw Error('Missing stand wood collider');maxError=Math.max(maxError,error);samples++;}});
+   return {samples,maxError,stand:__canopy64.trial.state.neighbourStand};
+  });
+  check('bounded authored stand wood surfaces match actual collision and replace cone instances',report.standCollision.samples>0&&report.standCollision.maxError<1e-5&&report.standCollision.stand.removedConeIndices.length>0,report.standCollision);
+ }
  await prepare();
  if(nativeOnly)await page.evaluate(()=>{const g=__canopy64.game;window.flightTeleportCalls=0;window.flightSetupTeleport=g.__teleport;g.__teleport=()=>{flightTeleportCalls++;throw Error('Teleport is forbidden during flight evidence');};});
  const native=await route('shadowed',true);
