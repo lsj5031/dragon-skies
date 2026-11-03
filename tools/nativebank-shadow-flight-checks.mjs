@@ -8,14 +8,17 @@ const out=resolve(process.argv[2]);mkdirSync(out,{recursive:true});
 const altitude=process.argv.includes('--low-pass')?22:32;
 const nativeOnly=process.argv.includes('--native-only');
 const neighbourStand=process.argv.includes('--neighbour-stand');
+const playableSegment=process.argv.includes('--playable-segment');
 const attributeMarker=process.argv.includes('--attribute-marker'),blobNegative=process.argv.includes('--blob-negative');
 const report={checks:[],frames:[],errors:[],consoleErrors:[],method:'Deterministic actual game fixed steps (1/60s requests,1/120s physics), real keyboard events and cinematic camera. Intermediate GPU draws suppressed; accepted poses render via __advanceFrame(0), the actual main render path. NOT foreground RAF elapsed flight or display FPS.',renderer:'Headless Chrome ANGLE SwiftShader'};
 report.networkFailures=[];report.httpErrors=[];report.consoleLocations=[];
 report.nativeOnly=nativeOnly;report.initialPlacement='Normal teleport is setup only, never flight evidence. Native-only saved approach follows30keyboard-driven steps; no teleports are permitted during its route.';
+report.playableSegment=playableSegment;
 const save=()=>writeFileSync(resolve(out,'checks.json'),JSON.stringify(report,null,2));
 const check=(name,ok,data)=>{report.checks.push({name,passed:!!ok,data});save();assert(ok,name);};
 const started=Date.now(),browser=await launch();
-const hard=setTimeout(()=>{report.pass=false;report.error='Shadow flight239s browser deadline';save();browser.process()?.kill('SIGTERM');},239000);
+const deadlineMs=playableSegment?360000:239000;
+const hard=setTimeout(()=>{report.pass=false;report.error=`Shadow flight${deadlineMs/1000}s browser deadline`;save();browser.process()?.kill('SIGTERM');},deadlineMs);
 let page;
 try{
  async function open(){
@@ -98,6 +101,7 @@ try{
  }
  // Preserve actual original-game images before the native scene is loaded.
  let originals;
+ if(playableSegment)assert(nativeOnly&&neighbourStand,'Playable segment pins the existing native-only western stand');
  if(!nativeOnly){page=await open();await prepare();originals=await route('original',false);await page.close();}
  page=await open();
  await page.evaluate(()=>{
@@ -111,7 +115,7 @@ try{
  await page.evaluate(()=>{
   const e=__canopy64;e.trial.show(true);window.shadowUpdateCalls=0;const o=e.trial.sceneShadows,update=o.update;o.update=function(...args){shadowUpdateCalls++;return update.apply(this,args);};
  });
- if(neighbourStand){
+ if(neighbourStand&&!playableSegment){
   report.standCollision=await page.evaluate(()=>{
    const g=__canopy64.game,T=g.__three.THREE,root=__canopy64.trial.root.getObjectByName('native_neighbour_authored_stand'),wood=new Set(['pine_bark','pine_trunk_04','fir_bark','fir_sapling_branches']);let samples=0,maxError=0;
    root.traverse(o=>{if(!o.isMesh||!wood.has(o.material.name))return;const p=o.geometry.attributes.position,ix=o.geometry.index;for(let i=0;i<ix.count;i+=3*Math.max(1,Math.floor(ix.count/3/6))){const v=new T.Vector3();for(let j=0;j<3;j++)v.add(new T.Vector3().fromBufferAttribute(p,ix.getX(i+j)));v.multiplyScalar(1/3).applyMatrix4(o.matrixWorld);const error=g.__world.collision.nearest(v,.01);if(error<0)throw Error('Missing stand wood collider');maxError=Math.max(maxError,error);samples++;}});
@@ -121,6 +125,40 @@ try{
  }
  await prepare();
  if(nativeOnly)await page.evaluate(()=>{const g=__canopy64.game;window.flightTeleportCalls=0;window.flightSetupTeleport=g.__teleport;g.__teleport=()=>{flightTeleportCalls++;throw Error('Teleport is forbidden during flight evidence');};});
+ if(playableSegment){
+  report.segment={samples:[],route:'setup(26,22,622,pi); S30 approach; S45 A45 turn; E landing until perched (max20s); settle3s; E takeoff; S12 takeoff view; S348 leave',performance:'HOLD, software functional/visual screen only; not RAF/native GPU timing'};
+  const segmentCheck=(name,ok,data)=>{report.checks.push({name,passed:!!ok,data});save();};
+  segmentCheck('pinned existing western cone408 and two authored actors',report.loaded.neighbourStand?.targetConeIndex===408&&report.loaded.neighbourStand.trees.length===2);
+  async function state(name){
+   const row=await page.evaluate(()=>{
+    const g=__canopy64.game,d=g.__dragon.instance,f=d.flight,c=g.__world.collision,T=g.__three.THREE,gl=g.__three.renderer.getContext(),ext=gl.getExtension('WEBGL_debug_renderer_info');
+    d.group.updateWorldMatrix(true,true);
+    const paws=d.rig.j.legs.map(leg=>{const p=leg.joints[3].clone().applyMatrix4(d.group.matrixWorld),height=c.contactHeight(p.x,p.z,f.position.y);return {position:p.toArray(),supportHeight:height,gap:p.y-height};});
+    return {ticks:routeTicks,time:routeTime,position:f.position.toArray(),perched:f.perched,landing:f.landing?{...f.landing}:null,mode:f.mode,speed:f.speed,verticalSpeed:f.verticalSpeed,ground:f._groundAt(f.position.x,f.position.z),rootClearance:f.position.y-f._groundAt(f.position.x,f.position.z),controls:{...f.controls},input:{...g.__world.input.state},paws,supportBlend:d._supportBlend??0,envelope:c.lastEnvelope,renderer:ext?gl.getParameter(ext.UNMASKED_RENDERER_WEBGL):gl.getParameter(gl.RENDERER),teleports:flightTeleportCalls};
+   });report.segment.samples.push({name,...row});save();return row;
+  }
+  async function snap(name){const frame=await capture(name);frame.gameplay=await state(name);save();return frame.gameplay;}
+  await page.keyboard.down('s');await advance(30);await snap('00-approach');
+  await advance(45);await page.keyboard.up('s');await page.keyboard.down('a');await advance(45);await page.keyboard.up('a');await snap('01-turn');
+  await page.keyboard.press('e');report.segment.landRequested=await state('land-request');await advance(60);await snap('02-landing');
+  let landed=await state('landing-progress');
+  for(let i=0;i<38&&!landed.perched&&landed.landing;i++){await advance(30);landed=await state('landing-progress');}
+  if(!landed.perched){await snap('03-land-failed');throw Error('Real E landing failed to reach perched within20simulated seconds; preserve route/support evidence for collision owner');}
+  await advance(180);const perch=await snap('03-land');
+  const before=await state('before-takeoff');await page.keyboard.press('e');const requested=await state('takeoff-request');
+  report.segment.takeoffContinuity={positionDelta:Math.hypot(...before.position.map((v,i)=>v-requested.position[i])),timeDelta:requested.time-before.time};
+  await page.keyboard.down('s');await advance(12);const takeoff=await snap('04-takeoff');await advance(348);await page.keyboard.up('s');const leave=await snap('05-leave');
+  segmentCheck('actual E gameplay reached perched then took off without route teleports or instantaneous position change',perch.perched&&!takeoff.perched&&!leave.perched&&report.segment.takeoffContinuity.positionDelta===0&&report.segment.takeoffContinuity.timeDelta===0&&report.segment.samples.every(s=>s.teleports===0));
+  segmentCheck('land and takeoff use two trusted E presses with normal cinematic follow camera',report.frames.every(f=>f.proof.cameraMode==='cinematic'&&f.inputEvidence.focused)&&report.frames.at(-1).inputEvidence.events.filter(e=>e.type==='keydown'&&e.key==='e'&&e.trusted).length===2);
+  segmentCheck('takeoff increases airborne clearance and leaves actual grove geometry footprint',leave.rootClearance>perch.rootClearance+2&&(leave.position[0]<1||leave.position[0]>45||leave.position[2]<566||leave.position[2]>610),{perch:perch.rootClearance,takeoff:takeoff.rootClearance,leave:leave.rootClearance,position:leave.position});
+  report.segment.support={gaps:perch.paws.map(p=>p.gap),maximumAbsoluteGap:Math.max(...perch.paws.map(p=>Math.abs(p.gap))),scope:'actual rig paw joints versus collision contactHeight; not continuous full-rig certification'};
+  segmentCheck('settled four actual paws have nonpenetrating bounded support gaps',perch.paws.every(p=>Number.isFinite(p.gap)&&p.gap>=-.005&&p.gap<.12),report.segment.support);
+  await page.evaluate(async()=>{__canopy64.trial.dispose();await __canopy64.trial.settled;});
+  report.disposed=await page.evaluate(()=>__canopy64.trial.state.ownership);check('segment owner releases all native resources',report.disposed.live===0&&report.disposed.registered===report.disposed.released,report.disposed);
+  check('segment has no runtime asset or shader errors',!report.errors.length&&!report.networkFailures.length&&!report.httpErrors.some(r=>new URL(r.url).pathname!=='/favicon.ico')&&!report.consoleErrors.some(s=>!s.includes('404')));
+  if(report.checks.some(c=>!c.passed))throw Error('Playable segment acceptance failed; inspect recorded support/control outcomes, not only perched flag');
+  report.pass=true;
+ }else{
  const native=await route('shadowed',true);
  if(nativeOnly){
   check('three saved native poses follow trusted keyboard-driven physics with normal following camera and no route teleports',native.every(r=>r.proof.ticks>0&&r.proof.cameraMode==='cinematic'&&r.inputEvidence.teleportsDuringRoute===0)&&native[2].inputEvidence.events.some(e=>e.key==='a'&&e.trusted)&&native[2].inputEvidence.events.some(e=>e.key==='s'&&e.trusted),native.map(r=>({ticks:r.proof.ticks,input:r.inputEvidence})));
@@ -169,5 +207,6 @@ try{
   return {ownership:__canopy64.trial.state.ownership,memory:{...g.__three.renderer.info.memory},originalGPUIds:cached.map(([,m])=>m.uuid).sort(),newlyCachedOriginalIds:cached.filter(([,m])=>!m.cached).map(([,m])=>m.uuid),allOriginalIdentitiesRetained:[...r.geometries].every(([geometry,m])=>geometry.uuid===m.uuid)};
  });check('all native resources release once and remaining GPU geometry consists exactly of known original identities',report.disposed.ownership.live===0&&report.disposed.ownership.registered===report.disposed.ownership.released&&report.disposed.allOriginalIdentitiesRetained&&report.disposed.memory.geometries===report.disposed.originalGPUIds.length,report.disposed);
  check('no runtime shader or asset transport errors; only attributed favicon404 allowed',!report.errors.length&&!report.networkFailures.length&&!report.httpErrors.some(r=>new URL(r.url).pathname!=='/favicon.ico')&&!report.consoleErrors.some(s=>!s.includes('404')));report.pass=true;
+ }
 }catch(e){report.pass=false;report.error=e.stack;process.exitCode=1;}
 finally{clearTimeout(hard);report.elapsedMilliseconds=Date.now()-started;save();try{await browser.close();}catch(e){report.closeError=e.message;browser.process()?.kill('SIGTERM');process.exitCode=1;}console.log(JSON.stringify({pass:report.pass,error:report.error,checks:report.checks.map(c=>[c.name,c.passed])}));}
