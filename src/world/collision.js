@@ -1369,7 +1369,7 @@ export function createCollision({
       narrowphase.work++; return true;
     };
     const actorTriangle = new THREE.Triangle(), solidTriangle = new THREE.Triangle();
-    let containmentMemo;
+    let containmentMemo, triangleContactMemo;
     const containedVertex = (mesh, index, v) => {
       if (!containmentMemo) return insideAbove(v, spendNarrowphase);
       let vertices = containmentMemo.get(mesh);
@@ -1388,7 +1388,7 @@ export function createCollision({
         vertices.set(index, [v.x, v.y, v.z, inside]);
       return inside;
     };
-    const actualContact = s => {
+    const testActualContact = s => {
       // The opt-in support/pose-transaction path retains its existing sweep
       // owner. This discharge applies only to ordinary endpoint response.
       if (posedBodies.has(f)) return true;
@@ -1431,9 +1431,28 @@ export function createCollision({
       narrowphase.discharged++;
       return false;
     };
+    const actualContact = s => {
+      const source = s.source;
+      if (!triangleContactMemo || !s.triangle || source.end - source.start !== 3)
+        return testActualContact(s);
+      let triangles = triangleContactMemo.get(s.mesh);
+      if (!triangles) { triangles = new Map(); triangleContactMemo.set(s.mesh, triangles); }
+      if (triangles.has(source.start)) {
+        if (!spendNarrowphase()) return true;
+        const contact = triangles.get(source.start);
+        if (!contact) narrowphase.discharged++;
+        return contact;
+      }
+      // Subtriangle covers ask the same complete source-triangle question.
+      // Share only completed answers at this exact pose and solver offset.
+      const contact = testActualContact(s);
+      if (!narrowphase.exhausted) triangles.set(source.start, contact);
+      return contact;
+    };
     const solidCorrection = () => {
       // No cached answer survives an offset change, pose, or collider solve.
       containmentMemo = memoizeContainment ? new WeakMap() : null;
+      triangleContactMemo = f.perched && !posedBodies.has(f) ? new WeakMap() : null;
       deepest.set(0, 0, 0);
       if (support && Number.isFinite(limbMinimum)) {
         const depth = .002 - limbMinimum - support.normal.dot(offset);
