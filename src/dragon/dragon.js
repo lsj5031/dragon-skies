@@ -694,7 +694,6 @@ export function buildHead(skinMat = MAT.skinHead(), hornMat = MAT.horn()) {
   });
   const cavityState = { lastCavAngle: 0.200 };
   const makeOralCavityUpdater = posAttr => makeCavityUpdater(posAttr, cavityInputs);
-  const updateCavity = makeCavityUpdater(cav.geometry.attributes.position, cavityInputs, cavityState);
   const mouthMesh = new THREE.Mesh(cav.geometry, createCgMouthMaterial());
   mouthMesh.name = 'mouth';
   mouthMesh.frustumCulled = false;
@@ -761,10 +760,9 @@ export function buildHead(skinMat = MAT.skinHead(), hornMat = MAT.horn()) {
   cheekMesh.name = 'commissures';
   cheekMesh.frustumCulled = false;
   g.add(cheekMesh);
-  const updateOralCavity = angle => {
-    updateCavity(angle);
-    writeCommissures(cheekGeo, cheekAnchors, cheekCols, angle);
-  };
+  const oralWriter = makeOralWriter(cav.geometry, cheekGeo,
+    { cavity: cavityInputs, anchors: cheekAnchors, cheekCols }, cavityState);
+  const updateOralCavity = oralWriter.update;
   updateOralCavity(0.2);
 
   // ---- tongue, riding in the lower jaw
@@ -1192,8 +1190,7 @@ export function buildHead(skinMat = MAT.skinHead(), hornMat = MAT.horn()) {
   g.add(jawPivot);
 
   return { group: g, jawPivot, updateOralCavity, makeOralCavityUpdater,
-    oralWriter: { inputs: { cavity: cavityInputs, anchors: cheekAnchors, cheekCols }, state: cavityState,
-      mouth: cav.geometry, commissures: cheekGeo },
+    oralWriter,
     skull: skull.geometry, skullSides: skull.sides,
     neckRing: stations.findIndex(s => Math.abs(s[0] + 0.02) < 1e-6) };
 }
@@ -1669,6 +1666,12 @@ export class Dragon {
 
   get controls() { return this.flight.controls; }
 
+  /** Own current procedural oral geometry, inputs and cavity deadband history. */
+  captureOralState() {
+    if (this.headAssetStatus !== 'procedural' || !this._oralWriter)
+      throw new TypeError('Oral state capture requires the procedural oral writer');
+    return captureOralState(this._oralWriter);
+  }
   /** re-run the rig + mesh writes at the current control values */
   repose(dt = 1 / 120) { this._applyPose(dt); }
 
@@ -2373,22 +2376,42 @@ function writeCommissures(cheekGeo, cheekAnchors, cheekCols, angle) {
   });
 }
 
-function captureOralEvaluation(writer) {
-  const inputs = { cavity: Object.fromEntries(Object.entries(writer.inputs.cavity)
+function makeOralWriter(mouth, commissures, inputs, state) {
+  const updateCavity = makeCavityUpdater(mouth.attributes.position, inputs.cavity, state);
+  return { mouth, commissures, inputs, state, update: angle => {
+    updateCavity(angle);
+    writeCommissures(commissures, inputs.anchors, inputs.cheekCols, angle);
+  } };
+}
+
+function copyOralInputs(source) {
+  return { cavity: Object.fromEntries(Object.entries(source.cavity)
     .map(([key, value]) => [key, Array.isArray(value) ? value.slice() : value])),
-    anchors: writer.inputs.anchors.map(anchor => Object.fromEntries(Object.entries(anchor)
+    anchors: source.anchors.map(anchor => Object.fromEntries(Object.entries(anchor)
       .map(([key, value]) => [key, value.clone ? value.clone() : value]))),
-    cheekCols: writer.inputs.cheekCols };
+    cheekCols: source.cheekCols };
+}
+
+function captureOralState(writer) {
+  const inputs = copyOralInputs(writer.inputs);
   const state = { ...writer.state };
   const templates = { mouth: writer.mouth.clone(), commissures: writer.commissures.clone() };
-  return angle => {
+  return () => {
     const geometries = Object.fromEntries(Object.entries(templates).map(([name, template]) => {
       const geometry = template.clone(); geometry.name = name;
       return [name, geometry];
     }));
-    makeCavityUpdater(geometries.mouth.attributes.position, inputs.cavity, { ...state })(angle);
-    writeCommissures(geometries.commissures, inputs.anchors, inputs.cheekCols, angle);
-    return geometries;
+    return makeOralWriter(geometries.mouth, geometries.commissures,
+      copyOralInputs(inputs), { ...state });
+  };
+}
+
+function captureOralEvaluation(writer) {
+  const create = captureOralState(writer);
+  return angle => {
+    const next = create();
+    next.update(angle);
+    return { mouth: next.mouth, commissures: next.commissures };
   };
 }
 
