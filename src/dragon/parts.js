@@ -445,6 +445,26 @@ export class Membrane {
   }
 
   /**
+   * Own the current pre-transition lag, hinge frame, palette and geometry.
+   * Each call creates a fresh producer; its geometry is owned by the caller.
+   */
+  captureState() {
+    const copy = copyMembraneValue;
+    const layout = { ribs: this.ribs, spans: this.spans, cols: this.cols, name: this.name };
+    const fields = ['_prev', '_cur', '_lagOrigin', '_lagNormal', '_lagAxis',
+      '_lagTangent', '_hingeReady', '_palette', '_lagShape'];
+    const state = Object.fromEntries(fields.map(k => [k, copy(this[k])]));
+    const geometry = this.geo.clone();
+    return () => {
+      const membrane = new Membrane(layout);
+      for (const k of fields) membrane[k] = copy(state[k]);
+      membrane.geo.dispose();
+      membrane.geo = membrane.geometry = geometry.clone();
+      return membrane;
+    };
+  }
+
+  /**
    * Capture one transition without advancing live lag or hinge history.
    * Each evaluation runs the existing algorithm on detached state and returns
    * a new geometry, owned and disposed by the caller. Optional per-evaluation
@@ -454,22 +474,14 @@ export class Membrane {
    */
   captureEvaluation(ribPoints, o, dt) {
     const copy = copyMembraneValue;
-    const layout = { ribs: this.ribs, spans: this.spans, cols: this.cols, name: this.name };
-    const fields = ['_prev', '_cur', '_lagOrigin', '_lagNormal', '_lagAxis',
-      '_lagTangent', '_hingeReady', '_palette', '_lagShape'];
-    const state = Object.fromEntries(fields.map(k => [k, copy(this[k])]));
-    const attributes = Object.entries(this.geo.attributes)
-      .filter(([k]) => k !== 'position' && k !== 'normal').map(([k, a]) => [k, a.clone()]);
-    const index = this.geo.index.clone();
+    const create = this.captureState();
+    const layout = { ribs: this.ribs, spans: this.spans };
     const options = copy(o);
     const capturedTarget = Membrane.captureTarget(ribPoints, { ...o, hinge: o.hinge ?? null });
     return (overrides = {}, target = capturedTarget) => {
       if (!(target instanceof MembraneTarget)) throw new TypeError('Expected an owned membrane target');
       const next = target.snapshot(layout.ribs, layout.spans);
-      const membrane = new Membrane(layout);
-      for (const k of fields) membrane[k] = copy(state[k]);
-      for (const [k, a] of attributes) membrane.geo.setAttribute(k, a.clone());
-      membrane.geo.setIndex(index.clone());
+      const membrane = create();
       membrane.update(next.ribs, { ...options, ...next.options, ...copy(overrides) }, dt);
       return membrane.geometry;
     };
