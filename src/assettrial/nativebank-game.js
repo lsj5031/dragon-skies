@@ -5,6 +5,7 @@ import {instanceAuthoredRenderScene} from './forestscene-render-layer.js';
 import {createRiverTranslation} from './forestscene-water.js';
 import {createNativeBankTrees} from './nativebank-trees.js';
 import {applyNativePineTranslucency} from './nativebank-pine-translucency.js';
+import {createGroveGroundTransition} from './nativebank-ground-transition.js';
 import {BANK_TRANSLATION,BANK_CENTER,BANK_RADIUS,BANK_RING,joinBankTerrain,clipBankGeometry,subtractBankGeometry} from './nativebank-terrain.js';
 
 export function createNativeBank({scene,renderer,world,timeoutMs=60000,nativeTrees=true,nativePineTranslucency=false,nativeGrove=false}){
@@ -12,7 +13,7 @@ export function createNativeBank({scene,renderer,world,timeoutMs=60000,nativeTre
  const state={status:'loading',showing:false,triangles:0,error:null,role:'native terrain/river and pass-through ground vegetation; native trees excluded, no new solid obstacles'};
  const {map,collision,marks,rocks}=world,terrain=map.terrain,originalGeometry=terrain.geometry,originalMaterial=terrain.material;
  const root=new THREE.Group();root.name='native_bank_game_trial';root.visible=false;scene.add(root);
- let resources=new Set(),water,joined,index,sampler,sourceCamera,saved,prepared,retired=[],forestSaved,finished=false,cancel,pineTransport;
+ let resources=new Set(),water,joined,index,sampler,sourceCamera,saved,prepared,retired=[],forestSaved,finished=false,cancel,pineTransport,groundTransition,baselineJoined,baselineIndex,transitionIndex,groundEnabled=true;
  const controller=new AbortController(),cancelled=new Promise(r=>{cancel=r;});
  const forest=map.group.getObjectByName('forest'),transform=new THREE.Matrix4().makeTranslation(...BANK_TRANSLATION);
  const timer=setTimeout(()=>{if(!finished){state.error='Native bank load timeout';dispose();state.status='failed';}},timeoutMs);
@@ -41,7 +42,7 @@ export function createNativeBank({scene,renderer,world,timeoutMs=60000,nativeTre
   if(on){
    if(terrain.geometry!==originalGeometry||terrain.material!==originalMaterial||!descriptorsMatch(prepared))throw Error('Native bank refuses changed terrain/collision owner');
    saved=Object.getOwnPropertyDescriptors(collision);Object.defineProperties(collision,Object.getOwnPropertyDescriptors(index));
-   terrain.geometry=joined.geometry;terrain.material=[originalMaterial,sampler.material];
+   terrain.geometry=joined.geometry;terrain.material=groundTransition&&groundEnabled?groundTransition.material:[originalMaterial,sampler.material];
    for(const r of retired)r.object.visible=false;
    if(forestSaved){forest.instanceMatrix.array.set(forestSaved.hidden);forest.instanceMatrix.needsUpdate=true;}
    root.visible=true;state.showing=true;
@@ -67,7 +68,7 @@ export function createNativeBank({scene,renderer,world,timeoutMs=60000,nativeTre
   if(state.status==='disposed')return;
   show(false);controller.abort();clearTimeout(timer);cancel();
   water?.dispose();water=null;root.removeFromParent();root.clear();free(resources);resources.clear();state.ownership.live=0;state.status='disposed';state.showing=false;
-  joined=index=sampler=sourceCamera=saved=prepared=forestSaved=null;retired=[];
+  joined=index=sampler=sourceCamera=saved=prepared=forestSaved=groundTransition=baselineJoined=baselineIndex=transitionIndex=null;retired=[];
   renderer.domElement.removeEventListener('webglcontextlost',dispose);
  }
  renderer.domElement.addEventListener('webglcontextlost',dispose);
@@ -97,11 +98,12 @@ export function createNativeBank({scene,renderer,world,timeoutMs=60000,nativeTre
     pineTransport=applyNativePineTranslucency({material:trees.foliage.find(o=>o.material.name==='pine_twig').material,mask:pineMask});state.pineTranslucency=pineTransport.report;
    }
    joined=joinBankTerrain(originalGeometry,sampler,bankRadius);own(joined.geometry);
+   if(nativeGrove){baselineJoined=joined;groundTransition=createGroveGroundTransition({joined,original:originalGeometry,originalMaterial,source:sampler,rows:eligible,own});joined={geometry:groundTransition.geometry,report:{...joined.report,groundTransition:groundTransition.report}};state.groundTransition=groundTransition.report;}
    state.terrain=joined.report;state.nativeActors=kept.length;state.nativeVegetationTriangles=kept.reduce((n,r)=>n+r.triangles,0);state.excludedNativeTrees=eligible.filter(r=>!kept.includes(r)).map(r=>({object:r.object,triangles:r.triangles,materials:r.materials,reason:'bounded ground-vegetation subset; native trunk/foliage collision separation not implemented'}));
    state.triangles=joined.geometry.index.count/3+(river?river.geometry.index.count/3:0)+state.nativeVegetationTriangles;state.translation=BANK_TRANSLATION;state.scale=1;state.sourceMatricesUnchanged=true;state.license={id:provenance.licenseID,url:provenance.license,archiveSHA256:provenance.originalArchiveSHA256,renderSliceSHA256:provenance.sha256};
    if(nativeGrove)state.grove={radius:bankRadius,actors:eligible.length,sourceBytes:provenance.bytes,logicalTriangles:provenance.logicalTriangles,maturePine:provenance.maturePine,water:false,policy:'original occupied mature pine and coherent source ground/vegetation; no water/reflection allocation'};
    if(trees){state.triangles+=trees.report.renderTriangles;state.excludedNativeTrees=[];}
-   const keep=collect(root,new Set());keep.add(joined.geometry);if(pineMask)keep.add(pineMask);const keepImages=new Set([...keep].filter(r=>r.isTexture).map(r=>r.source?.data));const discarded=new Set([...resources].filter(r=>!keep.has(r)));
+   const keep=collect(root,new Set());keep.add(joined.geometry);if(groundTransition){keep.add(baselineJoined.geometry);keep.add(groundTransition.material);}if(pineMask)keep.add(pineMask);const keepImages=new Set([...keep].filter(r=>r.isTexture).map(r=>r.source?.data));const discarded=new Set([...resources].filter(r=>!keep.has(r)));
    if(trees)for(const depth of trees.depthMaterials){keep.add(depth);discarded.delete(depth);}
    // A retained texture may share its bitmap with a discarded texture object.
    for(const r of discarded){if(r.isTexture&&keepImages.has(r.source?.data)){if(!released.has(r)){released.add(r);r.dispose();state.ownership.released++;}}else release(r);}
@@ -123,6 +125,7 @@ export function createNativeBank({scene,renderer,world,timeoutMs=60000,nativeTre
    }
    const nativeTerrain=terrain.clone(false);nativeTerrain.geometry=joined.geometry;nativeTerrain.userData={};
    index=createCollision({terrain:nativeTerrain,sources:[...common,...map.coast.group.children.filter(o=>!retired.some(r=>r.object===o)),...replacements,...(trees?.trunks??[])]});
+   if(groundTransition){transitionIndex=index;nativeTerrain.geometry=baselineJoined.geometry;baselineIndex=createCollision({terrain:nativeTerrain,sources:[...common,...map.coast.group.children.filter(o=>!retired.some(r=>r.object===o)),...replacements,...(trees?.trunks??[])]});}
    const outside={samples:0,maxError:0,footprint:[patch.min.x,patch.max.x,patch.min.z,patch.max.z],clippedMeshes:[]},a=new THREE.Vector3(),b=new THREE.Vector3(),c=new THREE.Vector3();
    for(const r of retired)r.object.traverse(mesh=>{if(!mesh.isMesh)return;const p=mesh.geometry.attributes.position,ix=mesh.geometry.index;
     for(let i=0;i<ix.count;i+=3*307){a.fromBufferAttribute(p,ix.getX(i)).applyMatrix4(mesh.matrixWorld);b.fromBufferAttribute(p,ix.getX(i+1)).applyMatrix4(mesh.matrixWorld);c.fromBufferAttribute(p,ix.getX(i+2)).applyMatrix4(mesh.matrixWorld);a.add(b).add(c).multiplyScalar(1/3);
@@ -144,5 +147,5 @@ export function createNativeBank({scene,renderer,world,timeoutMs=60000,nativeTre
   }catch(e){if(!controller.signal.aborted){state.error=e.message;dispose();state.status='failed';}}
  })();
  const settled=work.then(()=>Promise.allSettled(pending)).then(()=>{pending=[];});
- return {state,root,ready:Promise.race([work,cancelled]),settled,show,dispose,setPineTranslucency(on){pineTransport?.setEnabled(on);}};
+ return {state,root,ready:Promise.race([work,cancelled]),settled,show,dispose,setGroundTransition(on){if(!groundTransition||state.status!=='loaded')throw Error('Ground transition is unavailable');const showing=state.showing;if(showing)show(false);groundEnabled=!!on;joined=groundEnabled?{geometry:groundTransition.geometry,report:{...baselineJoined.report,groundTransition:groundTransition.report}}:baselineJoined;index=groundEnabled?transitionIndex:baselineIndex;state.terrain=joined.report;state.collision.after=index.triCount;if(showing)show(true);},setPineTranslucency(on){pineTransport?.setEnabled(on);}};
 }
