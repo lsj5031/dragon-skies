@@ -1868,6 +1868,21 @@ export class Dragon {
     } });
   }
 
+  /** Own support release history; evaluate on supplied rig joints, flight and root. */
+  captureSupportEvaluation() {
+    const history = { _supportBlend: this._supportBlend, _supportArrivalRevision: this._supportArrivalRevision };
+    const write = Dragon.prototype._supportPose;
+    return Object.freeze({ evaluate(j, dt, context, captured = null) {
+      if (!Number.isFinite(dt) || dt < 0)
+        throw new TypeError('Support evaluation requires a finite nonnegative dt');
+      if (!context?.flight || !context?.group?.isObject3D || !Array.isArray(j?.legs))
+        throw new TypeError('Support evaluation requires explicit rig joints, flight and root');
+      const next = { ...history, flight: context.flight, group: context.group };
+      write.call(next, j, dt, captured);
+      return { _supportBlend: next._supportBlend, _supportArrivalRevision: next._supportArrivalRevision };
+    } });
+  }
+
   _supportPose(j, dt, captured = null) {
     const f = this.flight;
     const height = f.collision?.contactHeight ? (x, z) => f._groundAt(x, z) : null;
