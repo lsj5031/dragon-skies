@@ -903,6 +903,15 @@ export function createCollision({
     tree.roots = roots; tree.covers = covers;
     return tree;
   };
+  const coverLeaves = function* (tree, mayHit) {
+    const stack = [...tree.roots].reverse();
+    while (stack.length) {
+      const node = stack.pop();
+      if (!mayHit(node)) continue;
+      if (node.index !== undefined) yield node.index;
+      else for (let i = node.children.length - 1; i >= 0; i--) stack.push(node.children[i]);
+    }
+  };
   const coverCandidates = function* (tree, move, signedSupport = null, extra = 0) {
     const mayHit = node => {
       const minX=node.min.x+Math.min(0,move.x)-extra, maxX=node.max.x+Math.max(0,move.x)+extra,
@@ -931,13 +940,7 @@ export function createCollision({
     };
     // A generator per ancestry node repeatedly resumes the whole chain for
     // each leaf. One depth-first stack keeps the identical ordered traversal.
-    const stack = [...tree.roots].reverse();
-    while (stack.length) {
-      const node = stack.pop();
-      if (!mayHit(node)) continue;
-      if (node.index !== undefined) yield node.index;
-      else for (let i = node.children.length - 1; i >= 0; i--) stack.push(node.children[i]);
-    }
+    yield* coverLeaves(tree, mayHit);
   };
   const projectPosedBody = (position, history) => {
     const proposed = position.clone().sub(history.position);
@@ -1288,9 +1291,22 @@ export function createCollision({
       }
     });
     const built = performance.now();
-    const tree = geometricCoverRefinement ?
+    const tree = geometricCoverRefinement || f.perched ?
       (history.proposalTree = coverHierarchy(worldCover.slice(0, coverCount), true, history.proposalTree)) : null;
     const offset = new THREE.Vector3(), point = new THREE.Vector3(), deepest = new THREE.Vector3();
+    // Fresh ancestry bounds include every padded leaf and both endpoints.
+    // Prune only disjoint groups; keep the original leaf order and queries.
+    const terrainCandidates = (shift, lift = 0, skin = 0) => tree ? coverLeaves(tree, node =>
+      ground.mayReach(node.min.x + Math.min(0, shift.x), node.max.x + Math.max(0, shift.x),
+        node.min.z + Math.min(0, shift.z), node.max.z + Math.max(0, shift.z),
+        node.min.y + Math.min(0, shift.y + lift) - skin - 1e-7)) :
+      Array.from({length:coverCount}, (_, i) => i);
+    const surfaceCenter = new THREE.Vector3();
+    const standingCandidates = () => coverLeaves(tree, node => {
+      surfaceCenter.copy(node.min).add(node.max).multiplyScalar(.5).add(offset);
+      const r = node.min.distanceTo(node.max) * .5 + 1e-7;
+      return nearest(surfaceCenter, r) >= 0;
+    });
     // Every sphere contains complete posed triangles, not just rig joints or
     // sampled vertices. Query the rendered heightfield under the entire disk.
     const terrainDepth = (shift) => {
@@ -1305,7 +1321,7 @@ export function createCollision({
       if (!ground.mayReach(min.x+shift.x-margin, max.x+shift.x+margin,
         min.z+shift.z-margin, max.z+shift.z+margin, min.y+shift.y-.015-margin)) return 0;
       let depth = 0;
-      for (let i = 0; i < coverCount; i++) {
+      for (const i of terrainCandidates(shift, 0, .015)) {
         const s = worldCover[i];
         point.copy(s.center).add(shift);
         depth = Math.max(depth, ground.floor(point, s.r) - point.y + 0.015);
@@ -1313,7 +1329,7 @@ export function createCollision({
       return depth;
     };
     const sweptClear = (shift, lift) => {
-      for (let i=0;i<coverCount;i++) {
+      for (const i of terrainCandidates(shift, lift)) {
         const s=worldCover[i], old=s.previous;
         if (!old) continue; // first encounter / explicit arrival is recovery
         point.copy(s.center).add(shift);point.y+=lift;
@@ -1462,7 +1478,8 @@ export function createCollision({
       const inside = insideAbove(point);
       const bodyDistance = nearest(point, inside ? 256 : radius);
       if (!f.perched && !posedBodies.has(f) && bodyDistance >= 0) deepest.copy(sphereDelta(point, radius, bodyDistance, inside));
-      for (const i of tree ? coverCandidates(tree, offset, signedOwner ? support : null) :
+      for (const i of tree && !geometricCoverRefinement && !posedBodies.has(f) ? standingCandidates() :
+        tree ? coverCandidates(tree, offset, signedOwner ? support : null) :
         Array.from({length:coverCount},(_,i)=>i)) {
         const s = worldCover[i];
         point.copy(s.center).add(offset);
