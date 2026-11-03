@@ -70,7 +70,10 @@ const expectedRidge = ridge(before);
 assert(expectedRidge.response.blocked, 'fixture crosses terrain between clear endpoints');
 assert.deepEqual(ridge(after), expectedRidge, 'previous endpoint bounds retain the intervening ridge');
 const unsafe = source.replace('coverHierarchy(worldCover.slice(0, coverCount), true, history.proposalTree)',
-  'coverHierarchy(worldCover.slice(0, coverCount), false, history.proposalTree)');
+  'coverHierarchy(worldCover.slice(0, coverCount), false, history.proposalTree)')
+  .replace('if (node.stable && old.end-old.start === node.end-node.start) {', 'if (false) {')
+  .replace('} else for (let i = node.start; i < node.end; i++) {',
+    '} else for (let i = node.end; i < node.end; i++) {');
 assert.notEqual(unsafe, source);
 assert.notDeepEqual(ridge(await load(unsafe)), expectedRidge, 'endpoint-only bound mutant must fail');
 console.log(JSON.stringify({pass: true, exactCases: b.rows.length, ridge: expectedRidge,

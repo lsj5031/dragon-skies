@@ -941,7 +941,7 @@ export function createCollision({
   // Bounds enclose both original endpoint spheres (and their maximum radius).
   // Reuse allocation/identity only, never bounds or support decisions. Proposed
   // and accepted histories own separate trees; rollback cannot publish either.
-  const coverHierarchy = (covers, posed = false, reusable = null) => {
+  const coverHierarchy = (covers, posed = false, reusable = null, stopAt = null, indexOffset = 0) => {
     const tree = reusable ?? {owners: new Map(), epoch: 0};
     const roots = [], owners = tree.owners, epoch = ++tree.epoch;
     const activeOwners = new Set();
@@ -965,12 +965,12 @@ export function createCollision({
         node.max.set(-Infinity, -Infinity, -Infinity);
         node.start = i; node.end = i + 1; node.support = s.support;
         node.index = undefined;
-        if (source?.parent) ensure(source.parent).children.push(node);
+        if (source?.parent && source !== stopAt) ensure(source.parent).children.push(node);
         else roots.push(node);
         return node;
       };
       const node = ensure(s.source ?? s);
-      node.index = i;
+      node.index = i + indexOffset;
       const r = Math.max(s.r, old?.r ?? s.r) + .002;
       const include = (p, offset = null) => {
         const x = p.x + (offset?.x ?? 0), y = p.y + (offset?.y ?? 0), z = p.z + (offset?.z ?? 0);
@@ -994,11 +994,111 @@ export function createCollision({
     tree.roots = roots; tree.covers = covers;
     return tree;
   };
+  // Clear source owners never construct/refit their padded leaf hierarchy.
+  // Changed frontiers still include exact dormant/nearest-ancestor endpoints.
+  const standingGroups = (covers, start, end, saved, frame, terrainBounds) => {
+    saved.groupArenas ??= [[], []];
+    const arena = saved.groupArenas[saved.arenaIndex], groups = [];
+    frame.groups = new Map();
+    let group;
+    for (let i = start; i < end; i++) {
+      const s = covers[i], owner = s.source.terrainOwner ?? s.source;
+      if (group?.owner !== owner) {
+        group = arena[groups.length] ??= {
+          min: new THREE.Vector3(), max: new THREE.Vector3(),
+          currentMin: new THREE.Vector3(), currentMax: new THREE.Vector3()
+        };
+        if (group.owner !== owner) group.tree = null;
+        group.owner = owner; group.start = i; group.localStart = i - start;
+        group.old = saved.frame?.groups?.get(owner);
+        group.stable = !!group.old; group.expanded = false;
+        group.currentMin.set(Infinity, Infinity, Infinity);
+        group.currentMax.set(-Infinity, -Infinity, -Infinity);
+        groups.push(group); frame.groups.set(owner, group);
+      }
+      const oldIndex = group.old?.localStart + i - group.start;
+      if (group.stable && saved.frame.sources[oldIndex] !== s.source) group.stable = false;
+      group.end = i + 1;
+      const p = s.center, r = s.r + .002;
+      group.currentMin.x = Math.min(group.currentMin.x, p.x-r);
+      group.currentMin.y = Math.min(group.currentMin.y, p.y-r);
+      group.currentMin.z = Math.min(group.currentMin.z, p.z-r);
+      group.currentMax.x = Math.max(group.currentMax.x, p.x+r);
+      group.currentMax.y = Math.max(group.currentMax.y, p.y+r);
+      group.currentMax.z = Math.max(group.currentMax.z, p.z+r);
+    }
+    arena.length = groups.length;
+    for (const node of groups) {
+      node.min.copy(node.currentMin); node.max.copy(node.currentMax);
+      if (terrainBounds) {
+        terrainBounds.min.min(node.currentMin); terrainBounds.max.max(node.currentMax);
+      }
+      const old = node.old;
+      if (node.stable && old.end-old.start === node.end-node.start) {
+        const offset = saved.frame.offset, margin = 1e-7 + 16 * Number.EPSILON *
+          Math.max(1, old.currentMin.manhattanLength(), old.currentMax.manhattanLength(), offset.manhattanLength());
+        node.min.x = Math.min(node.min.x, old.currentMin.x+offset.x-margin);
+        node.min.y = Math.min(node.min.y, old.currentMin.y+offset.y-margin);
+        node.min.z = Math.min(node.min.z, old.currentMin.z+offset.z-margin);
+        node.max.x = Math.max(node.max.x, old.currentMax.x+offset.x+margin);
+        node.max.y = Math.max(node.max.y, old.currentMax.y+offset.y+margin);
+        node.max.z = Math.max(node.max.z, old.currentMax.z+offset.z+margin);
+      } else for (let i = node.start; i < node.end; i++) {
+        const s = covers[i], previous = saved.previous(s.source, false);
+        if (!previous) continue;
+        const p = previous.center, offset = previous._acceptedApplied === false ? saved.frame.offset : null;
+        const x = p.x+(offset?.x ?? 0), y = p.y+(offset?.y ?? 0), z = p.z+(offset?.z ?? 0), r = previous.r+.002;
+        node.min.x = Math.min(node.min.x, x-r); node.max.x = Math.max(node.max.x, x+r);
+        node.min.y = Math.min(node.min.y, y-r); node.max.y = Math.max(node.max.y, y+r);
+        node.min.z = Math.min(node.min.z, z-r); node.max.z = Math.max(node.max.z, z+r);
+      }
+      node.old = null;
+    }
+    // Retain coarse source ancestry too. A flat list would assign every clear
+    // triangle its own solid query, losing the original shared clear proof.
+    const parents = saved.groupParents ??= new Map(), epoch = (saved.groupEpoch ?? 0) + 1;
+    saved.groupEpoch = epoch;
+    const roots = [];
+    const ensure = source => {
+      let node = parents.get(source);
+      if (node?.epoch === epoch) return node;
+      if (!node) {
+        node = {children: [], min: new THREE.Vector3(), max: new THREE.Vector3()};
+        parents.set(source, node);
+      }
+      node.epoch = epoch; node.children.length = 0;
+      node.min.set(Infinity, Infinity, Infinity); node.max.set(-Infinity, -Infinity, -Infinity);
+      if (source.parent) ensure(source.parent).children.push(node); else roots.push(node);
+      return node;
+    };
+    for (const group of groups) {
+      if (group.owner.parent) ensure(group.owner.parent).children.push(group); else roots.push(group);
+    }
+    const refit = node => {
+      if (node.currentMin) return;
+      for (const child of node.children) {
+        refit(child); node.min.min(child.min); node.max.max(child.max);
+      }
+    };
+    roots.forEach(refit);
+    for (const [source, node] of parents) if (node.epoch !== epoch) parents.delete(source);
+    return roots;
+  };
   const coverLeaves = function* (tree, mayHit) {
     const stack = [...tree.roots].reverse();
     while (stack.length) {
       const node = stack.pop();
       if (!mayHit(node)) continue;
+      if (node.currentMin) {
+        if (!node.expanded) {
+          node.tree = coverHierarchy(tree.covers.slice(node.start, node.end), true,
+            node.tree, node.owner, node.start);
+          node.expanded = true;
+          tree.expandedGroups++; tree.expandedLeaves += node.end-node.start;
+        }
+        for (let i = node.tree.roots.length-1; i >= 0; i--) stack.push(node.tree.roots[i]);
+        continue;
+      }
       if (node.index !== undefined) yield node.index;
       else for (let i = node.children.length - 1; i >= 0; i--) stack.push(node.children[i]);
     }
@@ -1271,6 +1371,7 @@ export function createCollision({
     const compactHistory = !geometricCoverRefinement && !posedBodies.has(f);
     const worldCover = compactHistory ? (history.worldCover ??= []) : legacyWorldCover;
     const acceptedFrames = [];
+    const sourceGroups = compactHistory && f.perched ? [] : null;
     const a = new THREE.Vector3(), b = a.clone(), c = a.clone(), center = a.clone();
     const registeredSupport = exactSupports.get(f);
     const support = registeredSupport && registeredSupport.revision === f.arrivalRevision ?
@@ -1417,7 +1518,7 @@ export function createCollision({
         }
         world.center.copy(s.center).applyMatrix4(o.matrixWorld);
         world.r = s.r * scale;
-        if (terrainBounds) {
+        if (terrainBounds && !sourceGroups) {
           terrainBounds.min.x = Math.min(terrainBounds.min.x, world.center.x-world.r);
           terrainBounds.min.y = Math.min(terrainBounds.min.y, world.center.y-world.r);
           terrainBounds.min.z = Math.min(terrainBounds.min.z, world.center.z-world.r);
@@ -1429,10 +1530,13 @@ export function createCollision({
         coverCount++;
       }
       if (frame) frame.worlds.length = localIndex;
+      if (sourceGroups) sourceGroups.push(...standingGroups(worldCover, coverCount-localIndex,
+        coverCount, saved, frame, terrainBounds));
     });
     worldCover.length = coverCount;
     const built = performance.now();
-    const tree = geometricCoverRefinement || f.perched ?
+    const tree = sourceGroups ? {roots: sourceGroups, covers: worldCover, expandedGroups: 0, expandedLeaves: 0} :
+      geometricCoverRefinement || f.perched ?
       (history.proposalTree = coverHierarchy(worldCover.slice(0, coverCount), true, history.proposalTree)) : null;
     const offset = new THREE.Vector3(), point = new THREE.Vector3(), deepest = new THREE.Vector3();
     // Fresh ancestry bounds include every padded leaf and both endpoints.
@@ -1818,7 +1922,10 @@ export function createCollision({
     }
     history.historyCounts = {frames: acceptedFrames.length, frozen: frozenHistory,
       leafPublications: compactHistory ? 0 : coverCount,
-      replayed: acceptedFrames.reduce((sum, entry) => sum + entry.saved.replayed, 0)};
+      replayed: acceptedFrames.reduce((sum, entry) => sum + entry.saved.replayed, 0),
+      groups: acceptedFrames.reduce((sum, entry) => sum + (entry.frame.groups?.size ?? 0), 0),
+      rootGroups: sourceGroups?.length ?? 0, hierarchyLeaves: sourceGroups ? tree.expandedLeaves : coverCount,
+      expandedGroups: sourceGroups ? tree.expandedGroups : 0};
     history.position.copy(f.position);
     history.support = support;
     history.limbMinimum = limbMinimum + (support ? support.normal.dot(offset) : 0);
