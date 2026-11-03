@@ -6,6 +6,7 @@ import {createRiverTranslation} from './forestscene-water.js';
 import {createNativeBankTrees} from './nativebank-trees.js';
 import {applyNativePineTranslucency} from './nativebank-pine-translucency.js';
 import {createGroveGroundTransition} from './nativebank-ground-transition.js';
+import {loadAuthoredGroundLayers} from './nativebank-ground-material.js';
 import {createNativeGroveShadows} from './nativebank-scene-shadows.js';
 import {BANK_TRANSLATION,BANK_CENTER,BANK_RADIUS,BANK_RING,joinBankTerrain,clipBankGeometry,subtractBankGeometry} from './nativebank-terrain.js';
 
@@ -100,12 +101,12 @@ export function createNativeBank({scene,renderer,camera,existingSceneShadows,wor
     pineTransport=applyNativePineTranslucency({material:trees.foliage.find(o=>o.material.name==='pine_twig').material,mask:pineMask});state.pineTranslucency=pineTransport.report;
    }
    joined=joinBankTerrain(originalGeometry,sampler,bankRadius);own(joined.geometry);
-   if(nativeGrove){baselineJoined=joined;const sourceJoined=joinBankTerrain(originalGeometry,sampler,bankRadius,{sourceRing:true});own(sourceJoined.geometry);groundTransition=createGroveGroundTransition({joined:sourceJoined,original:originalGeometry,originalMaterial,source:sampler,rows:eligible,own});groundTransition.joinedReport=sourceJoined.report;joined={geometry:groundTransition.geometry,report:{...sourceJoined.report,groundTransition:groundTransition.report}};state.groundTransition=groundTransition.report;}
+   if(nativeGrove){const groundLayers=await loadAuthoredGroundLayers({own,signal:controller.signal});guard();baselineJoined=joined;const sourceJoined=joinBankTerrain(originalGeometry,sampler,bankRadius,{sourceRing:true});own(sourceJoined.geometry);groundTransition=createGroveGroundTransition({joined:sourceJoined,original:originalGeometry,originalMaterial,source:sampler,rows:eligible,own,groundLayers});groundTransition.joinedReport=sourceJoined.report;joined={geometry:groundTransition.geometry,report:{...sourceJoined.report,groundTransition:groundTransition.report}};state.groundTransition=groundTransition.report;}
    state.terrain=joined.report;state.nativeActors=kept.length;state.nativeVegetationTriangles=kept.reduce((n,r)=>n+r.triangles,0);state.excludedNativeTrees=eligible.filter(r=>!kept.includes(r)).map(r=>({object:r.object,triangles:r.triangles,materials:r.materials,reason:'bounded ground-vegetation subset; native trunk/foliage collision separation not implemented'}));
    state.triangles=joined.geometry.index.count/3+(river?river.geometry.index.count/3:0)+state.nativeVegetationTriangles;state.translation=BANK_TRANSLATION;state.scale=1;state.sourceMatricesUnchanged=true;state.license={id:provenance.licenseID,url:provenance.license,archiveSHA256:provenance.originalArchiveSHA256,renderSliceSHA256:provenance.sha256};
    if(nativeGrove)state.grove={radius:bankRadius,actors:eligible.length,sourceBytes:provenance.bytes,logicalTriangles:provenance.logicalTriangles,maturePine:provenance.maturePine,water:false,policy:'original occupied mature pine and coherent source ground/vegetation; no water/reflection allocation'};
    if(trees){state.triangles+=trees.report.renderTriangles;state.excludedNativeTrees=[];}
-   const keep=collect(root,new Set());keep.add(joined.geometry);if(groundTransition){keep.add(baselineJoined.geometry);keep.add(groundTransition.material);}if(pineMask)keep.add(pineMask);const keepImages=new Set([...keep].filter(r=>r.isTexture).map(r=>r.source?.data));const discarded=new Set([...resources].filter(r=>!keep.has(r)));
+   const keep=collect(root,new Set());keep.add(joined.geometry);if(groundTransition){keep.add(baselineJoined.geometry);keep.add(groundTransition.material);for(const t of groundTransition.textures??[])keep.add(t);}if(pineMask)keep.add(pineMask);const keepImages=new Set([...keep].filter(r=>r.isTexture).map(r=>r.source?.data));const discarded=new Set([...resources].filter(r=>!keep.has(r)));
    if(trees)for(const depth of trees.depthMaterials){keep.add(depth);discarded.delete(depth);}
    // A retained texture may share its bitmap with a discarded texture object.
    for(const r of discarded){if(r.isTexture&&keepImages.has(r.source?.data)){if(!released.has(r)){released.add(r);r.dispose();state.ownership.released++;}}else release(r);}

@@ -1,5 +1,5 @@
 import {createServer} from 'vite';
-import {createReadStream,statSync} from 'node:fs';
+import {createReadStream,statSync,readFileSync} from 'node:fs';
 import {fileURLToPath} from 'node:url';
 import {isAbsolute} from 'node:path';
 const file=process.argv[2],port=Number(process.argv[3]||5351);
@@ -11,6 +11,8 @@ const routes=new Map([['/__forestscene/pine-forest-scene.glb',file],...(subset?[
 const renderSlice=process.argv[5];
 const pineMask=process.argv[6];
 const grove=process.argv[7];
+const ground=process.argv[8];
+if(ground){if(!isAbsolute(ground))throw Error('Ground material path must be absolute');routes.set('/__forestscene/ground-material.json',ground+'/ground-material.json');for(const entry of JSON.parse(readFileSync(ground+'/ground-material.json')).files){if(!/^[a-z0-9_-]+\.png$/.test(entry.file))throw Error('Invalid ground texture filename');routes.set('/__forestscene/ground/'+entry.file,ground+'/'+entry.file);}}
 if(grove){if(!isAbsolute(grove))throw Error('Grove path must be absolute');routes.set('/__forestscene/authored-grove.glb',grove);routes.set('/__forestscene/grove-provenance.json',grove.replace(/authored-grove\.glb$/,'grove-provenance.json'));}
 if(pineMask){if(!isAbsolute(pineMask))throw Error('Pine mask path must be absolute');routes.set('/__forestscene/pine-twig-translucency.png',pineMask);}
 if(renderSlice){if(!isAbsolute(renderSlice))throw Error('Render slice path must be absolute');routes.set('/__forestscene/authored-render-slice.glb',renderSlice);routes.set('/__forestscene/render-slice-provenance.json',renderSlice.replace(/authored-render-slice\.glb$/,'render-slice-provenance.json'));}
