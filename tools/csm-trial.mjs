@@ -7,23 +7,25 @@ import { createHash } from 'node:crypto';
 
 const root = resolve(new URL('..', import.meta.url).pathname);
 const out = resolve(process.argv[2]);
+const lifecycleOnly=process.argv.includes('--lifecycle-only');
 mkdirSync(out, { recursive: true });
 const base = '6dabe051f8ccfe622d453d370e1685ced5782de9';
 const oldSource = execFileSync('git', ['-C', root, 'show', `${base}:src/rendering/coast-shadows.js`], { encoding: 'utf8' });
 const report = { base, checks: [], captures: [], errors: [], warnings: [],
-  measurement: 'Headless Chrome ANGLE Metal. CPU + GL submission, not GPU time or display FPS.',
+  measurement: process.argv.includes('--swiftshader')?'Headless Chrome ANGLE SwiftShader. Not native GPU time or display FPS.':'Headless Chrome ANGLE Metal. CPU + GL submission, not GPU time or display FPS.',
   sources: Object.fromEntries(['src/main.js', 'src/rendering/coast-shadows.js', 'tools/csm-trial.mjs'].map(p =>
     [p, createHash('sha256').update(readFileSync(resolve(root, p))).digest('hex')])) };
 const save = () => writeFileSync(resolve(out, 'report.json'), JSON.stringify(report, null, 2));
 const check = (name, ok, data) => {
   report.checks.push({ name, passed: !!ok, data }); save(); assert.ok(ok, name);
 };
-const browser = await puppeteer.launch({
+const browser = process.argv.includes('--swiftshader') ? await (await import('./woodlanddepth71-browser.mjs')).launch() : await puppeteer.launch({
   executablePath: '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
   headless: true, args: ['--enable-gpu', '--use-angle=metal', '--mute-audio'], protocolTimeout: 90000,
 });
+const deadline=setTimeout(()=>{report.failure='Existing CSM test240s deadline';save();browser.process()?.kill('SIGTERM');},239000);
 try {
-  for (const mode of ['old', 'csm', 'fallback']) {
+  for (const mode of lifecycleOnly?['csm']:['old', 'csm', 'fallback']) {
     const page = await browser.newPage();
     await page.setViewport({ width: 1600, height: 900, deviceScaleFactor: 1 });
     await page.evaluateOnNewDocument(() => { requestAnimationFrame = () => 0; });
@@ -33,7 +35,7 @@ try {
       await page.setRequestInterception(true);
       page.on('request', r => r.url().includes('namaqualand_boulder_02.bin') ? r.abort() : r.continue());
     }
-    await page.goto(`http://127.0.0.1:5205/?q=high${mode === 'old' ? '' : '&shadows=trial'}`, { waitUntil: 'networkidle0' });
+    await page.goto(`${process.env.ORIGIN||'http://127.0.0.1:5205'}/?q=high${mode === 'old' ? '' : '&shadows=trial'}`, { waitUntil: 'networkidle0' });
     await page.waitForFunction('window.__ready');
     await page.evaluate(async ({ mode, oldSource }) => {
       __pause(true); await __world.collision.assetsReady; __setTime(4.5);
@@ -66,10 +68,10 @@ try {
       const row = { mode, name, path, sha256: createHash('sha256').update(readFileSync(path)).digest('hex'), state: await state() };
       report.captures.push(row); save(); return path;
     };
-    for (const [name, pos, target] of [
+    for (const [name, pos, target] of (lifecycleOnly?[]:[
       ['normal', [150, 54, 700], [62, 18, 582]],
       ['backlit', [-65, 38, 688], [65, 12, 605]],
-    ]) {
+    ])) {
       await page.evaluate(({ pos, target }) => __cam(pos, target), { pos, target });
       await shot(name);
     }
@@ -78,6 +80,7 @@ try {
       check('failed scan procedural fallback renders under CSM', (await state()).coast.status === 'fallback');
       await page.close(); continue;
     }
+    if(!lifecycleOnly){
     await page.evaluate(() => {
       __teleport(125, __ground(125, 610) + 12, 610, Math.PI / 2);
       __cam([170, 85, 710], [135, 15, 610]);
@@ -145,6 +148,7 @@ try {
       return { batchesMs, allPasses, memory: { ...renderer.info.memory }, programs: renderer.info.programs.length };
     });
     report.costs ??= {}; report.costs[mode] = cost; save();
+    }
     if (mode === 'csm') {
       const lifecycle = await page.evaluate(async () => {
         __coastShadows.dispose(); __coastShadows.dispose();
@@ -255,5 +259,5 @@ try {
   }
   check('no runtime or shader errors', !report.errors.length && !report.warnings.some(w => /THREE.WebGLProgram|VALIDATE_STATUS|Shader Error/.test(w.message)));
 } catch (e) { report.failure = e.stack; process.exitCode = 1; }
-finally { save(); await browser.close(); }
+finally { clearTimeout(deadline);save(); await browser.close(); }
 console.log(JSON.stringify({ checks: report.checks.length, failure: report.failure, costs: report.costs }));

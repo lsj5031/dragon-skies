@@ -6,14 +6,15 @@ import {createRiverTranslation} from './forestscene-water.js';
 import {createNativeBankTrees} from './nativebank-trees.js';
 import {applyNativePineTranslucency} from './nativebank-pine-translucency.js';
 import {createGroveGroundTransition} from './nativebank-ground-transition.js';
+import {createNativeGroveShadows} from './nativebank-scene-shadows.js';
 import {BANK_TRANSLATION,BANK_CENTER,BANK_RADIUS,BANK_RING,joinBankTerrain,clipBankGeometry,subtractBankGeometry} from './nativebank-terrain.js';
 
-export function createNativeBank({scene,renderer,world,timeoutMs=60000,nativeTrees=true,nativePineTranslucency=false,nativeGrove=false}){
+export function createNativeBank({scene,renderer,camera,existingSceneShadows,world,timeoutMs=60000,nativeTrees=true,nativePineTranslucency=false,nativeGrove=false,nativeGroveShadows=false}){
  const bankRadius=nativeGrove?18:BANK_RADIUS;
  const state={status:'loading',showing:false,triangles:0,error:null,role:'native terrain/river and pass-through ground vegetation; native trees excluded, no new solid obstacles'};
  const {map,collision,marks,rocks}=world,terrain=map.terrain,originalGeometry=terrain.geometry,originalMaterial=terrain.material;
  const root=new THREE.Group();root.name='native_bank_game_trial';root.visible=false;scene.add(root);
- let resources=new Set(),water,joined,index,sampler,sourceCamera,saved,prepared,retired=[],forestSaved,finished=false,cancel,pineTransport,groundTransition,baselineJoined,baselineIndex,transitionIndex,groundEnabled=true;
+ let resources=new Set(),water,joined,index,sampler,sourceCamera,saved,prepared,retired=[],forestSaved,finished=false,cancel,pineTransport,groundTransition,baselineJoined,baselineIndex,transitionIndex,groundEnabled=true,sceneShadows,shadowsRequested=nativeGroveShadows;
  const controller=new AbortController(),cancelled=new Promise(r=>{cancel=r;});
  const forest=map.group.getObjectByName('forest'),transform=new THREE.Matrix4().makeTranslation(...BANK_TRANSLATION);
  const timer=setTimeout(()=>{if(!finished){state.error='Native bank load timeout';dispose();state.status='failed';}},timeoutMs);
@@ -48,7 +49,7 @@ export function createNativeBank({scene,renderer,world,timeoutMs=60000,nativeTre
    root.visible=true;state.showing=true;
    try{
     // The grove is a ground/vegetation unit, not a water or reflection trial.
-    if(nativeGrove)return;
+    if(nativeGrove){if(shadowsRequested){sceneShadows=createNativeGroveShadows({scene,renderer,camera,map,existingOwner:existingSceneShadows});state.sceneShadows={active:true,cascades:2,mapSize:2048,owner:'maintained scene CSM solar replacement'};}return;}
     if(!water){
      let foreign=false;scene.traverse(o=>{if(o.isMesh)for(const m of [o.material].flat())if(m?.transmission>0)foreign=true;});
      if(foreign)throw Error('Native bank refuses shared transmission target ownership');
@@ -58,6 +59,7 @@ export function createNativeBank({scene,renderer,world,timeoutMs=60000,nativeTre
    }catch(e){show(false);throw e;}
   }else{
    if(terrain.geometry!==joined.geometry||!descriptorsMatch(Object.getOwnPropertyDescriptors(index)))throw Error('Native bank active owner changed');
+   sceneShadows?.dispose();sceneShadows=null;if(state.sceneShadows)state.sceneShadows.active=false;
    water?.show(false);root.visible=false;terrain.geometry=originalGeometry;terrain.material=originalMaterial;
    if(forestSaved){forest.instanceMatrix.array.set(forestSaved.original);forest.instanceMatrix.needsUpdate=true;}
    for(const r of retired)r.object.visible=r.visible;
@@ -147,5 +149,5 @@ export function createNativeBank({scene,renderer,world,timeoutMs=60000,nativeTre
   }catch(e){if(!controller.signal.aborted){state.error=e.message;dispose();state.status='failed';}}
  })();
  const settled=work.then(()=>Promise.allSettled(pending)).then(()=>{pending=[];});
- return {state,root,ready:Promise.race([work,cancelled]),settled,show,dispose,setGroundTransition(on){if(!groundTransition||state.status!=='loaded')throw Error('Ground transition is unavailable');const showing=state.showing;if(showing)show(false);groundEnabled=!!on;joined=groundEnabled?{geometry:groundTransition.geometry,report:{...baselineJoined.report,groundTransition:groundTransition.report}}:baselineJoined;index=groundEnabled?transitionIndex:baselineIndex;state.terrain=joined.report;state.collision.after=index.triCount;if(showing)show(true);},setPineTranslucency(on){pineTransport?.setEnabled(on);}};
+ return {state,root,ready:Promise.race([work,cancelled]),settled,show,dispose,get sceneShadows(){return sceneShadows?.owner;},setSceneShadows(on){if(!nativeGrove||state.status!=='loaded')throw Error('Loaded native grove required');if(!!on===!!shadowsRequested)return;const showing=state.showing;if(showing)show(false);shadowsRequested=!!on;if(showing)show(true);},setGroundTransition(on){if(!groundTransition||state.status!=='loaded')throw Error('Ground transition is unavailable');const showing=state.showing;if(showing)show(false);groundEnabled=!!on;joined=groundEnabled?{geometry:groundTransition.geometry,report:{...baselineJoined.report,groundTransition:groundTransition.report}}:baselineJoined;index=groundEnabled?transitionIndex:baselineIndex;state.terrain=joined.report;state.collision.after=index.triCount;if(showing)show(true);},setPineTranslucency(on){pineTransport?.setEnabled(on);}};
 }
