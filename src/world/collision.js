@@ -221,7 +221,7 @@ export function createCollision({
   iterations = 12,
   jawCoverRefinement = false,
   geometricCoverRefinement = false,
-  memoizeContainment = false,
+  memoizeContainment = true,
 } = {}) {
   const ground = terrain ? createTerrainEnvelope(terrain) : null;
   const previous = new WeakMap();
@@ -1377,16 +1377,15 @@ export function createCollision({
       const cached = vertices.get(index);
       if (cached && Object.is(cached[0], v.x) && Object.is(cached[1], v.y) &&
           Object.is(cached[2], v.z)) {
-        // Preserve the original proof frontier and conservative exhaustion,
-        // including a budget which runs out partway through a cached query.
-        for (let i = 0; i < cached[4]; i++) if (!spendNarrowphase()) return true;
+        // Charge the lookup, not an already completed identical ray proof.
+        // Recharging that proof can exhaust the budget and push a clear rig.
+        if (!spendNarrowphase()) return true;
         return cached[3];
       }
-      const before = narrowphase.work;
       const inside = insideAbove(v, spendNarrowphase);
       // An exhausted ray is an unresolved answer, never a reusable proof.
       if (!narrowphase.exhausted)
-        vertices.set(index, [v.x, v.y, v.z, inside, narrowphase.work - before]);
+        vertices.set(index, [v.x, v.y, v.z, inside]);
       return inside;
     };
     const actualContact = s => {
