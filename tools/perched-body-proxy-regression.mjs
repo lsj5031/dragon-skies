@@ -66,4 +66,38 @@ const wingClear = collision.protectObject(wingGroup, f);
 assert.equal(wingClear.pushes, 0,
   'clear complete standing wing triangles must not become a budget-induced pedestal');
 assert.equal(wingClear.narrowphase.exhausted, false);
-console.log(JSON.stringify({ pass: true, clear, embedded, airborne, clawClear, wingClear }));
+
+// One source triangle becomes many padded covers. Its completed contact proof
+// must not be repeated until the unchanged finite budget reports false contact.
+const longTriangle = new THREE.BufferGeometry();
+longTriangle.setAttribute('position', new THREE.Float32BufferAttribute([
+  -4, -1.165, 0, 4, -1.165, 0, -4, -1.165, .02,
+], 3).setUsage(THREE.DynamicDrawUsage));
+const repeatedCollision = createCollision({ sources: [floor] });
+const repeatedActor = new THREE.Group();
+function repeatedProbe(y, copies = 1) {
+  const actor = repeatedActor;
+  while (actor.children.length < copies) {
+    const mesh = new THREE.Mesh(longTriangle);
+    mesh.name = 'leading0';
+    actor.add(mesh);
+  }
+  const position = new THREE.Vector3(0, y, 0);
+  const flight = { position, perched: true, speed: 0, verticalSpeed: 0,
+    state: { position, altitude: y } };
+  actor.position.copy(position);
+  repeatedCollision.beginStep(flight);
+  return repeatedCollision.protectObject(actor, flight);
+}
+const repeatedClear = repeatedProbe(1.2);
+assert(repeatedClear.spheres > 10000, 'exercise repeated refined source-triangle queries');
+assert.equal(repeatedClear.pushes, 0, 'a completed clear proof is reusable across its covers');
+assert.equal(repeatedClear.narrowphase.exhausted, false);
+const repeatedEmbedded = repeatedProbe(1.145);
+assert(repeatedEmbedded.pushes > 0 && repeatedEmbedded.displacement > 0,
+  'the same mesh at a new pose must not inherit the earlier clear answer');
+const unresolved = repeatedProbe(1.2, 2);
+assert(unresolved.narrowphase.exhausted && unresolved.recovering && unresolved.pushes > 0,
+  'lookup work still consumes the finite budget and exhaustion stays conservative');
+console.log(JSON.stringify({ pass: true, clear, embedded, airborne, clawClear, wingClear,
+  repeatedClear, repeatedEmbedded, unresolved }));
