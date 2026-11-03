@@ -1,4 +1,12 @@
 import * as THREE from 'three';
+import {BANK_CENTER} from './nativebank-terrain.js';
+
+// One local woodland context, inside the acquired source terrain domain.
+export const AUTHORED_GROUND_CONTEXT={center:BANK_CENTER,innerRadius:32,outerRadius:48,uvBounds:[-33,79,532,640]};
+export function authoredGroundContextWeight(x,z,y,normalY=1){
+ const radius=Math.hypot(x-BANK_CENTER[0],z-BANK_CENTER[1]);
+ return (1-THREE.MathUtils.smoothstep(radius,32,48))*THREE.MathUtils.smoothstep(y,0,2)*(1-THREE.MathUtils.smoothstep(1-normalY,.18,.52));
+}
 
 export async function loadAuthoredGroundLayers({own,signal}){
  const response=await fetch('/__forestscene/ground-material.json',{signal});
@@ -30,7 +38,8 @@ vec3 floorColor=mix(mix(texture2D(floorLeaves,leafUv).rgb,texture2D(floorSoil,so
 vec3 floorNormal=mix(mix(leafNR.xyz*2.0-1.0,soilNR.xyz*2.0-1.0,authoredMask.r),${rockNormal},authoredMask.g);
 float floorRough=mix(mix(leafNR.a,soilNR.a,authoredMask.r),${rockRough},authoredMask.g);
 float leafRelief=texture2D(floorHeight,leafUv).r;
-float floorCoverage=clamp(vGroveWeight+(leafRelief-0.5)*4.0*vGroveWeight*(1.0-vGroveWeight),0.0,1.0);`,
+float floorDomain=(1.0-smoothstep(32.0,48.0,length(vWPos.xz-vec2(${BANK_CENTER[0].toFixed(1)},${BANK_CENTER[1].toFixed(1)}))))*smoothstep(0.0,2.0,vWPos.y)*(1.0-smoothstep(0.18,0.52,1.0-vWNrm.y));
+float floorCoverage=clamp(floorDomain+(leafRelief-0.5)*4.0*floorDomain*(1.0-floorDomain),0.0,1.0);`,
   color:'floorColor',normal:'floorNormal',roughness:'floorRough',coverage:'floorCoverage'
  };
 }
