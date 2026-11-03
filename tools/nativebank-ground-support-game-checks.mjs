@@ -1,0 +1,38 @@
+import assert from 'node:assert/strict';
+import {mkdirSync,writeFileSync} from 'node:fs';
+import {resolve} from 'node:path';
+import {launch} from './woodlanddepth71-browser.mjs';
+const out=resolve(process.argv[2]);mkdirSync(out,{recursive:true});const report={frames:[],errors:[]},save=()=>writeFileSync(resolve(out,'checks.json'),JSON.stringify(report,null,2)),started=Date.now(),browser=await launch(),hard=setTimeout(()=>browser.process()?.kill('SIGTERM'),239000);
+try{
+ const page=await browser.newPage();await page.setViewport({width:1600,height:900,deviceScaleFactor:1});await page.evaluateOnNewDocument(()=>{requestAnimationFrame=()=>0;});page.on('pageerror',e=>report.errors.push(e.stack));
+ await page.goto('http://127.0.0.1:5351/src/assettrial/canopysource64.html',{waitUntil:'domcontentloaded'});await page.waitForFunction('window.__canopy64',{polling:100,timeout:60000});await page.evaluate(()=>{window.groundOriginal=__canopy64.game.__world.map.terrain.geometry;});await page.evaluate(()=>__canopy64.load({nativeBank:true,nativeGrove:true,nativeGroveShadows:true,timeoutMs:80000}));assert.equal(await page.evaluate(()=>__canopy64.trial.state.status),'loaded');
+ await page.evaluate(()=>__canopy64.trial.show(true));
+ report.contract=await page.evaluate(async()=>{
+  const e=__canopy64,g=e.game,T=g.__three.THREE,{createSourceGroundSampler}=await import('/src/assettrial/nativebank-ground-support.js'),{createGroveContactField}=await import('/src/assettrial/nativebank-ground-transition.js'),{BANK_TRANSLATION,BANK_CENTER}=await import('/src/assettrial/nativebank-terrain.js');
+  const provenance=await fetch('/__forestscene/grove-provenance.json').then(r=>r.json()),rows=provenance.rows.filter(r=>Math.hypot(r.matrixBlender[0][3]+BANK_TRANSLATION[0]-BANK_CENTER[0],-r.matrixBlender[1][3]+BANK_TRANSLATION[2]-BANK_CENTER[1])<=18),field=createGroveContactField(rows),terrain=g.__world.map.terrain,final=terrain.geometry,source=e.trial.root.getObjectByName('terrain_main'),sourceSample=createSourceGroundSampler(source),original=createSourceGroundSampler(new T.Mesh(groundOriginal));
+  e.trial.setGroundTransition(false);const baseline=terrain.geometry;e.trial.setGroundTransition(true);
+  if(terrain.geometry!==final)throw Error('Ground transition did not restore the same geometry');
+  let vertices=0,maxVertexHeightError=0,maxUVError=0,maxWeightError=0,maxBoundaryHeightError=0;
+  const p=final.attributes.position,jp=baseline.attributes.position;
+  for(let i=0;i<p.count;i++){const x=p.getX(i),z=p.getZ(i);if(x<1||x>45||z<566||z>610)continue;const o=original(x,z),w=field.sample(x,z),expected=Math.fround(o.height+(jp.getY(i)-o.height)*w),uv=sourceSample(x,z).uv;maxVertexHeightError=Math.max(maxVertexHeightError,Math.abs(p.getY(i)-expected));maxWeightError=Math.max(maxWeightError,Math.abs(final.attributes.groveWeight.getX(i)-Math.fround(w)));maxUVError=Math.max(maxUVError,...uv.map((v,k)=>Math.abs(final.attributes.groveUv.getComponent(i,k)-v)));if(x===1||x===45||z===566||z===610)maxBoundaryHeightError=Math.max(maxBoundaryHeightError,Math.abs(p.getY(i)-o.height));vertices++;}
+  return {vertices,maxVertexHeightError,maxWeightError,maxUVError,maxBoundaryHeightError,meaning:'The contract blends original and already-joined heights at vertices, then uses the unchanged triangle interpolant. The analytical source-height blend in audit is a counterfactual, not a proven geometry bug.'};
+ });save();assert(report.contract.maxVertexHeightError<1e-5);assert.equal(report.contract.maxWeightError,0);assert(report.contract.maxUVError<1e-6);assert(report.contract.maxBoundaryHeightError<1e-5);
+ report.audit=await page.evaluate(async()=>{
+  const e=__canopy64,g=e.game,T=g.__three.THREE,{createSourceGroundSampler}=await import('/src/assettrial/nativebank-ground-support.js'),{createGroveContactField}=await import('/src/assettrial/nativebank-ground-transition.js'),{BANK_TRANSLATION,BANK_CENTER}=await import('/src/assettrial/nativebank-terrain.js');
+  const provenance=await fetch('/__forestscene/grove-provenance.json').then(r=>r.json()),rows=provenance.rows.filter(r=>Math.hypot(r.matrixBlender[0][3]+BANK_TRANSLATION[0]-BANK_CENTER[0],-r.matrixBlender[1][3]+BANK_TRANSLATION[2]-BANK_CENTER[1])<=18),field=createGroveContactField(rows),source=e.trial.root.getObjectByName('terrain_main'),sample=createSourceGroundSampler(source),actual=createSourceGroundSampler(g.__world.map.terrain,'groveUv'),original=createSourceGroundSampler(new T.Mesh(groundOriginal)),worst=[];
+  let count=0,maxHeight=0,sum=0,maxUV=0,maxWeight=0,roots=0,footMax=0,footSamples=0;
+  for(let x=1.25;x<45;x+=.5)for(let z=566.25;z<610;z+=.5){
+   if(Math.abs(x-23)<18&&Math.abs(z-588)<18)continue;
+   const w=field.sample(x,z),a=actual(x,z),s=sample(x,z),o=original(x,z),expected=o.height+(s.height-o.height)*w,error=Math.abs(a.height-expected);
+   maxHeight=Math.max(maxHeight,error);sum+=error*error;count++;maxWeight=Math.max(maxWeight,Math.abs(a.weight-w));if(w>0)maxUV=Math.max(maxUV,...a.uv.map((v,i)=>Math.abs(v-s.uv[i])*2048*w));
+   worst.push({x,z,actual:a.height,expected,error,weight:w});
+  }
+  for(const tree of e.trial.state.trees.trees){const [x,,z]=tree.gameRoot;roots=Math.max(roots,Math.abs(actual(x,z).height-sample(x,z).height));for(const dx of [-1,0,1])for(const dz of [-1,0,1])if(field.sample(x+dx,z+dz)>.999999){footMax=Math.max(footMax,Math.abs(actual(x+dx,z+dz).height-sample(x+dx,z+dz).height));footSamples++;}}
+  worst.sort((a,b)=>b.error-a.error);window.groundWorst=worst.slice(0,20);return {count,maxHeight,rmsHeight:Math.sqrt(sum/count),maxWeightedUVTexels:maxUV,maxWeight,rootCenterMax:roots,rootFootMax:footMax,footSamples,worst:groundWorst};
+ });save();
+ for(const [name,p,l] of [['whole',[57,42,643],[22,20,587]],['root',[24,14,595],[16,10,583]],['oblique',[48,15,620],[24,9,599]]]){
+  const row=await page.evaluate(({p,l})=>{const e=__canopy64,g=e.game,{scene,camera,renderer,camRig,THREE:T}=g.__three;g.__pause(true);camRig.mode='manual';camera.position.fromArray(p);camera.lookAt(...l);camera.updateMatrixWorld(true);renderer.render(scene,camera);renderer.getContext().finish();const rig=[];g.__dragon.group.traverse(o=>rig.push(o.matrixWorld.toArray()));const projected=groundWorst.map(r=>{const a=new T.Vector3(r.x,r.actual,r.z).project(camera),b=new T.Vector3(r.x,r.expected,r.z).project(camera);return {...r,onScreen:Math.abs(a.x)<1&&Math.abs(a.y)<1&&a.z>-1&&a.z<1,pixels:Math.hypot((a.x-b.x)*renderer.domElement.width/2,(a.y-b.y)*renderer.domElement.height/2),ndc:a.toArray()};});return {png:renderer.domElement.toDataURL(),projected,proof:{camera:camera.matrixWorld.toArray(),projection:camera.projectionMatrix.toArray(),rig,exposure:renderer.toneMappingExposure},state:e.trial.state,shadow:e.trial.sceneShadows.csm.lights.map(l=>({size:l.shadow.mapSize.toArray(),matrix:l.shadow.matrix.toArray()})),failed:renderer.info.programs.filter(p=>p.diagnostics?.runnable===false).length};},{p,l});
+  writeFileSync(resolve(out,name+'.png'),Buffer.from(row.png.split(',')[1],'base64'));delete row.png;report.frames.push({name,...row});save();assert.equal(row.failed,0);
+ }
+ await page.evaluate(async()=>{const t=__canopy64.trial;t.dispose();t.dispose();await t.settled;});report.ownership=await page.evaluate(()=>__canopy64.trial.state.ownership);assert.equal(report.ownership.live,0);assert.equal(report.ownership.registered,report.ownership.released);assert.equal(report.errors.length,0);report.pass=true;
+}catch(e){report.pass=false;report.error=e.stack;process.exitCode=1;}finally{clearTimeout(hard);report.elapsedMilliseconds=Date.now()-started;save();await browser.close();console.log(JSON.stringify({pass:report.pass,error:report.error,elapsed:report.elapsedMilliseconds}));}

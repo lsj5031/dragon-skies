@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import {BANK_TRANSLATION,BANK_CENTER} from './nativebank-terrain.js';
+import {createSourceGroundSampler} from './nativebank-ground-support.js';
 
 // One field, anchored only to the existing authored contacts. No noise, new
 // placements, alpha skirt or displaced render-only surface.
@@ -46,10 +47,10 @@ function sourceUVProjection(mesh){
 }
 
 export function createGroveGroundTransition({joined,original,originalMaterial,source,rows,own}){
- const field=createGroveContactField(rows),sample=originalSampler(original),project=sourceUVProjection(source),geometry=joined.geometry.clone(),p=geometry.attributes.position,weights=[],uvs=[],baseNormals=[],oldNormals=geometry.attributes.normal.array.slice();let changed=0;
+ const field=createGroveContactField(rows),sample=originalSampler(original),project=sourceUVProjection(source),sourceSample=createSourceGroundSampler(source),geometry=joined.geometry.clone(),p=geometry.attributes.position,weights=[],uvs=[],baseNormals=[],oldNormals=geometry.attributes.normal.array.slice();let changed=0;
  const color=geometry.attributes.color;
  for(let i=0;i<p.count;i++){
-  const x=p.getX(i),z=p.getZ(i),inside=x>=1&&x<=45&&z>=566&&z<=610,w=inside?field.sample(x,z):0;weights.push(w);uvs.push(...project(x,z));
+  const x=p.getX(i),z=p.getZ(i),inside=x>=1&&x<=45&&z>=566&&z<=610,w=inside?field.sample(x,z):0;weights.push(w);uvs.push(...(inside?sourceSample(x,z).uv:project(x,z)));
   if(!inside)continue;
   const old=sample(x,z);baseNormals[i]=old.normal;p.setY(i,old.height+(p.getY(i)-old.height)*w);for(let k=0;k<3;k++)color.setComponent(i,k,old.color[k]);changed++;
  }
