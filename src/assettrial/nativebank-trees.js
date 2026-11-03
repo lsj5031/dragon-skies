@@ -1,12 +1,12 @@
 import * as THREE from 'three';
 import {BANK_TRANSLATION,BANK_CENTER,BANK_RADIUS} from './nativebank-terrain.js';
 
-const WOOD=new Set(['pine_bark','fir_bark','fir_sapling_branches']);
+const WOOD=new Set(['pine_bark','pine_trunk_04','fir_bark','fir_sapling_branches']);
 const FOLIAGE=new Set(['pine_twig','fir_twig']);
 
 // Ordinary authored meshes are intentional: the collision factory does not
 // expand instance matrices. Its sources are the SAME wood meshes being drawn.
-export function createNativeBankTrees({asset,rows,terrain,own}){
+export function createNativeBankTrees({asset,rows,terrain,own,radius=BANK_RADIUS}){
  const root=new THREE.Group();root.name='native_bank_authored_trees';root.position.fromArray(BANK_TRANSLATION);
  const trunks=[],foliage=[],depths=new Map(),seen=new Map(),ray=new THREE.Raycaster();
  const report={sourceActors:0,uniqueTrees:0,duplicates:[],trees:[],woodTriangles:0,foliageTriangles:0,renderTriangles:0,maxGroundingError:0,policy:'exact authored occupied trees; identical geometry/material/world-matrix duplicates collapsed; ordinary rendered wood meshes are the collision sources; no foliage colliders, proxies, reseating, tint or new lights'};
@@ -18,7 +18,7 @@ export function createNativeBankTrees({asset,rows,terrain,own}){
   const signature=pieces.map(o=>o.geometry.uuid+':'+o.material.uuid+':'+o.matrixWorld.elements.join(',')).join('|');
   if(seen.has(signature)){report.duplicates.push({source:row.object,sameAs:seen.get(signature)});continue;}seen.set(signature,row.object);
   const position=new THREE.Vector3().setFromMatrixPosition(source.matrixWorld).add(root.position);
-  if(Math.abs(position.x-BANK_CENTER[0])>BANK_RADIUS||Math.abs(position.z-BANK_CENTER[1])>BANK_RADIUS)throw Error('Authored tree base lies outside native core');
+  if(Math.abs(position.x-BANK_CENTER[0])>radius||Math.abs(position.z-BANK_CENTER[1])>radius)throw Error('Authored tree base lies outside native core');
   ray.set(new THREE.Vector3(position.x,1000,position.z),new THREE.Vector3(0,-1,0));
   const hit=ray.intersectObject(terrain)[0];if(!hit)throw Error('Native tree has no authored terrain support');
   const gap=position.y-hit.point.y;

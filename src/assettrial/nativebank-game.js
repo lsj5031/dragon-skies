@@ -7,7 +7,8 @@ import {createNativeBankTrees} from './nativebank-trees.js';
 import {applyNativePineTranslucency} from './nativebank-pine-translucency.js';
 import {BANK_TRANSLATION,BANK_CENTER,BANK_RADIUS,BANK_RING,joinBankTerrain,clipBankGeometry,subtractBankGeometry} from './nativebank-terrain.js';
 
-export function createNativeBank({scene,renderer,world,timeoutMs=60000,nativeTrees=true,nativePineTranslucency=false}){
+export function createNativeBank({scene,renderer,world,timeoutMs=60000,nativeTrees=true,nativePineTranslucency=false,nativeGrove=false}){
+ const bankRadius=nativeGrove?18:BANK_RADIUS;
  const state={status:'loading',showing:false,triangles:0,error:null,role:'native terrain/river and pass-through ground vegetation; native trees excluded, no new solid obstacles'};
  const {map,collision,marks,rocks}=world,terrain=map.terrain,originalGeometry=terrain.geometry,originalMaterial=terrain.material;
  const root=new THREE.Group();root.name='native_bank_game_trial';root.visible=false;scene.add(root);
@@ -45,6 +46,8 @@ export function createNativeBank({scene,renderer,world,timeoutMs=60000,nativeTre
    if(forestSaved){forest.instanceMatrix.array.set(forestSaved.hidden);forest.instanceMatrix.needsUpdate=true;}
    root.visible=true;state.showing=true;
    try{
+    // The grove is a ground/vegetation unit, not a water or reflection trial.
+    if(nativeGrove)return;
     if(!water){
      let foreign=false;scene.traverse(o=>{if(o.isMesh)for(const m of [o.material].flat())if(m?.transmission>0)foreign=true;});
      if(foreign)throw Error('Native bank refuses shared transmission target ownership');
@@ -70,18 +73,21 @@ export function createNativeBank({scene,renderer,world,timeoutMs=60000,nativeTre
  renderer.domElement.addEventListener('webglcontextlost',dispose);
  const work=(async()=>{
   try{
-   pending=[asset('/__forestscene/pine-forest-scene.glb'),asset('/__forestscene/authored-render-slice.glb'),fetch('/__forestscene/render-slice-provenance.json',{signal:controller.signal}).then(r=>{if(!r.ok)throw Error('Native provenance HTTP '+r.status);return r.json();})];
+   pending=[asset('/__forestscene/pine-forest-scene.glb'),asset(nativeGrove?'/__forestscene/authored-grove.glb':'/__forestscene/authored-render-slice.glb'),fetch(nativeGrove?'/__forestscene/grove-provenance.json':'/__forestscene/render-slice-provenance.json',{signal:controller.signal}).then(r=>{if(!r.ok)throw Error('Native provenance HTTP '+r.status);return r.json();})];
    const [base,render,provenance]=await Promise.all(pending);guard();
    base.scene.updateMatrixWorld(true);render.scene.updateMatrixWorld(true);
    sampler=base.scene.getObjectByName('terrain_main').clone();sampler.matrixAutoUpdate=false;sampler.matrix.multiplyMatrices(transform,base.scene.getObjectByName('terrain_main').matrixWorld);sampler.visible=false;root.add(sampler);sampler.updateMatrixWorld(true);
    sourceCamera=base.cameras[0].clone();sourceCamera.matrixAutoUpdate=false;sourceCamera.matrix.multiplyMatrices(transform,base.cameras[0].matrixWorld);root.add(sourceCamera);
-   const sourceWater=base.scene.getObjectByName('river_water').clone();sourceWater.matrixAutoUpdate=false;sourceWater.matrix.multiplyMatrices(transform,base.scene.getObjectByName('river_water').matrixWorld);sourceWater.updateMatrixWorld(true);
-   const river=new THREE.Mesh(clipBankGeometry(sourceWater),sourceWater.material);river.name='river_water';root.add(river);own(river.geometry);
-   const selected=new THREE.Group(),eligible=provenance.rows.filter(r=>Math.hypot(r.matrixBlender[0][3]+BANK_TRANSLATION[0]-BANK_CENTER[0],-r.matrixBlender[1][3]+BANK_TRANSLATION[2]-BANK_CENTER[1])<=BANK_RADIUS);
+   let river;
+   if(!nativeGrove){
+    const sourceWater=base.scene.getObjectByName('river_water').clone();sourceWater.matrixAutoUpdate=false;sourceWater.matrix.multiplyMatrices(transform,base.scene.getObjectByName('river_water').matrixWorld);sourceWater.updateMatrixWorld(true);
+    river=new THREE.Mesh(clipBankGeometry(sourceWater),sourceWater.material);river.name='river_water';root.add(river);own(river.geometry);
+   }
+   const selected=new THREE.Group(),eligible=provenance.rows.filter(r=>Math.hypot(r.matrixBlender[0][3]+BANK_TRANSLATION[0]-BANK_CENTER[0],-r.matrixBlender[1][3]+BANK_TRANSLATION[2]-BANK_CENTER[1])<=bankRadius);
    const kept=eligible.filter(r=>['cover','fern','moss','grass'].includes(r.family));
    for(const row of kept){const node=render.scene.getObjectByName(row.object);if(!node)throw Error('Missing native actor '+row.object);const clone=node.clone(true);clone.matrixAutoUpdate=false;clone.matrix.copy(node.matrixWorld);selected.add(clone);}
    const vegetation=instanceAuthoredRenderScene(selected);vegetation.position.fromArray(BANK_TRANSLATION);vegetation.traverse(o=>{if(o.isMesh)o.castShadow=o.receiveShadow=true;});root.add(vegetation);collect(vegetation);
-   const trees=nativeTrees?createNativeBankTrees({asset:render.scene,rows:eligible,terrain:sampler,own}):null;
+   const trees=nativeTrees?createNativeBankTrees({asset:render.scene,rows:eligible,terrain:sampler,own,radius:bankRadius}):null;
    if(trees){root.add(trees.root);root.updateWorldMatrix(true,true);collect(trees.root);state.trees=trees.report;state.role='native terrain/river/ground vegetation and exact authored trees; wood-only solid collision';}
    let pineMask;
    if(nativePineTranslucency&&trees){
@@ -90,9 +96,10 @@ export function createNativeBank({scene,renderer,world,timeoutMs=60000,nativeTre
     pineMask=new THREE.Texture(image);own(pineMask);guard();pineMask.flipY=false;pineMask.colorSpace=THREE.SRGBColorSpace;pineMask.wrapS=pineMask.wrapT=THREE.RepeatWrapping;pineMask.needsUpdate=true;
     pineTransport=applyNativePineTranslucency({material:trees.foliage.find(o=>o.material.name==='pine_twig').material,mask:pineMask});state.pineTranslucency=pineTransport.report;
    }
-   joined=joinBankTerrain(originalGeometry,sampler);own(joined.geometry);
+   joined=joinBankTerrain(originalGeometry,sampler,bankRadius);own(joined.geometry);
    state.terrain=joined.report;state.nativeActors=kept.length;state.nativeVegetationTriangles=kept.reduce((n,r)=>n+r.triangles,0);state.excludedNativeTrees=eligible.filter(r=>!kept.includes(r)).map(r=>({object:r.object,triangles:r.triangles,materials:r.materials,reason:'bounded ground-vegetation subset; native trunk/foliage collision separation not implemented'}));
-   state.triangles=joined.geometry.index.count/3+river.geometry.index.count/3+state.nativeVegetationTriangles;state.translation=BANK_TRANSLATION;state.scale=1;state.sourceMatricesUnchanged=true;state.license={id:provenance.licenseID,url:provenance.license,archiveSHA256:provenance.originalArchiveSHA256,renderSliceSHA256:provenance.sha256};
+   state.triangles=joined.geometry.index.count/3+(river?river.geometry.index.count/3:0)+state.nativeVegetationTriangles;state.translation=BANK_TRANSLATION;state.scale=1;state.sourceMatricesUnchanged=true;state.license={id:provenance.licenseID,url:provenance.license,archiveSHA256:provenance.originalArchiveSHA256,renderSliceSHA256:provenance.sha256};
+   if(nativeGrove)state.grove={radius:bankRadius,actors:eligible.length,sourceBytes:provenance.bytes,logicalTriangles:provenance.logicalTriangles,maturePine:provenance.maturePine,water:false,policy:'original occupied mature pine and coherent source ground/vegetation; no water/reflection allocation'};
    if(trees){state.triangles+=trees.report.renderTriangles;state.excludedNativeTrees=[];}
    const keep=collect(root,new Set());keep.add(joined.geometry);if(pineMask)keep.add(pineMask);const keepImages=new Set([...keep].filter(r=>r.isTexture).map(r=>r.source?.data));const discarded=new Set([...resources].filter(r=>!keep.has(r)));
    if(trees)for(const depth of trees.depthMaterials){keep.add(depth);discarded.delete(depth);}
@@ -103,14 +110,14 @@ export function createNativeBank({scene,renderer,world,timeoutMs=60000,nativeTre
    const baseline=terrain.clone(false);baseline.userData={};baseline.geometry=originalGeometry;baseline.material=originalMaterial;
    const common=[marks.group,rocks.mesh],reference=createCollision({terrain:baseline,sources:[...common,map.coast.group]});
    if(reference.triCount!==collision.triCount||reference.componentCount!==collision.componentCount)throw Error('Native bank baseline has a foreign collision owner');
-   const patch=new THREE.Box3(new THREE.Vector3(BANK_CENTER[0]-BANK_RADIUS-BANK_RING,-100,BANK_CENTER[1]-BANK_RADIUS-BANK_RING),new THREE.Vector3(BANK_CENTER[0]+BANK_RADIUS+BANK_RING,100,BANK_CENTER[1]+BANK_RADIUS+BANK_RING));
+   const patch=new THREE.Box3(new THREE.Vector3(BANK_CENTER[0]-bankRadius-BANK_RING,-100,BANK_CENTER[1]-bankRadius-BANK_RING),new THREE.Vector3(BANK_CENTER[0]+bankRadius+BANK_RING,100,BANK_CENTER[1]+bankRadius+BANK_RING));
    retired=map.coast.group.children.filter(o=>o.position.z>500&&new THREE.Box3().setFromObject(o).intersectsBox(patch)).map(object=>({object,visible:object.visible}));
    if(map.coast.state.status!=='loaded')throw Error('Native bank requires the original open scanned-rock surfaces');
    const replacements=[];
    for(const r of retired){
     const replacement=r.object.clone(true),sources=[],meshes=[];r.object.traverse(o=>{if(o.isMesh)sources.push(o);});replacement.traverse(o=>{if(o.isMesh)meshes.push(o);});
     replacement.matrixAutoUpdate=false;replacement.matrix.copy(r.object.matrixWorld);
-    for(let i=0;i<meshes.length;i++){meshes[i].geometry=subtractBankGeometry(sources[i]);own(meshes[i].geometry);}
+    for(let i=0;i<meshes.length;i++){meshes[i].geometry=subtractBankGeometry(sources[i],bankRadius+BANK_RING);own(meshes[i].geometry);}
     // Original game materials/textures are borrowed, never owned or disposed.
     replacement.name='native_bank_exterior_'+replacements.length;root.add(replacement);replacement.updateWorldMatrix(true,true);replacements.push(replacement);
    }
@@ -119,7 +126,7 @@ export function createNativeBank({scene,renderer,world,timeoutMs=60000,nativeTre
    const outside={samples:0,maxError:0,footprint:[patch.min.x,patch.max.x,patch.min.z,patch.max.z],clippedMeshes:[]},a=new THREE.Vector3(),b=new THREE.Vector3(),c=new THREE.Vector3();
    for(const r of retired)r.object.traverse(mesh=>{if(!mesh.isMesh)return;const p=mesh.geometry.attributes.position,ix=mesh.geometry.index;
     for(let i=0;i<ix.count;i+=3*307){a.fromBufferAttribute(p,ix.getX(i)).applyMatrix4(mesh.matrixWorld);b.fromBufferAttribute(p,ix.getX(i+1)).applyMatrix4(mesh.matrixWorld);c.fromBufferAttribute(p,ix.getX(i+2)).applyMatrix4(mesh.matrixWorld);a.add(b).add(c).multiplyScalar(1/3);
-     if(Math.abs(a.x-BANK_CENTER[0])<=12.25&&Math.abs(a.z-BANK_CENTER[1])<=12.25)continue;
+     if(Math.abs(a.x-BANK_CENTER[0])<=bankRadius+BANK_RING+.25&&Math.abs(a.z-BANK_CENTER[1])<=bankRadius+BANK_RING+.25)continue;
      const error=index.nearest(a,.001);if(error<0||error>1e-4)throw Error('Native bank lost an exterior slab surface');outside.maxError=Math.max(outside.maxError,error);outside.samples++;
     }
    });
