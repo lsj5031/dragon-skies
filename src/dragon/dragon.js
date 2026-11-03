@@ -1683,6 +1683,59 @@ export class Dragon {
   }
 
   /**
+   * Opt-in NEW semantics: advance this live actor in at most six 1/120 s
+   * controller/pose/contact steps. No fork, rollback, accumulator or interpolation.
+   * Input changes belong on step boundaries. The receiver retains ALL flight,
+   * membrane, oral and support history; collision history retains its identity.
+   * A stopped result includes the committed unresolved endpoint, not a safety
+   * certificate. Owned endpoint records do not certify motion between steps.
+   * Commands replace flight.input with an owned copy; external input changes
+   * take effect on the next call. Provider exceptions do not roll back state.
+   */
+  advanceFixed(dt, { input = this.flight.input } = {}) {
+    const step = 1 / 120, f = this.flight, collision = f.collision;
+    if (!Number.isFinite(dt) || dt < 0) throw new RangeError('Finite nonnegative duration required');
+    const count = Math.round(dt / step);
+    if (count > 6 || (dt > 0 && count === 0) ||
+        Math.abs(dt - count * step) > 8 * Number.EPSILON * Math.max(dt, step))
+      throw new RangeError('Duration must be zero or one to six complete 1/120 steps');
+    if (this._advancingFixed || f.perched || f.landing || f.finiteSupportLanding ||
+        collision?.usesAcceptedPoseTransaction?.(f))
+      throw new Error('Fixed advancement requires an idle airborne endpoint actor');
+    if (typeof collision?.beginStep !== 'function' || typeof collision?.protectObject !== 'function')
+      throw new TypeError('Fixed advancement requires the actor collision provider');
+    if (!input || typeof input !== 'object' || Array.isArray(input))
+      throw new TypeError('Flight input required');
+    const command = Object.freeze({ turn: input.turn, pitch: input.pitch,
+      sprint: input.sprint, manual: input.manual, ...(input.held === undefined ? {} : { held: input.held }) });
+    if (![command.turn, command.pitch].every(v => Number.isFinite(v) && Math.abs(v) <= 1) ||
+        typeof command.sprint !== 'boolean' || typeof command.manual !== 'boolean' ||
+        (command.held !== undefined && !(command.held >= 0 && (Number.isFinite(command.held) || command.held === Infinity))))
+      throw new TypeError('Invalid fixed-step flight input');
+    const endpoints = [];
+    let stopped = false;
+    if (count) this._advancingFixed = true;
+    try {
+      if (count) f.input = command;
+      for (let i = 0; i < count; i++) {
+        collision.beginStep(f);
+        this.update(step, { captureEvaluation: true });
+        const response = collision.protectObject(this.group, f);
+        endpoints.push(Object.freeze({ time: f.t, position: Object.freeze(f.position.toArray()),
+          quaternion: Object.freeze(f.quaternion.toArray()), input: command,
+          response, pose: this.captureEvaluation() }));
+        if (response.blocked || response.recovering || response.poseRejected ||
+            response.accepted === false || response.solidSweepBlocked || response.narrowphase?.exhausted) {
+          stopped = true; break;
+        }
+      }
+    } finally { if (count) this._advancingFixed = false; }
+    return Object.freeze({ step, advanced: endpoints.length * step,
+      remaining: (count - endpoints.length) * step, stopped,
+      endpoints: Object.freeze(endpoints), continuousCertified: false });
+  }
+
+  /**
    * After update(dt, { captureEvaluation: true }) and caller acceptance, capture
    * an owned endpoint evaluator. Crest, wing, limb and head writers are rerun;
    * parent frames are captured endpoints, NOT flight/support/intra-tick replay.
