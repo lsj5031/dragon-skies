@@ -3133,7 +3133,7 @@ export function createDragon({ scene, sunDir, quality = 'high', count = quality 
     flock.push({ d, main: false });
   }
 
-  let t = 0;
+  let t = 0, pending = 0, pendingInput = null;
   return {
     group: main.group,
     instance: main,
@@ -3141,8 +3141,49 @@ export function createDragon({ scene, sunDir, quality = 'high', count = quality 
     flapBurst: () => main.flapBurst(),
     newMood: () => main.newMood(),
     update(dt) {
+      if (pending || main._advancingFixed) throw new Error('Finish isolated fixed advancement before ordinary update');
       t += dt;
       for (const f of flock) f.d.update(dt);
+    },
+    /**
+     * Explicit isolated caller, not the gameplay clock: count must be zero.
+     * Input is latched at each 1/120 step START, including a retained fraction.
+     * Supply current intent every call; never reuse flight.input as a live alias.
+     * pending is retained here; unadvanced is returned only on a committed stop
+     * and is NOT queued. Exceptions do not roll back or permit blind retries.
+     * No world/flock clock, held timer, render or continuous-safety guarantee.
+     */
+    advanceFixed(elapsed, { input } = {}) {
+      const step = 1 / 120;
+      if (flock.length !== 1) throw new Error('Fixed caller requires count: 0');
+      if (!Number.isFinite(elapsed) || elapsed < 0 || elapsed > 1 / 20)
+        throw new RangeError('Elapsed duration must be between zero and 1/20');
+      if (!input || typeof input !== 'object' || Array.isArray(input))
+        throw new TypeError('Explicit current flight input required');
+      const command = Object.freeze({ turn: input.turn, pitch: input.pitch,
+        sprint: input.sprint, manual: input.manual, ...(input.held === undefined ? {} : { held: input.held }) });
+      main.advanceFixed(0, { input: command }); // Validate before changing retained time.
+      const total = pending + elapsed, endpoints = [];
+      const count = Math.floor((total + step * 1e-12) / step);
+      let stopped = false;
+      if (count) {
+        const previous = pending ? pendingInput : command;
+        pending = 0; pendingInput = null;
+        for (let i = 0; i < count; i++) {
+          const result = main.advanceFixed(step, { input: i === 0 ? previous : command });
+          endpoints.push(...result.endpoints);
+          if (result.stopped) { stopped = true; break; }
+        }
+      }
+      const advanced = endpoints.length * step;
+      const remainder = Math.max(0, total - advanced);
+      if (!stopped) {
+        if (!pending) pendingInput = command;
+        pending = remainder < step * 1e-12 ? 0 : remainder;
+        if (!pending) pendingInput = null;
+      }
+      return Object.freeze({ step, advanced, pending, unadvanced: stopped ? remainder : 0,
+        stopped, endpoints: Object.freeze(endpoints), continuousCertified: false });
     },
     setSunDir(v) {},
   };
