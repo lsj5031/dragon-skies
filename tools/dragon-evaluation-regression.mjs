@@ -1,4 +1,4 @@
-// CPU-only: node tools/dragon-evaluation-regression.mjs OUTPUT_DIR [BASE184621] [BASE6F3A38F] [BASEFF399F0] [BASE3D50930] [BASED238D6A] [BASE1258A4C] [BASE55880B1] [BASE5D9ED17] [OLD_JAW_CALLER] [BASEBB04448] [OLD_HEAD_CALLER] [BASE78036FC] [OLD_NECK_CALLER] [BASE029AB8B] [OLD_CREST_CALLER] [BASEA019AEA] [OLD_SPINE_CALLER]
+// CPU-only: node tools/dragon-evaluation-regression.mjs OUTPUT_DIR [BASE184621] [BASE6F3A38F] [BASEFF399F0] [BASE3D50930] [BASED238D6A] [BASE1258A4C] [BASE55880B1] [BASE5D9ED17] [OLD_JAW_CALLER] [BASEBB04448] [OLD_HEAD_CALLER] [BASE78036FC] [OLD_NECK_CALLER] [BASE029AB8B] [OLD_CREST_CALLER] [BASEA019AEA] [OLD_SPINE_CALLER] [BASE1FCC0A2] [OLD_ROOT_CALLER] [--require-controller-replay]
 import {registerHooks} from 'node:module';
 const target=new URL('./nonlinear-intratick-regression.mjs',import.meta.url).href;
 const appended=String.raw`
@@ -760,6 +760,119 @@ const appended=String.raw`
  }
  writeFileSync(out+'dragon-spine-controls.f64',bytes(spineChanged.value.worldTriangles));
  writeFileSync(out+'dragon-spine-real-caller.f64',bytes(spineCallerWorld));
+ function rootStateFor(actor){
+  const p=actor.flight.position,q=actor.flight.quaternion;
+  return {position:{x:p.x,y:p.y,z:p.z},quaternion:{x:q.x,y:q.y,z:q.z,w:q.w}};
+ }
+ function rootFixture(parented,move){
+  const actor=make(position);collision.beginStep(actor.flight);collision.protectObject(actor.group,actor.flight);
+  let parent=null;
+  if(parented){
+   parent=new T.Group();parent.position.set(1.25,-.4,.6);parent.rotation.set(.12,-.17,.09);parent.scale.set(1.13,.91,1.07);
+   parent.add(actor.group);actor.group.scale.set(.92,1.08,1.03);actor._chestOffset.set(.03,.14,.87);
+  }
+  actor.flight.update(h);
+  if(move){actor.flight.position.add(new T.Vector3(.45,.18,-.31));actor.flight.heading+=.19;actor.flight.pitch-=.08;actor.flight.roll+=.12;actor.flight._snapshot();}
+  Object.assign(actor.controls,capture.metadata.controls);actor._applyPose(h,true);parent?.updateMatrixWorld(true);
+  return {actor,parent,capture:actor.captureEvaluation(),world:actorTriangles(actor.group)};
+ }
+ const rootCases={},rootHashes={},rootAttributeHashes={};
+ const originalRoot=process.argv[21]?JSON.parse(readFileSync(process.argv[21]+'/original-root-caller.json','utf8')):null;
+ if(originalRoot)for(const [p,hash]of Object.entries(originalRoot.sourceSha256))
+  assert.equal(createHash('sha256').update(execFileSync('git',['-C',root,'show','1fcc0a2:'+p])).digest('hex'),hash);
+ for(const [name,parented]of [['plain',false],['parented',true]]){
+  const base=rootFixture(parented,false),moved=rootFixture(parented,true),rootState=rootStateFor(moved.actor);
+  const inputsBefore=clone(rootState),got=spineEvaluation(base.capture,{rootState});
+  worldEqual(got.value.worldTriangles,moved.world,'Root/chest/parent replay matches original production caller '+name);
+  assertSpineAttributes(got,moved.actor);assert.deepEqual(rootState,inputsBefore,'Root writer must not mutate supplied state');
+  worldEqual(base.capture.evaluate().worldTriangles,base.world,'Default must retain accepted transform endpoint');
+  worldEqual(base.capture.evaluate({}, {rootState}).worldTriangles,moved.world);
+  rootCases[name]={base,moved,rootState};rootHashes[name]=spineHash(got.value.worldTriangles);
+  rootAttributeHashes[name]=Object.fromEntries([...got.geometries].map(([node,g])=>[node,
+   Object.fromEntries([...Object.entries(g.attributes),['index',g.index]].map(([key,a])=>[key,spineHash(a.array)]))]));
+  if(originalRoot){
+   assert.deepEqual(rootState,originalRoot.receipts[name].rootState);
+   assert.equal(Buffer.compare(bytes(base.world),readFileSync(process.argv[21]+'/'+name+'-default.f64')),0);
+   assert.equal(Buffer.compare(bytes(got.value.worldTriangles),readFileSync(process.argv[21]+'/'+name+'-moved.f64')),0,
+    'Immutable before-edit root full buffer '+name);
+   for(const [node,g]of got.geometries)for(const [key,a]of [...Object.entries(g.attributes),['index',g.index]]){
+    const saved=originalRoot.receipts[name].attributes[node][key];
+    assert.equal(a.array.constructor.name,saved.type);assert.equal(a.itemSize,saved.itemSize);assert.equal(a.count,saved.count);
+    assert.equal(Buffer.compare(bytes(a.array),readFileSync(process.argv[21]+'/'+saved.file)),0,'Original root local binary '+name+'/'+node+'/'+key);
+   }
+  }
+  writeFileSync(out+'dragon-root-'+name+'.f64',bytes(got.value.worldTriangles));
+  for(const g of got.geometries.values())g.dispose();
+  base.actor._chestOffset.set(3,4,5);base.actor.flight.position.set(8,9,10);
+  base.actor.flight.quaternion.set(0,0,0,1);base.actor.group.position.set(11,12,13);base.actor.group.scale.set(2,3,4);
+  base.actor.headGroup.position.set(7,8,9);base.actor.headGroup.scale.setScalar(1.7);
+  base.actor.spikeMesh.position.set(4,5,6);
+  if(base.parent){base.parent.position.set(21,22,23);base.parent.rotation.set(.7,.8,.9);base.parent.scale.set(3,2,1);}
+  const owned=spineEvaluation(base.capture,{rootState});
+  worldEqual(owned.value.worldTriangles,moved.world,'Root replay must own chest offset and all root/parent/child frames '+name);
+  assertSpineAttributes(owned,moved.actor);for(const g of owned.geometries.values())g.dispose();
+ }
+ const acceptedRoot=rootFixture(false,false),uncorrectedState=rootStateFor(acceptedRoot.actor),uncorrectedWorld=acceptedRoot.world;
+ acceptedRoot.actor.group.position.add(new T.Vector3(.071,.033,-.019));
+ const acceptedWorld=actorTriangles(acceptedRoot.actor.group),acceptedCapture=acceptedRoot.actor.captureEvaluation();
+ worldEqual(acceptedCapture.evaluate().worldTriangles,acceptedWorld,'Default root evaluation must preserve caller acceptance correction');
+ worldEqual(acceptedCapture.evaluate({}, {rootState:uncorrectedState}).worldTriangles,uncorrectedWorld,
+  'Explicit root state reruns pre-support root writer, not a hidden accepted-correction delta');
+ for(const move of [false,true]){
+  const fixture=rootFixture(true,move);
+  fixture.parent.matrixWorldAutoUpdate=false;
+  fixture.parent.matrixWorld.compose(new T.Vector3(.8,.4,-.6),new T.Quaternion().setFromEuler(new T.Euler(.2,.1,-.15)),new T.Vector3(1.2,.8,1.1));
+  fixture.actor.bodyMesh.matrixAutoUpdate=false;fixture.actor.bodyMesh.matrix.makeTranslation(.04,-.02,.06);
+  fixture.parent.updateMatrixWorld(true);
+  fixture.capture=fixture.actor.captureEvaluation();fixture.world=actorTriangles(fixture.actor.group);
+  const other=rootFixture(true,!move);
+  other.parent.matrixWorldAutoUpdate=false;other.parent.matrixWorld.copy(fixture.parent.matrixWorld);
+  other.actor.bodyMesh.matrixAutoUpdate=false;other.actor.bodyMesh.matrix.copy(fixture.actor.bodyMesh.matrix);
+  other.parent.updateMatrixWorld(true);const expected=actorTriangles(other.actor.group),state=rootStateFor(other.actor);
+  worldEqual(fixture.capture.evaluate({}, {rootState:state}).worldTriangles,expected,
+   'Explicit world and manual local matrix policies must match production traversal');
+  fixture.parent.matrixWorld.identity();fixture.actor.bodyMesh.matrix.identity();
+  worldEqual(fixture.capture.evaluate({}, {rootState:state}).worldTriangles,expected,'Explicit parent world and child local matrices must be owned');
+ }
+ for(const bad of [null,0,[],{}, {position:{x:0,y:0,z:0},quaternion:{x:0,y:0,z:0,w:2}},
+  {position:{x:Infinity,y:0,z:0},quaternion:{x:0,y:0,z:0,w:1}},{...rootCases.plain.rootState,bones:1}])
+  assert.throws(()=>capture.evaluate({}, {rootState:bad}),/rootState/);
+ assert.throws(()=>fittedCapture.evaluate({}, {rootState:rootCases.plain.rootState}),/inactive support fitting/);
+ const combined=rootFixture(false,true);
+ Object.assign(combined.actor.controls,spineControls);
+ // Recreate the same pretransition history rather than reintegrating a posed sheet.
+ const combinedCaller=make(position);collision.beginStep(combinedCaller.flight);collision.protectObject(combinedCaller.group,combinedCaller.flight);
+ combinedCaller.flight.update(h);combinedCaller.flight.position.copy(combined.actor.flight.position);
+ combinedCaller.flight.quaternion.copy(combined.actor.flight.quaternion);
+ Object.assign(combinedCaller.controls,capture.metadata.controls,spineControls);combinedCaller.repose(h);
+ const combinedWorld=actorTriangles(combinedCaller.group);
+ worldEqual(capture.evaluate({}, {rootState:rootStateFor(combined.actor),spineControls}).worldTriangles,combinedWorld,
+  'Root state composes coherently with the existing spine override');
+ const nextRoot=rootFixture(false,false),rootNextCapture=nextRoot.capture;
+ collision.beginStep(nextRoot.actor.flight);nextRoot.actor.update(h);
+ const actualNextWorld=actorTriangles(nextRoot.actor.group),rootOnlyNext=rootNextCapture.evaluate({}, {rootState:rootStateFor(nextRoot.actor)}).worldTriangles;
+ if(originalRoot)assert.equal(Buffer.compare(bytes(actualNextWorld),readFileSync(process.argv[21]+'/actual-next-tick.f64')),0);
+ let controllerResidual=0;
+ for(let k=0;k<rootOnlyNext.length;k++)controllerResidual=Math.max(controllerResidual,Math.abs(rootOnlyNext[k]-actualNextWorld[k]));
+ const evolvedControlKeys=Object.keys(rootNextCapture.metadata.controls).filter(k=>rootNextCapture.metadata.controls[k]!==nextRoot.actor.controls[k]);
+ assert(controllerResidual>1e-6&&evolvedControlKeys.includes('neckArch')&&evolvedControlKeys.includes('flapPhase'),
+  'Executable blocker: root replay alone must not be mistaken for controller/mesh-history evolution');
+ writeFileSync(out+'dragon-root-only-next.f64',bytes(rootOnlyNext));
+ writeFileSync(out+'dragon-root-actual-next.f64',bytes(actualNextWorld));
+ writeFileSync(out+'root-controller-blocker.json',JSON.stringify({controllerResidual,evolvedControlKeys,controllerReplay:false},null,2));
+ if(process.argv[22]==='--require-controller-replay')assert.equal(controllerResidual,0,
+  'BLOCKER: owned controller targets/smoothing, time and mesh pretransition histories are not replayed by rootState');
+ if(process.argv[20]){
+  const saved=JSON.parse(readFileSync(process.argv[20]+'/dragon-evaluation.json','utf8'));
+  for(const p of ['src/dragon/dragon.js','src/dragon/anatomy.js','src/dragon/parts.js'])
+   assert.equal(createHash('sha256').update(execFileSync('git',['-C',root,'show','1fcc0a2:'+p])).digest('hex'),saved.sourceSha256[p]);
+  for(const [name,data]of [['dragon-evaluated-first',b.worldTriangles],['dragon-wing-phase',wingChanged.worldTriangles],
+   ['dragon-leg-controls',legChanged.value.worldTriangles],['dragon-jaw-controls',jawChanged.value.worldTriangles],
+   ['dragon-head-controls',headChanged.value.worldTriangles],['dragon-crest-inputs',crestChanged.value.worldTriangles],
+   ['dragon-spine-controls',spineChanged.value.worldTriangles],['dragon-legs-supported',fittedWorld]])
+   assert.equal(Buffer.compare(bytes(data),readFileSync(process.argv[20]+'/'+name+'.f64')),0,'Immutable1fcc full buffer '+name);
+ }
+ assert.deepEqual(liveState(),liveBefore,'Root replay must not mutate the accepted live actor');
  const phase=capture.metadata.controls.flapPhase;
  d.flight.input.turn=-1;d.flight.flapBurst();
  collision.beginStep(d.flight);d.update(h,{captureEvaluation:true});
@@ -938,10 +1051,13 @@ const appended=String.raw`
    defaultAttributes:crestHashes(crestDefault.geometry),alternateAttributes:crestHashes(crestChanged.geometry),
    beforeEditOriginalCaller:process.argv[17]?'EXACT':'NOT_REQUESTED',prior029Parity:process.argv[16]?'EXACT':'NOT_REQUESTED',
    ownedFramesProfileTemplateColorsIndex:true,nearCoarseSupportedDefaultExact:true,spineControlReplay:false},
+  root:{sharedProductionWriter:true,ownedChestParentChildFrames:true,originalCaller:process.argv[21]?'EXACT':'NOT_REQUESTED',
+   prior1fccParity:process.argv[20]?'EXACT':'NOT_REQUESTED',hashes:rootHashes,localAttributeHashes:rootAttributeHashes,
+   nonuniformScaledParentExact:true,defaultAcceptedEndpointPreserved:true,controllerReplay:false,controllerResidual,evolvedControlKeys},
   spine:{controls:spineControls,changedMeshes:changedSpine,wholeProductionCallerExact:true,all70LocalAttributesAndIndexExact:true,
    beforeEditOriginalCaller:process.argv[19]?'EXACT':'NOT_REQUESTED',priorA019Parity:process.argv[18]?'EXACT':'NOT_REQUESTED',
    alternateAttributeHashes:spineAttributeHashes,sha256:spineHash(spineChanged.value.worldTriangles),
-   capturedControlsTimeProfileOwned:true,fullBodyWriter:true,preStitchSnapshot:false,activeSupportOverrideRejected:true,rootFlightReplay:false},
+   capturedControlsTimeProfileOwned:true,fullBodyWriter:true,preStitchSnapshot:false,activeSupportOverrideRejected:true,rootStateReplay:true,rootFlightReplay:false},
   neck:{sharedProductionWriter:true,fullBodyInputsOwned:true,preStitchTemplateOwned:false,skullPortsOwned:true,
    defaultAttributesSha256:neckAttributeSha256(headDefault),headAttributesSha256:neckAttributeSha256(headChanged),
    beforeEditOriginalCaller:process.argv[15]?'EXACT':'NOT_REQUESTED',fittedAndCoarseHeadCallerExact:true,
@@ -977,7 +1093,7 @@ const appended=String.raw`
    sha256:sha(next.worldTriangles),acceptedExact:true,envelope:changedEnvelope},
   sourceSha256:Object.fromEntries(['src/dragon/dragon.js','src/dragon/anatomy.js','src/dragon/parts.js'].map(p=>[p,createHash('sha256').update(readFileSync(root+'/'+p)).digest('hex')])),
   remainingOwnershipGaps:['Original torso/neck/tail and full body writer replay with shared derived crest/wing/head/limb pose; root/support/flight remain separate',
-   'Root/parent transforms are captured endpoint transforms, not flight integration',
+   'Root/chest/parent transforms replay explicit rootState via the shared production writer; defaults preserve accepted endpoints, not controller/flight integration',
    'Leg/toe/foot writers default to owned post-support inputs; legControls uses existing detached rig only with inactive support',
    'Support/landing fitting, root settling, terrain queries and flight integration remain live-only',
    'Finger control alternatives do not update membranes, leading bones, claws or the rest of the actor',

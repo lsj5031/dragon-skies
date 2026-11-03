@@ -1687,19 +1687,12 @@ export class Dragon {
   captureEvaluation() {
     const pose = this._poseEvaluation;
     if (!pose) throw new Error('Capture requires update(dt, { captureEvaluation: true })');
-    const matrices = new Map(), records = [], meshes = [];
-    const matrixFor = node => {
-      if (matrices.has(node)) return matrices.get(node);
-      const matrix = !node.matrixWorldAutoUpdate ? node.matrixWorld.clone()
-        : node.matrixAutoUpdate
-          ? new THREE.Matrix4().compose(node.position, node.quaternion, node.scale)
-          : node.matrix.clone();
-      if (node.matrixWorldAutoUpdate && node.parent) matrix.premultiply(matrixFor(node.parent));
-      matrices.set(node, matrix);
-      return matrix;
-    };
+    const frames = new Map(), matrices = new Map(), records = [], meshes = [];
+    const rootFrame = captureTransform(this.group, frames), chestOffset = this._chestOffset.clone();
+    const matrixFor = node => evaluateTransform(captureTransform(node, frames), matrices);
     const headFrame = pose.headInputs ? { inputs: pose.headInputs,
-      scale: this.headGroup.scale.clone(), parentMatrix: matrixFor(this.headGroup.parent) } : null;
+      scale: this.headGroup.scale.clone(), parentFrame: captureTransform(this.headGroup.parent, frames),
+      parentMatrix: matrixFor(this.headGroup.parent) } : null;
     let triangleCount = 0;
     this.group.traverseVisible(node => {
       if (!node.isMesh) return;
@@ -1708,7 +1701,7 @@ export class Dragon {
       const body = pose.body?.geometry === geometry ? pose.body.evaluate : null;
       const crest = pose.crest?.geometry === geometry ? pose.crest.evaluate : null;
       const claw = pose.claws.has(node) ? { ...pose.claws.get(node), name: node.name,
-        geometry: geometry.clone(), parentMatrix: matrixFor(node.parent) } : null;
+        geometry: geometry.clone(), parentFrame: captureTransform(node.parent, frames), parentMatrix: matrixFor(node.parent) } : null;
       const oral = pose.oral?.names.get(geometry);
       const head = headFrame && node.parent === this.headGroup ? {
         geometry: oral ? null : geometry.clone(),
@@ -1721,7 +1714,8 @@ export class Dragon {
       const position = evaluate || tube || claw || jaw || oral || head || body || crest ? null : geometry.attributes.position.clone();
       const index = geometry.index?.clone() ?? null, matrix = matrixFor(node);
       const count = (index?.count ?? geometry.attributes.position.count) / 3;
-      records.push({ evaluate, membrane, tube, claw, jaw, oral, head, body, crest, position, index, matrix, name: node.name });
+      records.push({ evaluate, membrane, tube, claw, jaw, oral, head, body, crest, position, index, matrix,
+        frame: captureTransform(node, frames), name: node.name });
       meshes.push(Object.freeze({ name: node.name, firstTriangle: triangleCount,
         triangleCount: count, ownership: crest ? 'crest-recomputed' : body ? 'body-recomputed' : evaluate ? 'membrane-recomputed'
           : oral ? 'oral-recomputed' : jaw ? 'jaw-rigid-recomputed'
@@ -1732,12 +1726,16 @@ export class Dragon {
     });
     const metadata = Object.freeze({ time: pose.time, dt: pose.dt, controls: pose.controls,
       legSupportApplied: pose.legSupportApplied,
+      rootTransform: Object.freeze({ chestOffset: Object.freeze(chestOffset.toArray()), parentFramesOwned: true,
+        defaultStage: 'accepted endpoint', overrideStage: 'production root writer before support/acceptance', controllerEvolution: false }),
       rootPosition: Object.freeze(this.flight.position.toArray()),
       rootQuaternion: Object.freeze(this.flight.quaternion.toArray()),
       meshes: Object.freeze(meshes), triangleCount,
       scope: headFrame
-        ? 'Spine/full body and dependent crest/wing/limb/head writers; captured root frames, no flight/support replay'
+        ? 'Spine/full body and dependent crest/wing/limb/head writers; owned root/chest/parent transform replay, no controller/flight/support evolution'
         : 'Spine/body/crest/wing/limb evaluation; nonprocedural head snapshots, no support/root replay' });
+    // rootState reruns the original chest-pivot writer under owned parent frames.
+    // Defaults retain accepted transforms; this does not advance controller/history.
     // First argument overrides named membrane options. Scoped wingControls uses
     // one pose for membranes, wing tubes and claws; fingerControls remains finger-only.
     // Body uses the original spine and full tube writer on every evaluation.
@@ -1751,9 +1749,17 @@ export class Dragon {
           throw new TypeError(`Expected a captured membrane mesh name, not whole-actor control: ${key}`);
       }
       for (const key of Object.keys(options)) {
-        if (!['fingerControls', 'wingControls', 'legControls', 'jawControls', 'headControls', 'crestInputs', 'spineControls'].includes(key))
-          throw new TypeError(`Only scoped fingerControls, wingControls, legControls, jawControls, headControls, crestInputs or spineControls are supported: ${key}`);
+        if (!['fingerControls', 'wingControls', 'legControls', 'jawControls', 'headControls', 'crestInputs', 'spineControls', 'rootState'].includes(key))
+          throw new TypeError(`Only scoped fingerControls, wingControls, legControls, jawControls, headControls, crestInputs, spineControls or rootState are supported: ${key}`);
       }
+      const rootState = options.rootState === undefined ? null : copyRootState(options.rootState);
+      if (rootState && pose.legSupportApplied)
+        throw new TypeError('Root state replay requires inactive support fitting');
+      options = { ...options }; delete options.rootState;
+      const rootPose = rootState ? new THREE.Object3D() : null;
+      if (rootPose) writeRootPose(rootPose, rootState, chestOffset);
+      const transformMatrices = new Map();
+      const worldFor = frame => evaluateTransform(frame, transformMatrices, rootFrame, rootPose);
       if (options.spineControls !== undefined) {
         if (!options.spineControls || typeof options.spineControls !== 'object' || Array.isArray(options.spineControls))
           throw new TypeError('spineControls must be a controls object');
@@ -1826,13 +1832,13 @@ export class Dragon {
       }) : null;
       const jawValue = options.jawControls ? pose.rigEvaluation(options.jawControls).jaw : pose.controls.jaw;
       const neckHead = spinePose?.head ?? (options.headControls ? pose.rigEvaluation(options.headControls).head : headFrame?.inputs ?? bodyPose.head);
-      const headMatrix = headFrame ? evaluateHeadMatrix(headFrame, neckHead) : null;
+      const headMatrix = headFrame ? evaluateHeadMatrix({ ...headFrame, parentMatrix: worldFor(headFrame.parentFrame) }, neckHead) : null;
       const oralGeometries = pose.oral?.evaluate(jawAngle(jawValue));
       const worldTriangles = new Float64Array(triangleCount * 9), v = new THREE.Vector3();
       let at = 0;
       for (const record of records) {
         const claw = record.claw ? evaluateClaw(record.claw, record.claw.kind === 'foot'
-          ? legPose?.legs[record.claw.leg] ?? record.claw.inputs : basePose.wings[record.claw.side]) : null;
+          ? legPose?.legs[record.claw.leg] ?? record.claw.inputs : basePose.wings[record.claw.side], worldFor(record.claw.parentFrame)) : null;
         const jaw = record.jaw ? evaluateJaw(record.jaw, jawValue, headMatrix ?? record.jaw.parentMatrix) : null;
         const headGeometry = record.head?.geometry?.clone();
         if (headGeometry) headGeometry.name = record.name;
@@ -1848,7 +1854,7 @@ export class Dragon {
         const position = geometry?.attributes.position ?? record.position;
         const index = geometry ? geometry.index : record.index;
         const matrix = jaw?.matrix ?? (record.head
-          ? record.head.localMatrix.clone().premultiply(headMatrix) : claw?.matrix ?? record.matrix);
+          ? record.head.localMatrix.clone().premultiply(headMatrix) : claw?.matrix ?? worldFor(record.frame));
         for (let i = 0; i < (index?.count ?? position.count); i++) {
           v.fromBufferAttribute(position, index ? index.getX(i) : i).applyMatrix4(matrix);
           worldTriangles[at++] = v.x; worldTriangles[at++] = v.y; worldTriangles[at++] = v.z;
@@ -1950,9 +1956,7 @@ export class Dragon {
     const j = this.rig.pose(this.flight.controls, this.flight.t);
 
     // ---------------------------------------------------------- transform
-    const pivot = _posePivot.copy(this._chestOffset).applyQuaternion(state.quaternion);
-    this.group.position.copy(state.position).sub(pivot);
-    this.group.quaternion.copy(state.quaternion);
+    writeRootPose(this.group, state, this._chestOffset, _posePivot);
     this._supportPose(j, dt, captured);
 
     // ---------------------------------------------------------- body tube
@@ -2487,6 +2491,46 @@ function writeNeckStitching(geometry, head, ports, rings, sides, blendRings,
   geometry.computeBoundingSphere();
 }
 
+function writeRootPose(group, state, chestOffset, pivot = new THREE.Vector3()) {
+  pivot.copy(chestOffset).applyQuaternion(state.quaternion);
+  group.position.copy(state.position).sub(pivot);
+  group.quaternion.copy(state.quaternion);
+}
+
+function copyRootState(input) {
+  if (!input || typeof input !== 'object' || Array.isArray(input) ||
+    Object.keys(input).some(key => !['position', 'quaternion'].includes(key)) ||
+    !input.position || !input.quaternion ||
+    !['x', 'y', 'z'].every(key => Number.isFinite(input.position[key])) ||
+    !['x', 'y', 'z', 'w'].every(key => Number.isFinite(input.quaternion[key])))
+    throw new TypeError('rootState requires finite position and quaternion');
+  const position = new THREE.Vector3(input.position.x, input.position.y, input.position.z);
+  const quaternion = new THREE.Quaternion(input.quaternion.x, input.quaternion.y, input.quaternion.z, input.quaternion.w);
+  if (Math.abs(quaternion.lengthSq() - 1) > 1e-9)
+    throw new TypeError('rootState requires a unit quaternion');
+  return { position, quaternion };
+}
+
+function captureTransform(node, frames) {
+  if (!node) return null;
+  if (frames.has(node)) return frames.get(node);
+  const frame = { position: node.position.clone(), quaternion: node.quaternion.clone(), scale: node.scale.clone(),
+    auto: node.matrixAutoUpdate, worldAuto: node.matrixWorldAutoUpdate,
+    matrix: node.matrix.clone(), world: node.matrixWorld.clone(), parent: captureTransform(node.parent, frames) };
+  frames.set(node, frame);
+  return frame;
+}
+
+function evaluateTransform(frame, matrices, rootFrame = null, rootPose = null) {
+  if (matrices.has(frame)) return matrices.get(frame);
+  const local = frame === rootFrame && rootPose ? rootPose : frame;
+  const matrix = !frame.worldAuto ? frame.world.clone()
+    : frame.auto ? new THREE.Matrix4().compose(local.position, local.quaternion, frame.scale) : frame.matrix.clone();
+  if (frame.worldAuto && frame.parent)
+    matrix.premultiply(evaluateTransform(frame.parent, matrices, rootFrame, rootPose));
+  matrices.set(frame, matrix);
+  return matrix;
+}
 function writeBodyTube(tube, body, fine, dense, options) {
   const R = body.length, B_R = tube.rings;
   if (dense.length !== B_R) for (let i = 0; i < B_R; i++) dense[i] = new THREE.Vector3();
@@ -2625,13 +2669,13 @@ function writeWingClaw(claw, wing, fine, finger = null) {
   }
 }
 
-function evaluateClaw(captured, input) {
+function evaluateClaw(captured, input, parentMatrix = captured.parentMatrix) {
   const transform = { position: new THREE.Vector3(), quaternion: new THREE.Quaternion(),
     scale: new THREE.Vector3() };
   if (captured.kind === 'foot') writeFootClaw(transform, input, captured.leg, captured.toe, captured.fine);
   else writeWingClaw(transform, input, captured.fine, captured.finger);
   const matrix = new THREE.Matrix4().compose(transform.position, transform.quaternion, transform.scale)
-    .premultiply(captured.parentMatrix);
+    .premultiply(parentMatrix);
   // Keep local attributes unbaked: Float32 transform baking would lose endpoint parity.
   const geometry = captured.geometry.clone();
   geometry.name = captured.name;
