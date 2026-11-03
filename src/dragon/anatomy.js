@@ -175,6 +175,38 @@ export class DragonRig {
    */
   pose(c, t) {
     const j = this.j;
+    const { torso, neck, neckPitch, neckBaseQ } = this._poseSpine(c, t);
+
+    // ---------------------------------------------------------------- head
+    const neckEndQ = neck.quat[neck.quat.length - 1];
+    const headPos = neck.pos[neck.pos.length - 1];
+    const stab = neckPitch * 0.88;
+    const headLocal = frameQuat(
+      stab + c.headPitch,
+      c.headYaw + Math.sin(t * 0.62) * 0.05 * (1 - c.alertness),
+      c.headRoll + Math.sin(t * 0.9) * 0.03,
+      _headLocalQ
+    );
+    j.head.quat.copy(neckEndQ).multiply(headLocal);
+    j.head.pos.copy(headPos);
+    j.jaw = c.jaw;
+
+    // ---------------------------------------------------------------- wings
+    const shoulderBase = torso.pos[Math.max(0, torso.pos.length - 2)];
+    for (let s = 0; s < 2; s++) {
+      const side = s === 0 ? 1 : -1;
+      const w = j.wings[s];
+      this._poseWing(w, side, c, t, shoulderBase, neckBaseQ);
+    }
+
+    // ---------------------------------------------------------------- legs
+    this._poseLegs(c, t, j);
+
+    return j;
+  }
+
+  _poseSpine(c, t) {
+    const j = this.j;
     const T_N = this.TAIL_N, TO_N = this.TORSO_N, NE_N = this.NECK_N;
 
     // ---------------------------------------------------------------- root
@@ -273,32 +305,7 @@ export class DragonRig {
       j.bodyTangent[i].copy(bf[i].tangent);
     }
 
-    // ---------------------------------------------------------------- head
-    const neckEndQ = neck.quat[neck.quat.length - 1];
-    const headPos = neck.pos[neck.pos.length - 1];
-    const stab = neckPitch * 0.88;
-    const headLocal = frameQuat(
-      stab + c.headPitch,
-      c.headYaw + Math.sin(t * 0.62) * 0.05 * (1 - c.alertness),
-      c.headRoll + Math.sin(t * 0.9) * 0.03,
-      _headLocalQ
-    );
-    j.head.quat.copy(neckEndQ).multiply(headLocal);
-    j.head.pos.copy(headPos);
-    j.jaw = c.jaw;
-
-    // ---------------------------------------------------------------- wings
-    const shoulderBase = torso.pos[Math.max(0, torso.pos.length - 2)];
-    for (let s = 0; s < 2; s++) {
-      const side = s === 0 ? 1 : -1;
-      const w = j.wings[s];
-      this._poseWing(w, side, c, t, shoulderBase, neckBaseQ);
-    }
-
-    // ---------------------------------------------------------------- legs
-    this._poseLegs(c, t, j);
-
-    return j;
+    return { torso, neck, neckPitch, neckBaseQ };
   }
 
   _poseWing(w, side, c, t, shoulderBase, bodyQ) {

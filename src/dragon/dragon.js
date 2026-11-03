@@ -1682,7 +1682,7 @@ export class Dragon {
   /**
    * After update(dt, { captureEvaluation: true }) and caller acceptance, capture
    * an owned endpoint evaluator. Crest, wing, limb and head writers are rerun;
-   * the body template and parent frames are NOT spine/flight/support/intra-tick replay.
+   * parent frames are captured endpoints, NOT flight/support/intra-tick replay.
    */
   captureEvaluation() {
     const pose = this._poseEvaluation;
@@ -1705,7 +1705,7 @@ export class Dragon {
       if (!node.isMesh) return;
       const geometry = node.geometry, membrane = pose.membranes.get(geometry), evaluate = membrane?.evaluate;
       const tube = pose.tubes.get(geometry);
-      const neck = pose.neck?.geometry === geometry ? pose.neck.evaluate : null;
+      const body = pose.body?.geometry === geometry ? pose.body.evaluate : null;
       const crest = pose.crest?.geometry === geometry ? pose.crest.evaluate : null;
       const claw = pose.claws.has(node) ? { ...pose.claws.get(node), name: node.name,
         geometry: geometry.clone(), parentMatrix: matrixFor(node.parent) } : null;
@@ -1718,12 +1718,12 @@ export class Dragon {
         localMatrix: new THREE.Matrix4().compose(node.position, node.quaternion, node.scale),
         pivotPosition: this.jawPivot.position.clone(), pivotRotation: this.jawPivot.rotation.clone(),
         pivotScale: this.jawPivot.scale.clone(), parentMatrix: matrixFor(this.jawPivot.parent) } : null;
-      const position = evaluate || tube || claw || jaw || oral || head || neck || crest ? null : geometry.attributes.position.clone();
+      const position = evaluate || tube || claw || jaw || oral || head || body || crest ? null : geometry.attributes.position.clone();
       const index = geometry.index?.clone() ?? null, matrix = matrixFor(node);
       const count = (index?.count ?? geometry.attributes.position.count) / 3;
-      records.push({ evaluate, membrane, tube, claw, jaw, oral, head, neck, crest, position, index, matrix, name: node.name });
+      records.push({ evaluate, membrane, tube, claw, jaw, oral, head, body, crest, position, index, matrix, name: node.name });
       meshes.push(Object.freeze({ name: node.name, firstTriangle: triangleCount,
-        triangleCount: count, ownership: crest ? 'crest-recomputed' : neck ? 'neck-stitch-recomputed' : evaluate ? 'membrane-recomputed'
+        triangleCount: count, ownership: crest ? 'crest-recomputed' : body ? 'body-recomputed' : evaluate ? 'membrane-recomputed'
           : oral ? 'oral-recomputed' : jaw ? 'jaw-rigid-recomputed'
           : head ? 'upper-head-recomputed'
           : tube ? `${tube.kind}-recomputed` : claw ? (claw.kind === 'foot' ? 'foot-claw-recomputed' : 'wing-claw-recomputed') : 'accepted-snapshot',
@@ -1736,22 +1736,37 @@ export class Dragon {
       rootQuaternion: Object.freeze(this.flight.quaternion.toArray()),
       meshes: Object.freeze(meshes), triangleCount,
       scope: headFrame
-        ? 'Crest/wing/limb/head writers and exact neck stitching; pre-stitch body template frozen, no spine/root/support replay'
-        : 'Crest/wing/limb evaluation; nonprocedural head snapshots, no spine/support/root replay' });
+        ? 'Spine/full body and dependent crest/wing/limb/head writers; captured root frames, no flight/support replay'
+        : 'Spine/body/crest/wing/limb evaluation; nonprocedural head snapshots, no support/root replay' });
     // First argument overrides named membrane options. Scoped wingControls uses
     // one pose for membranes, wing tubes and claws; fingerControls remains finger-only.
-    // headControls also reruns exact neck stitching on an owned pre-stitch body template.
+    // Body uses the original spine and full tube writer on every evaluation.
+    // spineControls routes one derived pose through body, crest and all dependent families.
+    // headControls changes only the head and exact terminal body neck stitching.
     // crestInputs supplies explicit spine positions/frames/profile to the crest ONLY,
-    // not a general spine control: body, wings and accepted parent frames stay frozen.
+    // not a general spine control: other families stay at their captured inputs.
     return Object.freeze({ metadata, evaluate(membraneOptions = {}, options = {}) {
       for (const key of Object.keys(membraneOptions)) {
         if (!records.some(r => r.evaluate && r.name === key))
           throw new TypeError(`Expected a captured membrane mesh name, not whole-actor control: ${key}`);
       }
       for (const key of Object.keys(options)) {
-        if (!['fingerControls', 'wingControls', 'legControls', 'jawControls', 'headControls', 'crestInputs'].includes(key))
-          throw new TypeError(`Only scoped fingerControls, wingControls, legControls, jawControls, headControls or crestInputs are supported: ${key}`);
+        if (!['fingerControls', 'wingControls', 'legControls', 'jawControls', 'headControls', 'crestInputs', 'spineControls'].includes(key))
+          throw new TypeError(`Only scoped fingerControls, wingControls, legControls, jawControls, headControls, crestInputs or spineControls are supported: ${key}`);
       }
+      if (options.spineControls !== undefined) {
+        if (!options.spineControls || typeof options.spineControls !== 'object' || Array.isArray(options.spineControls))
+          throw new TypeError('spineControls must be a controls object');
+        if (Object.keys(options).length !== 1 || Object.keys(membraneOptions).length)
+          throw new TypeError('spineControls cannot be mixed with other scoped overrides');
+        if (!headFrame) throw new TypeError('Spine controls require a procedural head family');
+        if (pose.legSupportApplied) throw new TypeError('Spine controls require inactive support fitting');
+        for (const key of Object.keys(options.spineControls))
+          if (!['torsoArch', 'torsoYaw', 'neckPitch', 'neckArch', 'neckYaw', 'neckRoll', 'neckExtend',
+            'tailPitch', 'tailYaw', 'tailCurve', 'tailRoll', 'tailLash'].includes(key))
+            throw new TypeError(`Unsupported scoped spine control: ${key}`);
+      }
+      const spinePose = options.spineControls ? pose.rigEvaluation(options.spineControls) : null;
       if (options.crestInputs !== undefined &&
         (Object.keys(options).length !== 1 || Object.keys(membraneOptions).length))
         throw new TypeError('crestInputs cannot be mixed with other scoped overrides');
@@ -1787,7 +1802,7 @@ export class Dragon {
           if (!['frontLegTuck', 'hindLegTuck', 'frontLegReach'].includes(key))
             throw new TypeError(`Unsupported scoped leg control: ${key}`);
       }
-      const legPose = options.legControls ? pose.rigEvaluation(options.legControls) : null;
+      const legPose = spinePose ?? (options.legControls ? pose.rigEvaluation(options.legControls) : null);
       if (options.wingControls !== undefined && (!options.wingControls ||
         typeof options.wingControls !== 'object' || Array.isArray(options.wingControls)))
         throw new TypeError('wingControls must be a controls object');
@@ -1798,17 +1813,19 @@ export class Dragon {
           'wingDihedral', 'wingLift', 'wingSweep', 'wingTwist'].includes(key))
           throw new TypeError(`Unsupported scoped wing control: ${key}`);
       }
-      const controls = { ...pose.controls, ...options.wingControls };
-      const rigPose = pose.rigEvaluation(options.wingControls ?? options.fingerControls);
-      const basePose = options.fingerControls ? pose.rigEvaluation() : rigPose;
-      const targets = options.wingControls ? rigPose.wings.map(wing => {
+      const controls = { ...pose.controls, ...options.wingControls, ...options.spineControls };
+      const defaultPose = spinePose ?? pose.rigEvaluation();
+      const rigPose = spinePose ?? pose.rigEvaluation(options.wingControls ?? options.fingerControls);
+      const bodyPose = spinePose ?? defaultPose;
+      const basePose = options.fingerControls ? defaultPose : rigPose;
+      const targets = options.wingControls || spinePose ? rigPose.wings.map(wing => {
         const fan = {}, arm = {};
         const folded = writeFanOptions(fan, wing, controls, wingNormal(wing), new THREE.Vector3());
         writeArmOptions(arm, wing, fan, folded);
         return [Membrane.captureTarget(wing.ribPoints, fan), Membrane.captureTarget(wing.armRibs, arm)];
       }) : null;
       const jawValue = options.jawControls ? pose.rigEvaluation(options.jawControls).jaw : pose.controls.jaw;
-      const neckHead = options.headControls ? pose.rigEvaluation(options.headControls).head : headFrame?.inputs;
+      const neckHead = spinePose?.head ?? (options.headControls ? pose.rigEvaluation(options.headControls).head : headFrame?.inputs ?? bodyPose.head);
       const headMatrix = headFrame ? evaluateHeadMatrix(headFrame, neckHead) : null;
       const oralGeometries = pose.oral?.evaluate(jawAngle(jawValue));
       const worldTriangles = new Float64Array(triangleCount * 9), v = new THREE.Vector3();
@@ -1819,7 +1836,7 @@ export class Dragon {
         const jaw = record.jaw ? evaluateJaw(record.jaw, jawValue, headMatrix ?? record.jaw.parentMatrix) : null;
         const headGeometry = record.head?.geometry?.clone();
         if (headGeometry) headGeometry.name = record.name;
-        const geometry = record.crest ? record.crest(crestInputs) : record.neck ? record.neck(neckHead) : jaw?.geometry ?? (record.oral ? oralGeometries[record.oral] : null) ?? headGeometry ?? claw?.geometry ?? (record.tube
+        const geometry = record.crest ? record.crest(spinePose ?? crestInputs) : record.body ? record.body(bodyPose.body, neckHead) : jaw?.geometry ?? (record.oral ? oralGeometries[record.oral] : null) ?? headGeometry ?? claw?.geometry ?? (record.tube
           ? record.tube.kind === 'leg'
             ? evaluateLegTube(record.tube, legPose?.legs[record.tube.leg].joints ?? record.tube.joints)
             : record.tube.kind === 'toe'
@@ -1942,23 +1959,6 @@ export class Dragon {
     const R = this.rig.rings;
     const B_R = this.bodyRings;
     const fine = this.rig.fine;
-    let bodyPath = j.body;
-    if (fine && B_R === (R - 1) * 2 + 1) {
-      for (let k = 0; k < R; k++) {
-        this._bodyPath[2 * k].copy(j.body[k]);
-        if (k < R - 1) {
-          const p0 = j.body[Math.max(0, k - 1)];
-          const p1 = j.body[k];
-          const p2 = j.body[k + 1];
-          const p3 = j.body[Math.min(R - 1, k + 2)];
-          const dst = this._bodyPath[2 * k + 1];
-          dst.x = -0.0625 * p0.x + 0.5625 * p1.x + 0.5625 * p2.x - 0.0625 * p3.x;
-          dst.y = -0.0625 * p0.y + 0.5625 * p1.y + 0.5625 * p2.y - 0.0625 * p3.y;
-          dst.z = -0.0625 * p0.z + 0.5625 * p1.z + 0.5625 * p2.z - 0.0625 * p3.z;
-        }
-      }
-      bodyPath = this._bodyPath;
-    }
     const tailRingsTube = fine ? this.rig.TAIL_N * 2 : this.rig.TAIL_N;
     const bodyTubeOpts = this._bodyTubeOpts ??= {
       ...this._tubeProf,
@@ -1967,11 +1967,10 @@ export class Dragon {
       side: C(PAL.dragon.back),
       belly: C(PAL.dragon.belly),
     };
-    this.bodyTube.set(bodyPath, bodyTubeOpts);
     const neckBlendRings = fine ? 8 : 4;
-    if (captured && this.headAssetStatus === 'procedural') captured.neck = {
-      geometry: this.bodyTube.geometry,
-      evaluate: captureNeckEvaluation(this.bodyTube.geometry, this._neckPort, B_R, this.bodyTube.sides, neckBlendRings) };
+    if (captured) captured.body = { geometry: this.bodyTube.geometry,
+      evaluate: captureBodyEvaluation(this.bodyTube, bodyTubeOpts, fine, this._neckPort, neckBlendRings) };
+    writeBodyTube(this.bodyTube, j.body, fine, this._bodyPath, bodyTubeOpts);
     writeNeckStitching(this.bodyTube.geometry, j.head, this._neckPort, B_R, this.bodyTube.sides, neckBlendRings,
       this._neckPoint, this._neckNormal);
 
@@ -2455,7 +2454,7 @@ function captureCrestEvaluation(spikes, j, radiiY, color, colorTip) {
   const count = spikes.count, sides = spikes.sidesN, rings = spikes.ringsN;
   const ownedColor = color.clone(), ownedTip = colorTip.clone();
   return inputs => {
-    const source = inputs ?? owned;
+    const source = inputs ? { ...inputs, radiiY: inputs.radiiY ?? owned.radiiY } : owned;
     const replay = new SpikeStrip(count, 'crest', { sides, rings });
     replay.geometry.dispose();
     replay.geo = replay.geometry = template.clone();
@@ -2488,14 +2487,44 @@ function writeNeckStitching(geometry, head, ports, rings, sides, blendRings,
   geometry.computeBoundingSphere();
 }
 
-function captureNeckEvaluation(geometry, ports, rings, sides, blendRings) {
-  const template = geometry.clone();
+function writeBodyTube(tube, body, fine, dense, options) {
+  const R = body.length, B_R = tube.rings;
+  if (dense.length !== B_R) for (let i = 0; i < B_R; i++) dense[i] = new THREE.Vector3();
+  let bodyPath = body;
+  if (fine && B_R === (R - 1) * 2 + 1) {
+    for (let k = 0; k < R; k++) {
+      dense[2 * k].copy(body[k]);
+      if (k < R - 1) {
+        const p0 = body[Math.max(0, k - 1)];
+        const p1 = body[k];
+        const p2 = body[k + 1];
+        const p3 = body[Math.min(R - 1, k + 2)];
+        const dst = dense[2 * k + 1];
+        dst.x = -0.0625 * p0.x + 0.5625 * p1.x + 0.5625 * p2.x - 0.0625 * p3.x;
+        dst.y = -0.0625 * p0.y + 0.5625 * p1.y + 0.5625 * p2.y - 0.0625 * p3.y;
+        dst.z = -0.0625 * p0.z + 0.5625 * p1.z + 0.5625 * p2.z - 0.0625 * p3.z;
+      }
+    }
+    bodyPath = dense;
+  }
+  tube.set(bodyPath, options);
+}
+
+function captureBodyEvaluation(tube, options, fine, ports, blendRings) {
+  const captured = captureTube(tube, options, { fine });
+  for (const key of ['square', 'offsetY', 'keel', 'pectoral', 'spineGroove', 'girdle', 'flute'])
+    if (options[key]) captured.options[key] = options[key].slice();
+  const skin = tube.geometry.attributes.aSkin.clone();
   const ownedPorts = ports.map(port => ({ p: port.p.clone(), n: port.n.clone(), c: port.c.clone() }));
-  return head => {
-    const result = template.clone();
-    result.name = 'body';
-    writeNeckStitching(result, head, ownedPorts, rings, sides, blendRings);
-    return result;
+  return (body, head) => {
+    const replay = new Tube(captured.layout);
+    replay.geometry.name = 'body';
+    replay.geometry.setAttribute('uv', captured.uv.clone());
+    replay.geometry.setAttribute('aSkin', skin.clone());
+    replay.geometry.setIndex(captured.index.clone());
+    writeBodyTube(replay, body, fine, [], captured.options);
+    writeNeckStitching(replay.geometry, head, ownedPorts, replay.rings, replay.sides, blendRings);
+    return replay.geometry;
   };
 }
 function writeHeadPose(group, head) {
