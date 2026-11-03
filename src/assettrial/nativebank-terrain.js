@@ -57,7 +57,7 @@ export function clipBankGeometry(mesh,radius=BANK_RADIUS){
 
 // Cut one hole in the existing game terrain, retain the exact source core, and
 // triangulate a ring using EVERY boundary vertex from both clipped surfaces.
-export function joinBankTerrain(original,native,radius=BANK_RADIUS){
+export function joinBankTerrain(original,native,radius=BANK_RADIUS,{sourceRing=false}={}){
  const sizes={};for(const g of [original,native.geometry])for(const [k,a] of Object.entries(g.attributes))sizes[k]=Math.max(sizes[k]??0,a.itemSize);
  const arrays=Object.fromEntries(Object.keys(sizes).map(k=>[k,[]])),outside=[],core=[],ring=[],cache=new Map(),outerBoundary=new Map(),innerBoundary=new Map(),cutVertices=new Map();
  const read=(g,id,matrix)=>{const v={};for(const [k,size] of Object.entries(sizes)){const a=g.attributes[k];v[k]=Array.from({length:size},(_,c)=>a&&c<a.itemSize?a.getComponent(id,c):k==='color'?1:0);}if(matrix)new THREE.Vector3().fromArray(v.position).applyMatrix4(matrix).toArray(v.position);return v;};
@@ -75,19 +75,38 @@ export function joinBankTerrain(original,native,radius=BANK_RADIUS){
   for(const plane of planes(r)){const piece=cut(remainder,plane,false);for(const v of piece)if(planes(r).some(([axis,value])=>Math.abs(v.position[axis]-value)<1e-7))cutVertices.set(v.position.join(','),v);fan(outside,piece);remainder=cut(remainder,plane);if(!remainder.length)break;}
   boundary(outerBoundary,remainder,r);
  }
- native.updateWorldMatrix(true,false);const g=native.geometry;
+ const originalHeight=(x,z)=>{
+  for(const [a,b,c] of colourTriangles){const [ax,,az]=a.position,[bx,,bz]=b.position,[cx,,cz]=c.position,det=(bz-cz)*(ax-cx)+(cx-bx)*(az-cz);if(Math.abs(det)<1e-12)continue;const u=((bz-cz)*(x-cx)+(cx-bx)*(z-cz))/det,v=((cz-az)*(x-cx)+(ax-cx)*(z-cz))/det;if(u>=-1e-6&&v>=-1e-6&&u+v<=1+1e-6)return a.position[1]*u+b.position[1]*v+c.position[1]*(1-u-v);}
+  throw Error('Missing original outer boundary height');
+ };
+ native.updateWorldMatrix(true,false);const g=native.geometry,nativeRadius=sourceRing?radius+BANK_RING:radius;
  for(let i=0;i<g.index.count;i+=3){
   let poly=[0,1,2].map(k=>read(g,g.index.getX(i+k),native.matrixWorld));
   const xs=poly.map(v=>v.position[0]),zs=poly.map(v=>v.position[2]);
-  if(Math.max(...xs)<BANK_CENTER[0]-radius||Math.min(...xs)>BANK_CENTER[0]+radius||Math.max(...zs)<BANK_CENTER[1]-radius||Math.min(...zs)>BANK_CENTER[1]+radius)continue;
-  for(const plane of planes(radius))poly=cut(poly,plane);
-  fan(core,poly);boundary(innerBoundary,poly,radius);
+  if(Math.max(...xs)<BANK_CENTER[0]-nativeRadius||Math.min(...xs)>BANK_CENTER[0]+nativeRadius||Math.max(...zs)<BANK_CENTER[1]-nativeRadius||Math.min(...zs)>BANK_CENTER[1]+nativeRadius)continue;
+  for(const plane of planes(nativeRadius))poly=cut(poly,plane);
+  if(sourceRing&&poly.length>=3){
+   // One bounded source-triangle overlay, not refinement of the old ring.
+   // Both sides receive the union of their outer cut points. The original
+   // exterior owns seam heights; interior vertices retain authored heights.
+   const centre=Object.fromEntries(Object.keys(sizes).map(k=>[k,poly[0][k].map((_,j)=>poly.reduce((n,v)=>n+v[k][j],0)/poly.length)])),expanded=[];
+   for(let e=0;e<poly.length;e++){
+    const a=poly[e],b=poly[(e+1)%poly.length];expanded.push(a);
+    if(!planes(nativeRadius).some(([axis,value])=>Math.abs(a.position[axis]-value)<1e-7&&Math.abs(b.position[axis]-value)<1e-7))continue;
+    const dx=b.position[0]-a.position[0],dz=b.position[2]-a.position[2],length=dx*dx+dz*dz;
+    const points=[...outerBoundary.values()].map(v=>({v,t:((v.position[0]-a.position[0])*dx+(v.position[2]-a.position[2])*dz)/length})).filter(({v,t})=>t>1e-7&&t<1-1e-7&&Math.abs((v.position[0]-a.position[0])*dz-(v.position[2]-a.position[2])*dx)<1e-7).sort((a,b)=>a.t-b.t);
+    for(const {t} of points)expanded.push(Object.fromEntries(Object.keys(sizes).map(k=>[k,a[k].map((x,j)=>x+(b[k][j]-x)*t)])));
+   }
+   for(const v of expanded)if(planes(nativeRadius).some(([axis,value])=>Math.abs(v.position[axis]-value)<1e-7)){v.position[1]=originalHeight(v.position[0],v.position[2]);cutVertices.set(v.position.join(','),v);}
+   if(expanded.length===3)triangle(core,...expanded);else for(let e=0;e<expanded.length;e++)triangle(core,centre,expanded[e],expanded[(e+1)%expanded.length]);
+   boundary(innerBoundary,expanded,nativeRadius);
+  }else{fan(core,poly);boundary(innerBoundary,poly,radius);}
  }
  const ordered=(map,r)=>[...map.values()].sort((a,b)=>{
   const t=v=>{const x=v.position[0]-(BANK_CENTER[0]-r),z=v.position[2]-(BANK_CENTER[1]-r),w=r*2;if(Math.abs(z)<1e-6)return x;if(Math.abs(x-w)<1e-6)return w+z;if(Math.abs(z-w)<1e-6)return 3*w-x;return 4*w-z;};
   return t(a)-t(b);
  });
- const outer=ordered(outerBoundary,radius+BANK_RING),inner=ordered(innerBoundary,radius);
+ const outer=ordered(outerBoundary,radius+BANK_RING),inner=ordered(innerBoundary,nativeRadius);
  // The ring uses the game material, not the native material. Sample its vertex
  // color from the original terrain at the same XZ, retaining native heights.
  if(original.attributes.color)for(const v of inner)for(const [a,b,c] of colourTriangles){
@@ -100,7 +119,7 @@ export function joinBankTerrain(original,native,radius=BANK_RADIUS){
  const all=[...outer,...inner],flat=v=>new THREE.Vector2(v.position[0],v.position[2]);
  // Earcut may discard collinear XZ boundary points whose heights differ.
  // Split each surviving edge at those points, then fan from an interior vertex.
- for(const ids of THREE.ShapeUtils.triangulateShape(outer.map(flat),[inner.map(flat)])){
+ for(const ids of sourceRing?[]:THREE.ShapeUtils.triangulateShape(outer.map(flat),[inner.map(flat)])){
   const tri=ids.map(i=>all[i]),poly=[];
   for(let i=0;i<3;i++){
    const a=tri[i],b=tri[(i+1)%3],dx=b.position[0]-a.position[0],dz=b.position[2]-a.position[2],length=dx*dx+dz*dz;
@@ -135,5 +154,5 @@ export function joinBankTerrain(original,native,radius=BANK_RADIUS){
  }
  const geometry=new THREE.BufferGeometry();for(const k of Object.keys(sizes))geometry.setAttribute(k,new THREE.Float32BufferAttribute(arrays[k],sizes[k]));
  geometry.setIndex([...conformingOutside,...core,...ring]);geometry.addGroup(0,conformingOutside.length,0);geometry.addGroup(conformingOutside.length,core.length,1);geometry.addGroup(conformingOutside.length+core.length,ring.length,0);geometry.computeBoundingBox();geometry.computeBoundingSphere();
- return {geometry,report:{outsideTriangles:conformingOutside.length/3,nativeCoreTriangles:core.length/3,seamTriangles:ring.length/3,outerBoundaryVertices:outer.length,innerBoundaryVertices:inner.length,sourceOriginalUnmodified:true,method:'exact clipped native core, original exterior, constrained boundary-matched ring',geometryBytes:Object.values(geometry.attributes).reduce((n,a)=>n+a.array.byteLength,geometry.index.array.byteLength)}};
+ return {geometry,report:{outsideTriangles:conformingOutside.length/3,nativeCoreTriangles:core.length/3,seamTriangles:ring.length/3,outerBoundaryVertices:outer.length,innerBoundaryVertices:inner.length,sourceOriginalUnmodified:true,sourceTrianglePatch:sourceRing,method:sourceRing?'bounded authored-triangle patch, original exterior, shared outer cut-point union':'exact clipped native core, original exterior, constrained boundary-matched ring',geometryBytes:Object.values(geometry.attributes).reduce((n,a)=>n+a.array.byteLength,geometry.index.array.byteLength)}};
 }

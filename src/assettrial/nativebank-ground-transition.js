@@ -50,9 +50,9 @@ export function createGroveGroundTransition({joined,original,originalMaterial,so
  const field=createGroveContactField(rows),sample=originalSampler(original),project=sourceUVProjection(source),sourceSample=createSourceGroundSampler(source),geometry=joined.geometry.clone(),p=geometry.attributes.position,weights=[],uvs=[],baseNormals=[],oldNormals=geometry.attributes.normal.array.slice();let changed=0;
  const color=geometry.attributes.color;
  for(let i=0;i<p.count;i++){
-  const x=p.getX(i),z=p.getZ(i),inside=x>=1&&x<=45&&z>=566&&z<=610,w=inside?field.sample(x,z):0;weights.push(w);uvs.push(...(inside?sourceSample(x,z).uv:project(x,z)));
+  const x=p.getX(i),z=p.getZ(i),inside=x>=1&&x<=45&&z>=566&&z<=610,w=inside?field.sample(x,z):0,authored=inside?sourceSample(x,z):null;weights.push(w);uvs.push(...(authored?authored.uv:project(x,z)));
   if(!inside)continue;
-  const old=sample(x,z);baseNormals[i]=old.normal;p.setY(i,old.height+(p.getY(i)-old.height)*w);for(let k=0;k<3;k++)color.setComponent(i,k,old.color[k]);changed++;
+  const old=sample(x,z);baseNormals[i]=old.normal;p.setY(i,old.height+((joined.report.sourceTrianglePatch?authored.height:p.getY(i))-old.height)*w);for(let k=0;k<3;k++)color.setComponent(i,k,old.color[k]);changed++;
  }
  geometry.setAttribute('groveWeight',new THREE.Float32BufferAttribute(weights,1));geometry.setAttribute('groveUv',new THREE.Float32BufferAttribute(uvs,2));geometry.clearGroups();geometry.addGroup(0,geometry.index.count,0);geometry.computeVertexNormals();
  for(let i=0;i<p.count;i++)for(let k=0;k<3;k++){const base=baseNormals[i]?.[k]??oldNormals[i*3+k];geometry.attributes.normal.setComponent(i,k,base+(geometry.attributes.normal.getComponent(i,k)-base)*weights[i]);}
