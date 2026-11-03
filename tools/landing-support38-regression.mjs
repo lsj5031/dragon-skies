@@ -35,7 +35,9 @@ for (const closed of [false, true]) {
     group.position.copy(f.position).sub(new THREE.Vector3(0, .1, .92).applyQuaternion(f.quaternion));
     Dragon.prototype._supportPose.call(dragon, rig.pose(f.controls, f.t), 1 / 120);
   }
-  assert(collision.nearest(f.position, 256) >= 3.39, 'perching respects original solid body clearance');
+  const paws = rig.j.legs.map(leg => leg.joints[3].clone().applyMatrix4(group.matrixWorld));
+  assert(paws.every(p => p.y - 22 >= -.005 && p.y - 22 < .12),
+    'loaded paws reach real support instead of inheriting airborne root clearance');
   assert(!collision.insideAbove(f.position));
   assert.equal(f.perchY, 22);
   const before = f.position.clone();

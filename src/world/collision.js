@@ -226,8 +226,8 @@ export function createCollision({
   const ground = terrain ? createTerrainEnvelope(terrain) : null;
   const previous = new WeakMap();
   const histories = new WeakMap();
-  // Explicit per-controller opt-in only. The production root sphere remains
-  // unchanged. This experiment replaces that nominal sphere with the union of
+  // Explicit per-controller opt-in for airborne motion. Standing already uses
+  // the loaded rendered body. This replaces the nominal sphere with the union of
   // the complete rendered-triangle covers, never with an arbitrary small root.
   const posedBodies = new WeakSet(), posedPositions = new WeakMap();
   const poseTransactions = new WeakSet(), pendingPoses = new WeakMap();
@@ -1189,7 +1189,7 @@ export function createCollision({
       // Limb construction already belongs to exact support. Retain its
       // established complete padded covers instead of assigning a second
       // refinement owner to the same geometry.
-      const geometrySplit = geometricCoverRefinement && posedBodies.has(f) && !contactLimb ? node =>
+      const geometrySplit = (f.perched || (geometricCoverRefinement && posedBodies.has(f))) && !contactLimb ? node =>
         nearest(a.copy(node.center).applyMatrix4(o.matrixWorld),
           node.r * o.matrixWorld.getMaxScaleOnAxis() + .25) >= 0 : null;
       if (support && contactLimb) {
@@ -1198,7 +1198,7 @@ export function createCollision({
       }
       const cache = posedBodies.has(f) ? posedCoverCache : coverCache;
       let cached = cache.get(o.geometry);
-      if (posedBodies.has(f) && /^footclaw\d/.test(o.name)) {
+      if ((posedBodies.has(f) || f.perched) && /^footclaw\d/.test(o.name)) {
         cached = tightContactCache.get(o.geometry);
         if (!cached) {
           cached = { version: -1, nodes: [], spheres: [] };
@@ -1442,7 +1442,7 @@ export function createCollision({
       point.copy(f.position).add(offset);
       const inside = insideAbove(point);
       const bodyDistance = nearest(point, inside ? 256 : radius);
-      if (!posedBodies.has(f) && bodyDistance >= 0) deepest.copy(sphereDelta(point, radius, bodyDistance, inside));
+      if (!f.perched && !posedBodies.has(f) && bodyDistance >= 0) deepest.copy(sphereDelta(point, radius, bodyDistance, inside));
       for (const i of tree ? coverCandidates(tree, offset, signedOwner ? support : null) :
         Array.from({length:coverCount},(_,i)=>i)) {
         const s = worldCover[i];
@@ -1501,10 +1501,10 @@ export function createCollision({
       offset.add(deepest); pushes++;
       // A solid response can move the rig sideways into a hillside.
       if (ground) offset.y += Math.max(0, terrainDepth(offset));
-      // Preserve body feasibility after every envelope move, including the
+      // Preserve airborne body feasibility after every envelope move, including the
       // last budgeted move. These cheap root-only projections must not consume
       // whole rig scans or leave the final root in a previously solved trunk.
-      for (let bodyPass = 0; !posedBodies.has(f) && bodyPass < iterations; bodyPass++) {
+      for (let bodyPass = 0; !f.perched && !posedBodies.has(f) && bodyPass < iterations; bodyPass++) {
         point.copy(f.position).add(offset);
         const delta = projectSphere(point);
         if (!delta) break;
