@@ -1094,34 +1094,39 @@ export function createCollision({
   // Existing claw patches can add ~3cm of isotropic overhang beyond their
   // unchanged 3cm safety padding. Partition, do not shrink, their triangles:
   // each child sphere still contains its whole subtriangle plus that padding.
-  const tightContactTriangle = (a, b, c, node, leaves, split = null, binary = false) => {
+  const tightContactTriangle = (a, b, c, node, leaves, split = null, binary = false, recordTriangles = true) => {
     node.center ??= new THREE.Vector3();
     node.center.copy(a).add(b).add(c).multiplyScalar(1 / 3);
     node.r = Math.max(node.center.distanceTo(a), node.center.distanceTo(b), node.center.distanceTo(c)) + .03;
-    if (split) node.triangle = [a.toArray(), b.toArray(), c.toArray()];
-    if (!(split && node.children) && (node.r <= .04 || (split && !split(node)))) { leaves.push(node); return; }
+    if (!(split && node.children) && (node.r <= .04 || (split && !split(node)))) {
+      // Ordinary response queries the complete source range, not these
+      // coordinates. Only posed inspection consumes leaf triangle evidence.
+      if (split) node.triangle = recordTriangles ? [a.toArray(), b.toArray(), c.toArray()] : true;
+      leaves.push(node); return;
+    }
     if (binary) {
       // Bisect only the longest edge, not all four quadrants of a long thin
       // membrane triangle. Keep that edge identity across animated refits.
-      const vertices = [a, b, c];
       node.edge ??= [a.distanceToSquared(b), b.distanceToSquared(c), c.distanceToSquared(a)]
         .reduce((best, length, i, lengths) => length > lengths[best] ? i : best, 0);
-      const u = vertices[node.edge], v = vertices[(node.edge + 1) % 3],
-        w = vertices[(node.edge + 2) % 3], mid = u.clone().add(v).multiplyScalar(.5);
+      const u = node.edge === 0 ? a : node.edge === 1 ? b : c,
+        v = node.edge === 0 ? b : node.edge === 1 ? c : a,
+        w = node.edge === 0 ? c : node.edge === 1 ? a : b,
+        mid = (node.midpoint ??= new THREE.Vector3()).copy(u).add(v).multiplyScalar(.5);
       node.children ??= Array.from({ length: 2 }, () => ({ parent: node }));
-      tightContactTriangle(u, mid, w, node.children[0], leaves, split, true);
-      tightContactTriangle(mid, v, w, node.children[1], leaves, split, true);
+      tightContactTriangle(u, mid, w, node.children[0], leaves, split, true, recordTriangles);
+      tightContactTriangle(mid, v, w, node.children[1], leaves, split, true, recordTriangles);
       return;
     }
     const ab = a.clone().add(b).multiplyScalar(.5), bc = b.clone().add(c).multiplyScalar(.5),
       ca = c.clone().add(a).multiplyScalar(.5);
     node.children ??= Array.from({ length: 4 }, () => ({ parent: node }));
     for (const [i, triangle] of [[a, ab, ca], [ab, b, bc], [ca, bc, c], [ab, bc, ca]].entries())
-      tightContactTriangle(...triangle, node.children[i], leaves, split);
+      tightContactTriangle(...triangle, node.children[i], leaves, split, false, recordTriangles);
   };
-  const refitPatch = (node, p, idx, leaves, limit = 0.8, supportSplit = null, geometrySplit = null) => {
+  const refitPatch = (node, p, idx, leaves, limit = 0.8, supportSplit = null, geometrySplit = null, recordTriangles = true) => {
     if (node.children) {
-      for (const child of node.children) refitPatch(child, p, idx, leaves, limit, supportSplit, geometrySplit);
+      for (const child of node.children) refitPatch(child, p, idx, leaves, limit, supportSplit, geometrySplit, recordTriangles);
       return;
     }
     const center = node.center.set(0, 0, 0);
@@ -1141,7 +1146,7 @@ export function createCollision({
       const mid = node.start + Math.floor((node.end - node.start) / 6) * 3;
       node.children = [makePatch(node.start, mid), makePatch(mid, node.end)];
       for (const child of node.children) child.parent = node;
-      for (const child of node.children) refitPatch(child, p, idx, leaves, limit, supportSplit, geometrySplit);
+      for (const child of node.children) refitPatch(child, p, idx, leaves, limit, supportSplit, geometrySplit, recordTriangles);
     } else if (geometrySplit && node.end - node.start === 3) {
       if (node.tightVersion === p.version && node.tightLeaves?.every(s => s.r <= .04)) {
         leaves.push(...node.tightLeaves);
@@ -1150,7 +1155,7 @@ export function createCollision({
       const vertices=[0,1,2].map(k=>new THREE.Vector3().fromBufferAttribute(p,idx?idx.getX(node.start+k):node.start+k));
       node.tight ??= {parent:node};
       const refined=[];
-      tightContactTriangle(...vertices,node.tight,refined,geometrySplit,true);
+      tightContactTriangle(...vertices,node.tight,refined,geometrySplit,true,recordTriangles);
       for(const child of refined){child.start=node.start;child.end=node.end;leaves.push(child);}
       node.tightVersion = p.version;
       node.tightLeaves = refined;
@@ -1241,7 +1246,8 @@ export function createCollision({
             /^(jaw|chin|mouth|commissures|lowerTeeth|upperTeeth|tongue|skull)$/.test(o.name);
           const limit = refinedJaw && /^(jaw|chin)$/.test(o.name) ? 0.06 :
             contactLimb ? 0.08 : o.name === 'body' || refinedJaw ? 0.12 : 0.8;
-          for (const patch of cached.patches) refitPatch(patch, p, idx, cached.spheres, limit, supportSplit, geometrySplit);
+          for (const patch of cached.patches) refitPatch(patch, p, idx, cached.spheres, limit, supportSplit, geometrySplit,
+            geometricCoverRefinement || posedBodies.has(f));
           cached.version = p.version;
         }
       } else if (!cached || cached.version !== p.version) {
@@ -1654,7 +1660,15 @@ export function createCollision({
     group.updateMatrixWorld(true);
     for (let i=0;i<coverCount;i++) {
       const s=worldCover[i];
-      s.saved.set(s.source,{center:s.center.clone().add(offset),r:s.r});
+      let accepted = s.saved.get(s.source);
+      if (!accepted) {
+        accepted = {center: new THREE.Vector3(), r: 0};
+        s.saved.set(s.source, accepted);
+      }
+      // All old-endpoint queries and rollback gates have finished. Reuse this
+      // controller/mesh-owned record without mutating an in-flight proposal.
+      accepted.center.copy(s.center).add(offset);
+      accepted.r = s.r;
     }
     history.position.copy(f.position);
     history.support = support;
