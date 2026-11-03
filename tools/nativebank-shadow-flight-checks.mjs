@@ -7,7 +7,9 @@ import {launch} from './woodlanddepth71-browser.mjs';
 const out=resolve(process.argv[2]);mkdirSync(out,{recursive:true});
 const altitude=process.argv.includes('--low-pass')?22:32;
 const nativeOnly=process.argv.includes('--native-only');
+const attributeMarker=process.argv.includes('--attribute-marker'),blobNegative=process.argv.includes('--blob-negative');
 const report={checks:[],frames:[],errors:[],consoleErrors:[],method:'Deterministic actual game fixed steps (1/60s requests,1/120s physics), real keyboard events and cinematic camera. Intermediate GPU draws suppressed; accepted poses render via __advanceFrame(0), the actual main render path. NOT foreground RAF elapsed flight or display FPS.',renderer:'Headless Chrome ANGLE SwiftShader'};
+report.networkFailures=[];report.httpErrors=[];report.consoleLocations=[];
 report.nativeOnly=nativeOnly;report.initialPlacement='Normal teleport is setup only, never flight evidence. Native-only saved approach follows30keyboard-driven steps; no teleports are permitted during its route.';
 const save=()=>writeFileSync(resolve(out,'checks.json'),JSON.stringify(report,null,2));
 const check=(name,ok,data)=>{report.checks.push({name,passed:!!ok,data});save();assert(ok,name);};
@@ -18,6 +20,9 @@ try{
  async function open(){
   const p=await browser.newPage();await p.setViewport({width:1600,height:900,deviceScaleFactor:1});await p.evaluateOnNewDocument(()=>{requestAnimationFrame=()=>0;});
   p.on('pageerror',e=>report.errors.push(e.stack));p.on('console',m=>{if(m.type()==='error')report.consoleErrors.push(m.text());});
+  p.on('console',m=>{if(m.type()==='error')report.consoleLocations.push({text:m.text(),location:m.location()});});
+  p.on('requestfailed',r=>report.networkFailures.push({url:r.url(),error:r.failure()?.errorText,type:r.resourceType()}));
+  p.on('response',r=>{if(r.status()>=400)report.httpErrors.push({url:r.url(),status:r.status()});});
   await p.goto('http://127.0.0.1:5351/src/assettrial/canopysource64.html',{waitUntil:'domcontentloaded'});
   await p.waitForFunction('window.__canopy64',{polling:100,timeout:60000});return p;
  }
@@ -60,7 +65,9 @@ try{
    });
    const f=g.__dragon.instance.flight;
    const doc=renderer.domElement.ownerDocument;
-   return {png:renderer.domElement.toDataURL('image/png'),proof,inputEvidence:{focused:doc.hasFocus(),visibility:doc.visibilityState,active:doc.activeElement?.tagName,events:doc.defaultView.flightKeys??[],teleportsDuringRoute:window.flightTeleportCalls??0},flightChannels:{targetAlt:f.targetAlt,floor:f._floor(),ground:f._groundAt(f.position.x,f.position.z),wingLift:f.controls.wingLift,targetWingLift:f._target.wingLift},shadow,updateCalls:window.shadowUpdateCalls??0,memory:{...renderer.info.memory},errors:renderer.info.programs.filter(p=>p.diagnostics?.runnable===false).length};
+   const egg=g.__world.eggs.eggs.find(e=>e.region==='rainforest'),beam=egg.beam,box=new g.__three.THREE.Box3().setFromObject(beam),projected=[];
+   for(const x of [box.min.x,box.max.x])for(const y of [box.min.y,box.max.y])for(const z of [box.min.z,box.max.z])projected.push(new g.__three.THREE.Vector3(x,y,z).project(camera).toArray());
+   return {png:renderer.domElement.toDataURL('image/png'),proof,marker:{region:egg.region,position:egg.group.position.toArray(),collected:egg.collected,visible:beam.visible,geometry:beam.geometry.type,parameters:beam.geometry.parameters,material:{type:beam.material.type,color:beam.material.color.getHexString(),opacity:beam.material.opacity,blending:beam.material.blending,depthWrite:beam.material.depthWrite},castShadow:beam.castShadow,receiveShadow:beam.receiveShadow,projected},inputEvidence:{focused:doc.hasFocus(),visibility:doc.visibilityState,active:doc.activeElement?.tagName,events:doc.defaultView.flightKeys??[],teleportsDuringRoute:window.flightTeleportCalls??0},flightChannels:{targetAlt:f.targetAlt,floor:f._floor(),ground:f._groundAt(f.position.x,f.position.z),wingLift:f.controls.wingLift,targetWingLift:f._target.wingLift},shadow,updateCalls:window.shadowUpdateCalls??0,memory:{...renderer.info.memory},errors:renderer.info.programs.filter(p=>p.diagnostics?.runnable===false).length};
   },depth);
   const png=Buffer.from(row.png.split(',')[1],'base64');writeFileSync(resolve(out,name+'.png'),png);row.sha256=createHash('sha256').update(png).digest('hex');delete row.png;
   row.shadow?.forEach((s,i)=>{if(s.depth?.preview){writeFileSync(resolve(out,`${name}-depth-${i}.png`),Buffer.from(s.depth.preview.split(',')[1],'base64'));delete s.depth.preview;}});
@@ -68,6 +75,8 @@ try{
  }
  async function route(prefix,shadowed){
   const rows=[];await page.keyboard.down('s');const preroll=nativeOnly?await advance(30):null;rows.push(await capture(prefix+'-approach',{depth:shadowed}));
+  async function markerNegative(phase,row){if(!attributeMarker)return;await page.evaluate(()=>{__canopy64.game.__world.eggs.eggs.find(e=>e.region==='rainforest').beam.visible=false;});const negative=await capture('negative-marker-hidden-'+phase);assert.deepEqual(negative.proof,row.proof);await page.evaluate(()=>{__canopy64.game.__world.eggs.eggs.find(e=>e.region==='rainforest').beam.visible=true;});}
+  await markerNegative('approach',rows[0]);
   const approach=await advance(45);await page.keyboard.up('s');await page.keyboard.down('a');
   const turn=await advance(45);
   if(shadowed){
@@ -79,6 +88,7 @@ try{
     JSON.stringify(stale.proof.camera)!==JSON.stringify(rows[0].proof.camera)&&JSON.stringify(stale.shadow.map(s=>s.matrix))===JSON.stringify(rows[0].shadow.map(s=>s.matrix)),{camera:stale.proof.camera,cascades:stale.shadow});
   }
   rows.push(await capture(prefix+'-turn',{depth:shadowed}));await page.keyboard.up('a');
+  await markerNegative('turn',rows[1]);
   // Keep normal manual heading hold rather than let the wander pilot retake
   // control. A short neutral grace segment followed by S is ordinary input.
   await page.keyboard.down('s');const departure=await advance(150);await page.keyboard.up('s');
@@ -94,7 +104,9 @@ try{
   scene.traverse(o=>{if(o.geometry)geometries.set(o.geometry,{uuid:o.geometry.uuid,cached:!!o.geometry._listeners?.dispose?.some(f=>f.name==='onGeometryDispose')});if(o.isMesh){meshes.push([o,o.castShadow,o.receiveShadow]);for(const m of [o.material].flat())if(m)materials.set(m,Object.fromEntries(['onBeforeCompile','customProgramCacheKey','defines'].map(k=>[k,Object.getOwnPropertyDescriptor(m,k)])));}});
   window.flightRefs={materials,meshes,geometries,lights:scene.children.filter(o=>o.isLight),sun:scene.children.find(o=>o.isDirectionalLight),sunVisible:scene.children.find(o=>o.isDirectionalLight).visible,sunCast:scene.children.find(o=>o.isDirectionalLight).castShadow,hook:Object.getOwnPropertyDescriptor(scene,'onBeforeRender'),renderer:Object.fromEntries(['enabled','type','autoUpdate','needsUpdate'].map(k=>[k,renderer.shadowMap[k]])),terrain:g.__world.map.terrain.geometry,material:g.__world.map.terrain.material,collision:g.__world.collision,descriptors:Object.getOwnPropertyDescriptors(g.__world.collision),forest:g.__world.map.group.getObjectByName('forest'),forestData:g.__world.map.group.getObjectByName('forest').instanceMatrix.array.slice()};
  });
+ if(blobNegative)await page.evaluate(()=>{const w=__canopy64.game,fetch=w.fetch.bind(w);w.nativeBlockedBlobFetches=[];w.fetch=(input,...args)=>{const url=typeof input==='string'?input:input.url;if(url.startsWith('blob:')){w.nativeBlockedBlobFetches.push(url);return Promise.reject(new TypeError('Injected embedded blob transport failure'));}return fetch(input,...args);};});
  await page.evaluate(()=>__canopy64.load({nativeBank:true,nativeGrove:true,nativeGroveShadows:true,timeoutMs:80000}));report.loaded=await page.evaluate(()=>__canopy64.trial.state);check('actual mature grove loaded with real shadow option',report.loaded.status==='loaded'&&report.loaded.trees.trees.length===55);
+ if(blobNegative){report.blockedBlobFetches=await page.evaluate(()=>__canopy64.game.nativeBlockedBlobFetches);check('native embedded images require no blob URL fetch even when that transport is rejected',report.blockedBlobFetches.length===0&&report.loaded.assetLoads.every(r=>r.images.length&&!r.errors.length));}
  await page.evaluate(()=>{
   const e=__canopy64;e.trial.show(true);window.shadowUpdateCalls=0;const o=e.trial.sceneShadows,update=o.update;o.update=function(...args){shadowUpdateCalls++;return update.apply(this,args);};
  });
@@ -147,6 +159,6 @@ try{
   const g=__canopy64.game,r=flightRefs,cached=[...r.geometries].filter(([geometry])=>geometry._listeners?.dispose?.some(f=>f.name==='onGeometryDispose'));
   return {ownership:__canopy64.trial.state.ownership,memory:{...g.__three.renderer.info.memory},originalGPUIds:cached.map(([,m])=>m.uuid).sort(),newlyCachedOriginalIds:cached.filter(([,m])=>!m.cached).map(([,m])=>m.uuid),allOriginalIdentitiesRetained:[...r.geometries].every(([geometry,m])=>geometry.uuid===m.uuid)};
  });check('all native resources release once and remaining GPU geometry consists exactly of known original identities',report.disposed.ownership.live===0&&report.disposed.ownership.registered===report.disposed.ownership.released&&report.disposed.allOriginalIdentitiesRetained&&report.disposed.memory.geometries===report.disposed.originalGPUIds.length,report.disposed);
- check('no runtime or shader errors',!report.errors.length&&!report.consoleErrors.some(s=>!s.includes('404')));report.pass=true;
+ check('no runtime shader or asset transport errors; only attributed favicon404 allowed',!report.errors.length&&!report.networkFailures.length&&!report.httpErrors.some(r=>new URL(r.url).pathname!=='/favicon.ico')&&!report.consoleErrors.some(s=>!s.includes('404')));report.pass=true;
 }catch(e){report.pass=false;report.error=e.stack;process.exitCode=1;}
 finally{clearTimeout(hard);report.elapsedMilliseconds=Date.now()-started;save();try{await browser.close();}catch(e){report.closeError=e.message;browser.process()?.kill('SIGTERM');process.exitCode=1;}console.log(JSON.stringify({pass:report.pass,error:report.error,checks:report.checks.map(c=>[c.name,c.passed])}));}

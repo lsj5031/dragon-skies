@@ -7,6 +7,7 @@ import {createNativeBankTrees} from './nativebank-trees.js';
 import {applyNativePineTranslucency} from './nativebank-pine-translucency.js';
 import {createGroveGroundTransition} from './nativebank-ground-transition.js';
 import {loadAuthoredGroundLayers} from './nativebank-ground-material.js';
+import {installNativeEmbeddedImages} from './nativebank-images.js';
 import {createNativeGroveShadows} from './nativebank-scene-shadows.js';
 import {BANK_TRANSLATION,BANK_CENTER,BANK_RADIUS,BANK_RING,joinBankTerrain,clipBankGeometry,subtractBankGeometry} from './nativebank-terrain.js';
 
@@ -31,8 +32,10 @@ export function createNativeBank({scene,renderer,camera,existingSceneShadows,wor
   // Register resolved dependencies, not only the completed scene: a failed or
   // cancelled parse can still finish another material/geometry asynchronously.
   const loader=new GLTFLoader().register(parser=>{
+   const report={url,transport:'embedded bytes directly to ImageBitmap',images:[],errors:[]};(state.assetLoads??=[]).push(report);
+   installNativeEmbeddedImages(parser,{own,guard,report});
    const get=parser.getDependency.bind(parser),geometries=parser.loadGeometries.bind(parser);
-   parser.getDependency=(type,id)=>get(type,id).then(value=>{if(type==='texture'||type==='material')own(value);if((type==='mesh'||type==='scene')&&value)collect(value);return value;});
+   parser.getDependency=(type,id)=>get(type,id).then(value=>{if(type==='texture'&&!value)throw Error('Native bank missing texture '+url+'#'+id);if(type==='texture'||type==='material')own(value);if((type==='mesh'||type==='scene')&&value)collect(value);return value;});
    parser.loadGeometries=primitives=>geometries(primitives).then(values=>{values.forEach(own);return values;});
    return {name:'NativeBankResourceOwnership'};
   });
