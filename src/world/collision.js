@@ -1496,7 +1496,7 @@ export function createCollision({
       solidCorrection();
       solidResidual = deepest.length();
     }
-    recovering ||= solidResidual >= 1e-4;
+    recovering ||= narrowphase.exhausted || solidResidual >= 1e-4;
     // The dev contract also observes linear posed-cover sweeps against solids,
     // including changing radius. Root-only translation cannot undo an unsafe
     // animation channel. Expose that exact boundary as a red rejection, never
