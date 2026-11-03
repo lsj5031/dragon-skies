@@ -398,6 +398,41 @@ export class FlightController {
       },
     });
   }
+  /**
+   * Replay one airborne step from owned flight state. The caller supplies the
+   * environment for each evaluation; collision maps and mesh histories are not
+   * captured. In particular, this does not replay accepted-pose/support trials.
+   */
+  captureAirborneEvaluation() {
+    if (this.perched || this.landing || this.finiteSupportLanding)
+      throw new TypeError('Airborne replay excludes landing, perched and finite-support trials');
+    const owned = copyAirborneFlight(this);
+    return Object.freeze({
+      metadata: Object.freeze({ rootDynamics: true, controls: true,
+        environment: 'explicit per evaluation', collisionHistory: false, meshHistory: false }),
+      evaluate(dt, environment) {
+        if (!Number.isFinite(dt) || dt < 0)
+          throw new TypeError('Airborne replay dt must be finite and nonnegative');
+        if (!environment || typeof environment !== 'object' || Array.isArray(environment) ||
+          Object.keys(environment).some(key => !['ground', 'collision'].includes(key)) ||
+          !Object.hasOwn(environment, 'ground') || !Object.hasOwn(environment, 'collision') ||
+          (environment.ground !== null && typeof environment.ground !== 'function') ||
+          (environment.collision !== null && (typeof environment.collision !== 'object' ||
+            typeof environment.collision.resolve !== 'function')))
+          throw new TypeError('Airborne replay requires explicit ground and collision providers, or null');
+        const flight = copyAirborneFlight(owned);
+        flight.ground = environment.ground;
+        flight.collision = environment.collision;
+        flight.collision?.beginStep?.(flight);
+        if (flight.perched || flight.landing || flight.finiteSupportLanding)
+          throw new TypeError('Airborne replay environment changed the supported flight state');
+        flight.update(dt);
+        if (flight.perched || flight.landing || flight.finiteSupportLanding)
+          throw new TypeError('Airborne replay environment changed the supported flight state');
+        return flight;
+      },
+    });
+  }
   update(dt) {
     if (this.perched) return this._perchedUpdate(dt);
     if (this.landing) return this._landingUpdate(dt);
@@ -576,6 +611,25 @@ export class FlightController {
   }
 }
 
+function copyAirborneFlight(source) {
+  const copy = new FlightController();
+  for (const key of [
+    'seed', 'behaviour', 'circleRadius', 'scale', 'heading', 'pitch', 'roll',
+    'speed', 'verticalSpeed', 'turnRate', 'targetAlt', 'mode', 'modeT',
+    'nextModeIn', 'flapPhase', 'burst', 't', 'maxBank', 'maxPitch', 'maxTurn',
+    'manualBlend', 'manualFlight', 'manualClimb', 'fire', 'roaring',
+    'perched', 'perchY', 'arrivalRevision', 'finiteSupportLanding', 'wingScale',
+  ]) copy[key] = source[key];
+  copy.position.copy(source.position);
+  copy.quaternion.copy(source.quaternion);
+  copy.circleCenter.copy(source.circleCenter);
+  copy.controls = { ...source.controls };
+  copy._target = { ...source._target };
+  copy.input = { ...source.input };
+  if (source.state) copy.state = { ...source.state,
+    position: copy.position, quaternion: copy.quaternion };
+  return copy;
+}
 function writeRootControls(c, frame) {
   c.yaw = frame.heading;
   c.pitch = frame.pitch;
