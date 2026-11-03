@@ -1,0 +1,16 @@
+import assert from 'node:assert/strict';
+import {writeFileSync} from 'node:fs';
+import {parseConsoleState,classifyNativeRenderer} from './nativebank-gpu-preflight.mjs';
+assert.deepEqual(parseConsoleState(''),{locked:'unknown',onConsole:'unknown'});
+assert.deepEqual(parseConsoleState('"CGSSessionScreenIsLocked" = Yes\n"kCGSSessionOnConsoleKey" = Yes'),{locked:true,onConsole:true});
+assert.deepEqual(parseConsoleState('"CGSSessionScreenIsLocked" = No\n"kCGSSessionOnConsoleKey" = Yes'),{locked:false,onConsole:true});
+assert.deepEqual(parseConsoleState('"CGSSessionScreenIsLocked" = No\n"kCGSSessionOnConsoleKey" = No'),{locked:false,onConsole:false});
+assert.equal(classifyNativeRenderer({available:false}),'unknown');
+assert.equal(classifyNativeRenderer({available:true,unmaskedRenderer:null}),'unknown');
+assert.equal(classifyNativeRenderer({available:true,unmaskedRenderer:'ANGLE (Google, Vulkan SwiftShader Device)'}),false);
+assert.equal(classifyNativeRenderer({available:true,unmaskedRenderer:'Mesa llvmpipe'}),false);
+assert.equal(classifyNativeRenderer({available:true,unmaskedRenderer:'ANGLE (Apple, ANGLE Metal Renderer: Apple M2, Unspecified Version)'}),true);
+assert.equal(classifyNativeRenderer({available:true,unmaskedRenderer:'ANGLE Metal Renderer: Software Renderer'}),false);
+const report={pass:true,checks:10,scope:'console-state parsing and renderer classification fixtures only; not native GPU availability or performance'};
+if(process.argv[2])writeFileSync(process.argv[2],JSON.stringify(report,null,2));
+console.log(JSON.stringify(report));
