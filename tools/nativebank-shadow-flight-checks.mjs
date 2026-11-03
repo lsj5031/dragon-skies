@@ -1,0 +1,140 @@
+import assert from 'node:assert/strict';
+import {mkdirSync,writeFileSync} from 'node:fs';
+import {resolve} from 'node:path';
+import {createHash} from 'node:crypto';
+import {launch} from './woodlanddepth71-browser.mjs';
+
+const out=resolve(process.argv[2]);mkdirSync(out,{recursive:true});
+const altitude=process.argv.includes('--low-pass')?22:32;
+const report={checks:[],frames:[],errors:[],consoleErrors:[],method:'Deterministic actual game fixed steps (1/60s requests,1/120s physics), real keyboard events and cinematic camera. Intermediate GPU draws suppressed; accepted poses render via __advanceFrame(0), the actual main render path. NOT foreground RAF elapsed flight or display FPS.',renderer:'Headless Chrome ANGLE SwiftShader'};
+const save=()=>writeFileSync(resolve(out,'checks.json'),JSON.stringify(report,null,2));
+const check=(name,ok,data)=>{report.checks.push({name,passed:!!ok,data});save();assert(ok,name);};
+const started=Date.now(),browser=await launch();
+const hard=setTimeout(()=>{report.pass=false;report.error='Shadow flight239s browser deadline';save();browser.process()?.kill('SIGTERM');},239000);
+let page;
+try{
+ async function open(){
+  const p=await browser.newPage();await p.setViewport({width:1600,height:900,deviceScaleFactor:1});await p.evaluateOnNewDocument(()=>{requestAnimationFrame=()=>0;});
+  p.on('pageerror',e=>report.errors.push(e.stack));p.on('console',m=>{if(m.type()==='error')report.consoleErrors.push(m.text());});
+  await p.goto('http://127.0.0.1:5351/src/assettrial/canopysource64.html',{waitUntil:'domcontentloaded'});
+  await p.waitForFunction('window.__canopy64',{polling:100,timeout:60000});return p;
+ }
+ async function prepare(){
+  const frame=page.frames().find(f=>f!==page.mainFrame()&&f.url().includes('q=high'));await frame.click('canvas');
+  await page.evaluate(altitude=>{
+   const g=__canopy64.game,r=g.__three.renderer,draw=r.render;g.__pause(true);g.__world.input.reset({holdCourse:true});
+   // Teleport invokes the normal camera snap and full collision envelope. Only
+   // its redundant expensive GPU draw is omitted; no flight/camera fields set.
+   r.render=()=>{};try{g.__teleport(26,altitude,614,Math.PI);}finally{r.render=draw;}
+   if(g.__three.camRig.mode!=='cinematic')throw Error('Normal teleport must select cinematic camera');
+   window.routeTime=g.__advanceFrame(0);window.routeTicks=0;
+  },altitude);
+ }
+ async function advance(steps){
+  return page.evaluate(steps=>{
+   const g=__canopy64.game,r=g.__three.renderer,draw=r.render;let min=Infinity,queries=0;
+   r.render=()=>{};try{g.__pause(false);for(let i=0;i<steps;i++){
+    window.routeTime=g.__advanceFrame(1/60);window.routeTicks++;
+    const p=g.__dragon.state.position,y=g.__world.collision.contactHeight(p.x,p.z,p.y);queries++;
+    min=Math.min(min,p.y-y-3.4);
+   }}finally{r.render=draw;g.__pause(true);}
+   return {steps,queries,minimumSampledBodyClearance:steps?min:null,input:{...g.__world.input.state}};
+  },steps);
+ }
+ async function capture(name,{depth=false}={}){
+  const row=await page.evaluate(depth=>{
+   const e=__canopy64,g=e.game,{scene,camera,renderer,camRig}=g.__three;
+   window.routeTime=g.__advanceFrame(0);renderer.getContext().finish();
+   const rig=[];g.__dragon.group.traverse(o=>rig.push(o.matrixWorld.toArray()));
+   const solar=e.trial?.sceneShadows?.csm.lights,refs=window.flightRefs;
+   const proof={time:routeTime,ticks:routeTicks,position:g.__dragon.state.position.toArray(),heading:g.__dragon.state.heading,rig,camera:camera.matrixWorld.toArray(),projection:camera.projectionMatrix.toArray(),cameraMode:camRig.mode,exposure:renderer.toneMappingExposure,environment:{name:scene.environment?.name,type:scene.environment?.type,mapping:scene.environment?.mapping,intensity:scene.environmentIntensity},lights:(refs?.lights??scene.children.filter(o=>o.isLight)).map(o=>({type:o.type,color:o.color.toArray(),intensity:o.intensity,position:o.position.toArray()}))};
+   const shadow=solar?.map(l=>{
+    const t=l.shadow.map,gl=renderer.getContext(),row={position:l.position.toArray(),target:l.target.position.toArray(),projection:l.shadow.camera.projectionMatrix.toArray(),view:l.shadow.camera.matrixWorldInverse.toArray(),matrix:l.shadow.matrix.toArray(),bounds:[l.shadow.camera.left,l.shadow.camera.right,l.shadow.camera.bottom,l.shadow.camera.top,l.shadow.camera.near,l.shadow.camera.far],color:l.color.toArray(),intensity:l.intensity,framebufferLive:gl.isFramebuffer(renderer.properties.get(t).__webglFramebuffer),size:[t.width,t.height]};
+    if(depth){
+     const pixels=new Uint8Array(t.width*t.height*4);renderer.readRenderTargetPixels(t,0,0,t.width,t.height,pixels);let nonwhite=0,hash=2166136261;for(let i=0;i<pixels.length;i++){hash=Math.imul(hash^pixels[i],16777619)>>>0;if(i%4===0&&!(pixels[i]===255&&pixels[i+1]===255&&pixels[i+2]===255&&pixels[i+3]===255))nonwhite++;}
+     const c=document.createElement('canvas');c.width=c.height=256;const ctx=c.getContext('2d'),image=ctx.createImageData(256,256);for(let y=0;y<256;y++)for(let x=0;x<256;x++){const i=((y*8)*t.width+x*8)*4,j=(y*256+x)*4;image.data.set([pixels[i+3],pixels[i+3],pixels[i+3],255],j);}ctx.putImageData(image,0,0);row.depth={hash,nonwhite,preview:c.toDataURL('image/png')};
+    }return row;
+   });
+   const f=g.__dragon.instance.flight;
+   return {png:renderer.domElement.toDataURL('image/png'),proof,flightChannels:{targetAlt:f.targetAlt,floor:f._floor(),ground:f._groundAt(f.position.x,f.position.z),wingLift:f.controls.wingLift,targetWingLift:f._target.wingLift},shadow,updateCalls:window.shadowUpdateCalls??0,memory:{...renderer.info.memory},errors:renderer.info.programs.filter(p=>p.diagnostics?.runnable===false).length};
+  },depth);
+  const png=Buffer.from(row.png.split(',')[1],'base64');writeFileSync(resolve(out,name+'.png'),png);row.sha256=createHash('sha256').update(png).digest('hex');delete row.png;
+  row.shadow?.forEach((s,i)=>{if(s.depth?.preview){writeFileSync(resolve(out,`${name}-depth-${i}.png`),Buffer.from(s.depth.preview.split(',')[1],'base64'));delete s.depth.preview;}});
+  report.frames.push({name,...row});save();assert.equal(row.errors,0);return row;
+ }
+ async function route(prefix,shadowed){
+  const rows=[];await page.keyboard.down('s');rows.push(await capture(prefix+'-approach',{depth:shadowed}));
+  const approach=await advance(45);await page.keyboard.up('s');await page.keyboard.down('a');
+  const turn=await advance(45);
+  if(shadowed){
+   // Deliberately freeze the real owner once, with the actual moved camera.
+   await page.evaluate(()=>{const o=__canopy64.trial.sceneShadows;window.restoreShadowUpdate=o.update;o.update=()=>true;});
+   const stale=await capture('negative-frozen-csm-turn',{depth:true});
+   await page.evaluate(()=>{__canopy64.trial.sceneShadows.update=restoreShadowUpdate;});
+   check('actual frozen updater negative leaves stale cascade matrices despite changed cinematic camera',
+    JSON.stringify(stale.proof.camera)!==JSON.stringify(rows[0].proof.camera)&&JSON.stringify(stale.shadow.map(s=>s.matrix))===JSON.stringify(rows[0].shadow.map(s=>s.matrix)),{camera:stale.proof.camera,cascades:stale.shadow});
+  }
+  rows.push(await capture(prefix+'-turn',{depth:shadowed}));await page.keyboard.up('a');
+  // Keep normal manual heading hold rather than let the wander pilot retake
+  // control. A short neutral grace segment followed by S is ordinary input.
+  await page.keyboard.down('s');const departure=await advance(150);await page.keyboard.up('s');
+  rows.push(await capture(prefix+'-departure',{depth:shadowed}));
+  report[prefix+'Route']={samples:[approach,turn,departure],rows};save();return rows;
+ }
+ // Preserve actual original-game images before the native scene is loaded.
+ page=await open();await prepare();const originals=await route('original',false);await page.close();
+ page=await open();
+ await page.evaluate(()=>{
+  const g=__canopy64.game,{scene,renderer}=g.__three,materials=new Map(),meshes=[],geometries=new Map();
+  scene.traverse(o=>{if(o.geometry)geometries.set(o.geometry,{uuid:o.geometry.uuid,cached:!!o.geometry._listeners?.dispose?.some(f=>f.name==='onGeometryDispose')});if(o.isMesh){meshes.push([o,o.castShadow,o.receiveShadow]);for(const m of [o.material].flat())if(m)materials.set(m,Object.fromEntries(['onBeforeCompile','customProgramCacheKey','defines'].map(k=>[k,Object.getOwnPropertyDescriptor(m,k)])));}});
+  window.flightRefs={materials,meshes,geometries,lights:scene.children.filter(o=>o.isLight),sun:scene.children.find(o=>o.isDirectionalLight),sunVisible:scene.children.find(o=>o.isDirectionalLight).visible,sunCast:scene.children.find(o=>o.isDirectionalLight).castShadow,hook:Object.getOwnPropertyDescriptor(scene,'onBeforeRender'),renderer:Object.fromEntries(['enabled','type','autoUpdate','needsUpdate'].map(k=>[k,renderer.shadowMap[k]])),terrain:g.__world.map.terrain.geometry,material:g.__world.map.terrain.material,collision:g.__world.collision,descriptors:Object.getOwnPropertyDescriptors(g.__world.collision),forest:g.__world.map.group.getObjectByName('forest'),forestData:g.__world.map.group.getObjectByName('forest').instanceMatrix.array.slice()};
+ });
+ await page.evaluate(()=>__canopy64.load({nativeBank:true,nativeGrove:true,nativeGroveShadows:true,timeoutMs:80000}));report.loaded=await page.evaluate(()=>__canopy64.trial.state);check('actual mature grove loaded with real shadow option',report.loaded.status==='loaded'&&report.loaded.trees.trees.length===55);
+ await page.evaluate(()=>{
+  const e=__canopy64;e.trial.show(true);window.shadowUpdateCalls=0;const o=e.trial.sceneShadows,update=o.update;o.update=function(...args){shadowUpdateCalls++;return update.apply(this,args);};
+ });
+ await prepare();const native=await route('shadowed',true);
+ report.poseComparison=[];
+ for(let i=0;i<3;i++){
+  const {rig:a,camera:ac,...ap}=originals[i].proof,{rig:b,camera:bc,...bp}=native[i].proof;
+  assert.deepEqual(bp,ap);assert.equal(a.length,b.length);
+  const delta=(x,y,translation)=>Math.max(...x.flatMap((m,k)=>m.map((v,j)=>(j>=12&&j<=14)===translation?Math.abs(v-y[k][j]):0)));
+  const row={pose:i,rigTranslation:delta(a,b,true),rigRotationScale:delta(a,b,false),cameraTranslation:delta([ac],[bc],true),cameraRotation:delta([ac],[bc],false),originalChannels:originals[i].flightChannels,nativeChannels:native[i].flightChannels};
+  report.poseComparison.push(row);
+  // Different real terrain feeds _altitudeTarget -> altErr -> wingLift.
+  // Keep root/time/projection/light equality exact; bound every posed node and
+  // the resulting normal camera, rather than overwrite controls/collision.
+  assert(row.rigTranslation<.001&&row.cameraTranslation<.001&&row.rigRotationScale<.0001&&row.cameraRotation<.0001,JSON.stringify(row));
+ }
+ check('three ordered normal-control originals match exact root heading time projection lights and submillimetre complete-rig/camera pose bounds',true,report.poseComparison);
+ check('approach turn departure physically progress through and leave the grove footprint',
+  native[0].proof.position[2]>610&&Math.abs(native[1].proof.heading-native[0].proof.heading)>.02&&Math.hypot(native[2].proof.position[0]-23,native[2].proof.position[2]-588)>22,native.map(r=>({position:r.proof.position,heading:r.proof.heading,ticks:r.proof.ticks})));
+ check('actual cinematic camera and CSM cascade matrices advance at both ordered intervals',native.slice(1).every((r,i)=>r.updateCalls>native[i].updateCalls&&JSON.stringify(r.proof.camera)!==JSON.stringify(native[i].proof.camera)&&r.shadow.every((s,j)=>JSON.stringify(s.matrix)!==JSON.stringify(native[i].shadow[j].matrix))));
+ check('all three poses have live nonempty2048GPU cascades and changing actual shadow depth',native.every(r=>r.shadow.every(s=>s.framebufferLive&&s.size[0]===2048&&s.depth.nonwhite>100))&&native.slice(1).every((r,i)=>r.shadow.some((s,j)=>s.depth.hash!==native[i].shadow[j].depth.hash)));
+ report.registration=await page.evaluate(()=>{
+  const e=__canopy64,g=e.game,o=e.trial.sceneShadows,missing=[],native=[];e.trial.root.traverse(m=>{if(m.isMesh&&m.visible){native.push(m);if(!m.castShadow||!m.receiveShadow||![m.material].flat().every(v=>o.materials.has(v)))missing.push(m.name);}});
+  const sun=flightRefs.sun;return {nativeMeshes:native.length,missing,terrainReceiver:g.__world.map.terrain.receiveShadow,terrainRegistered:o.materials.has(g.__world.map.terrain.material),solarReplacement:!sun.visible&&o.csm.lights.every(l=>l.intensity===sun.intensity&&l.color.equals(sun.color)),sameCollision:g.__world.collision===flightRefs.collision};
+ });check('no missing visible native casters receivers or lit material registration and no detached/additive sun',report.registration.nativeMeshes>40&&!report.registration.missing.length&&report.registration.terrainReceiver&&report.registration.terrainRegistered&&report.registration.solarReplacement&&report.registration.sameCollision,report.registration);
+ check('real collision contact queries retain sampled body clearance on the accepted route',report.shadowedRoute.samples.every(s=>s.queries===s.steps&&s.minimumSampledBodyClearance>=-1e-4),report.shadowedRoute.samples);
+ async function hide(){
+  return page.evaluate(()=>{
+   const e=__canopy64,g=e.game,{scene,renderer}=g.__three,r=flightRefs,o=e.trial.sceneShadows,gl=renderer.getContext(),targets=o.csm.lights.map(l=>l.shadow.map),fbs=targets.map(t=>renderer.properties.get(t).__webglFramebuffer),disposes=targets.map(()=>0),batchDisposes=o.batches.map(()=>0);
+   targets.forEach((t,i)=>t.addEventListener('dispose',()=>disposes[i]++));o.batches.forEach((b,i)=>b.addEventListener('dispose',()=>batchDisposes[i]++));
+   e.trial.show(false);e.trial.show(false);o.dispose();
+   const same=(a,b)=>a?.value===b?.value&&a?.get===b?.get&&a?.set===b?.set&&a?.writable===b?.writable&&a?.enumerable===b?.enumerable&&a?.configurable===b?.configurable;
+   return {gpuDeleted:fbs.every(f=>!gl.isFramebuffer(f)),targetsOnce:disposes.every(v=>v===1),batchesOnce:batchDisposes.every(v=>v===1),flags:r.meshes.every(([m,c,s])=>m.castShadow===c&&m.receiveShadow===s),materials:[...r.materials].every(([m,ds])=>Object.entries(ds).every(([k,d])=>same(Object.getOwnPropertyDescriptor(m,k),d))),lights:scene.children.filter(m=>m.isLight).length===r.lights.length&&scene.children.filter(m=>m.isLight).every((l,i)=>l===r.lights[i]),sun:r.sun.visible===r.sunVisible&&r.sun.castShadow===r.sunCast,hook:same(Object.getOwnPropertyDescriptor(scene,'onBeforeRender'),r.hook),renderer:Object.entries(r.renderer).every(([k,v])=>renderer.shadowMap[k]===v),terrain:g.__world.map.terrain.geometry===r.terrain&&g.__world.map.terrain.material===r.material,collision:g.__world.collision===r.collision&&Object.entries(r.descriptors).every(([k,d])=>same(Object.getOwnPropertyDescriptor(r.collision,k),d)),forest:r.forest.visible&&r.forest.instanceMatrix.array.every((v,i)=>v===r.forestData[i]),hidden:!e.trial.root.visible};
+  });
+ }
+ report.hides=[await hide()];check('first shadow and grove hide restores exact saved graph and disposes GPU targets/batches once',Object.values(report.hides[0]).every(Boolean),report.hides[0]);
+ const reentryBaseline=await page.evaluate(()=>({memory:{...__canopy64.game.__three.renderer.info.memory},ownership:{...__canopy64.trial.state.ownership}}));
+ await page.evaluate(()=>__canopy64.trial.show(true));const reentry=await capture('shadowed-departure-reentry',{depth:true});assert.deepEqual(reentry.proof,native[2].proof);
+ report.hides.push(await hide());check('repeated show/draw/hide exactly restores shadow and grove state',Object.values(report.hides[1]).every(Boolean),report.hides[1]);
+ const reentryAfter=await page.evaluate(()=>({memory:{...__canopy64.game.__three.renderer.info.memory},ownership:{...__canopy64.trial.state.ownership}}));assert.deepEqual(reentryAfter,reentryBaseline);report.reentry={before:reentryBaseline,after:reentryAfter};check('same-view CSM reentry returns exact renderer counts and native ownership counts without reparsing assets',true);
+ await page.evaluate(async()=>{const e=__canopy64;e.trial.dispose();e.trial.dispose();await e.trial.settled;});
+ report.disposed=await page.evaluate(()=>{
+  const g=__canopy64.game,r=flightRefs,cached=[...r.geometries].filter(([geometry])=>geometry._listeners?.dispose?.some(f=>f.name==='onGeometryDispose'));
+  return {ownership:__canopy64.trial.state.ownership,memory:{...g.__three.renderer.info.memory},originalGPUIds:cached.map(([,m])=>m.uuid).sort(),newlyCachedOriginalIds:cached.filter(([,m])=>!m.cached).map(([,m])=>m.uuid),allOriginalIdentitiesRetained:[...r.geometries].every(([geometry,m])=>geometry.uuid===m.uuid)};
+ });check('all native resources release once and remaining GPU geometry consists exactly of known original identities',report.disposed.ownership.live===0&&report.disposed.ownership.registered===report.disposed.ownership.released&&report.disposed.allOriginalIdentitiesRetained&&report.disposed.memory.geometries===report.disposed.originalGPUIds.length,report.disposed);
+ check('no runtime or shader errors',!report.errors.length&&!report.consoleErrors.some(s=>!s.includes('404')));report.pass=true;
+}catch(e){report.pass=false;report.error=e.stack;process.exitCode=1;}
+finally{clearTimeout(hard);report.elapsedMilliseconds=Date.now()-started;save();try{await browser.close();}catch(e){report.closeError=e.message;browser.process()?.kill('SIGTERM');process.exitCode=1;}console.log(JSON.stringify({pass:report.pass,error:report.error,checks:report.checks.map(c=>[c.name,c.passed])}));}
