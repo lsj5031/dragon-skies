@@ -41,3 +41,61 @@ No landing, continuous swept full-rig safety, strict outside parity, CPUstrict o
 PASS13checks in102.276s. All176visible native meshes registered with cast/receive flags, native terrain receives CSM, collision identity unchanged. Real queried body clearance minima18.221/20.270/23.667m. Two generations release their GPU targets/batches exactly once and restore the complete saved original graph. Loaded ownership and renderer counts return exactly to178live resources,319geometries/36textures after each hide. Final double dispose releases441/441resources,live0,67closedbitmaps;243GPU geometries are all known original identities and10textures remain, with no newly cached original geometries in this run.
 
 Measured turn ground differs9.4851854166371→9.480809174899164m, target altitude45.9621252247774→45.95978918819856m, and wingLift-0.05278611993710686→-0.05281077538783496. These actual channels confirm the retained exact-pose fixture failure's terrain/wing-shaping cause. Root travel is exact. Do not describe full posed rig/camera as bit-identical.
+
+## Single native flight, 1908/B/flight
+
+Executed after recovering the bounded exterior material integration in
+`d3839b9105d3ce15cb46f767ca4bd1f1cc33f6e5`:
+
+```
+node tools/nativebank-shadow-flight-checks.mjs /Users/liu/Code/.task-runs/wingsoffire-cg-20261031/parent-20261103-1908/B/flight --native-only --low-pass
+```
+
+Use the existing source server with `1808/B/ground-material-final` as its
+final argument. Wait for the parent's browser release before any replay,
+and choose a fresh output directory to preserve this evidence.
+
+`--native-only` skips the original-game comparison route. The initial normal
+teleport to `(26,22,622), heading π` is setup, not flight evidence. The first
+saved approach follows 30 actual S-driven fixed-step requests. The inherited
+S45/A45/S150 sequence then yields accepted ticks 30/120/270. No camera or
+flight pose is assigned after setup; in-route teleport calls throw. Normal
+`cinematic` following camera and complete 73-node rig matrices accompany
+each raw image. This mode does not claim paired dynamic original/native
+pose parity.
+
+PASS 14 checks in 119.086 s. Ordered raw images, directly inspected:
+
+| Image | Actual root position, metres |
+|---|---|
+| `shadowed-approach.png` | `(25.981,23.504,612.958)` |
+| `shadowed-turn.png` | `(25.283,31.264,594.140)` |
+| `shadowed-departure.png` | `(18.193,44.062,566.464)` |
+
+The acquired ground and trees are visible during approach and turn; the
+grove falls behind during departure. Every recorded key event is trusted,
+with document focus true and active visible CANVAS. All saved poses record
+zero in-route teleports. This is headless browser document focus, not proof
+of native OS foreground input.
+
+The normal camera and both 2048 shadow cascades advance. Packed-depth hashes
+change at both intervals, and the deliberately frozen real updater retains
+stale matrices as expected. All 176 visible native meshes retain lit-material
+registration/cast/receive flags, coherent replacement sun and the original
+collision identity.
+
+The 30-step preroll plus 240 route requests record 270 real collision
+queries. Lowest sampled 3.4 m body clearance is 8.745 m. This does not prove
+wing/tail clearance, landing or continuous full-rig safety.
+
+Two show/draw/hide generations restore the exact saved graph and delete GPU
+targets/batches once. Same-view reentry returns exactly 319 geometries,
+42 textures and 184 live loaded resources. Final double disposal releases
+448/448 owned resources, zero live, 73 bitmaps closed. Remaining 243 GPU
+geometries are known original identities, with 10 original textures.
+No page/shader errors.
+
+Headless ANGLE SwiftShader, deterministic 4.5 simulated seconds with
+intermediate GPU draws suppressed, not foreground RAF timing or native GPU
+performance. CPUstrict FAILED, fullrig OPEN, nativeGPU unknown, CG unaccepted.
+No material/shadow/runtime changes were made for this flight.

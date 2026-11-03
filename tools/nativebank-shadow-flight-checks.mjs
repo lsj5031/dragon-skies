@@ -6,7 +6,9 @@ import {launch} from './woodlanddepth71-browser.mjs';
 
 const out=resolve(process.argv[2]);mkdirSync(out,{recursive:true});
 const altitude=process.argv.includes('--low-pass')?22:32;
+const nativeOnly=process.argv.includes('--native-only');
 const report={checks:[],frames:[],errors:[],consoleErrors:[],method:'Deterministic actual game fixed steps (1/60s requests,1/120s physics), real keyboard events and cinematic camera. Intermediate GPU draws suppressed; accepted poses render via __advanceFrame(0), the actual main render path. NOT foreground RAF elapsed flight or display FPS.',renderer:'Headless Chrome ANGLE SwiftShader'};
+report.nativeOnly=nativeOnly;report.initialPlacement='Normal teleport is setup only, never flight evidence. Native-only saved approach follows30keyboard-driven steps; no teleports are permitted during its route.';
 const save=()=>writeFileSync(resolve(out,'checks.json'),JSON.stringify(report,null,2));
 const check=(name,ok,data)=>{report.checks.push({name,passed:!!ok,data});save();assert(ok,name);};
 const started=Date.now(),browser=await launch();
@@ -21,14 +23,15 @@ try{
  }
  async function prepare(){
   const frame=page.frames().find(f=>f!==page.mainFrame()&&f.url().includes('q=high'));await frame.click('canvas');
-  await page.evaluate(altitude=>{
+  await frame.evaluate(()=>{window.flightKeys=[];for(const type of ['keydown','keyup'])window.addEventListener(type,e=>flightKeys.push({type:e.type,key:e.key,code:e.code,trusted:e.isTrusted,focused:document.hasFocus(),active:document.activeElement?.tagName}));});
+  await page.evaluate(({altitude,nativeOnly})=>{
    const g=__canopy64.game,r=g.__three.renderer,draw=r.render;g.__pause(true);g.__world.input.reset({holdCourse:true});
    // Teleport invokes the normal camera snap and full collision envelope. Only
    // its redundant expensive GPU draw is omitted; no flight/camera fields set.
-   r.render=()=>{};try{g.__teleport(26,altitude,614,Math.PI);}finally{r.render=draw;}
+   r.render=()=>{};try{g.__teleport(26,altitude,nativeOnly?622:614,Math.PI);}finally{r.render=draw;}
    if(g.__three.camRig.mode!=='cinematic')throw Error('Normal teleport must select cinematic camera');
    window.routeTime=g.__advanceFrame(0);window.routeTicks=0;
-  },altitude);
+  },{altitude,nativeOnly});
  }
  async function advance(steps){
   return page.evaluate(steps=>{
@@ -56,14 +59,15 @@ try{
     }return row;
    });
    const f=g.__dragon.instance.flight;
-   return {png:renderer.domElement.toDataURL('image/png'),proof,flightChannels:{targetAlt:f.targetAlt,floor:f._floor(),ground:f._groundAt(f.position.x,f.position.z),wingLift:f.controls.wingLift,targetWingLift:f._target.wingLift},shadow,updateCalls:window.shadowUpdateCalls??0,memory:{...renderer.info.memory},errors:renderer.info.programs.filter(p=>p.diagnostics?.runnable===false).length};
+   const doc=renderer.domElement.ownerDocument;
+   return {png:renderer.domElement.toDataURL('image/png'),proof,inputEvidence:{focused:doc.hasFocus(),visibility:doc.visibilityState,active:doc.activeElement?.tagName,events:doc.defaultView.flightKeys??[],teleportsDuringRoute:window.flightTeleportCalls??0},flightChannels:{targetAlt:f.targetAlt,floor:f._floor(),ground:f._groundAt(f.position.x,f.position.z),wingLift:f.controls.wingLift,targetWingLift:f._target.wingLift},shadow,updateCalls:window.shadowUpdateCalls??0,memory:{...renderer.info.memory},errors:renderer.info.programs.filter(p=>p.diagnostics?.runnable===false).length};
   },depth);
   const png=Buffer.from(row.png.split(',')[1],'base64');writeFileSync(resolve(out,name+'.png'),png);row.sha256=createHash('sha256').update(png).digest('hex');delete row.png;
   row.shadow?.forEach((s,i)=>{if(s.depth?.preview){writeFileSync(resolve(out,`${name}-depth-${i}.png`),Buffer.from(s.depth.preview.split(',')[1],'base64'));delete s.depth.preview;}});
   report.frames.push({name,...row});save();assert.equal(row.errors,0);return row;
  }
  async function route(prefix,shadowed){
-  const rows=[];await page.keyboard.down('s');rows.push(await capture(prefix+'-approach',{depth:shadowed}));
+  const rows=[];await page.keyboard.down('s');const preroll=nativeOnly?await advance(30):null;rows.push(await capture(prefix+'-approach',{depth:shadowed}));
   const approach=await advance(45);await page.keyboard.up('s');await page.keyboard.down('a');
   const turn=await advance(45);
   if(shadowed){
@@ -79,10 +83,11 @@ try{
   // control. A short neutral grace segment followed by S is ordinary input.
   await page.keyboard.down('s');const departure=await advance(150);await page.keyboard.up('s');
   rows.push(await capture(prefix+'-departure',{depth:shadowed}));
-  report[prefix+'Route']={samples:[approach,turn,departure],rows};save();return rows;
+  report[prefix+'Route']={preroll,samples:[approach,turn,departure],rows};save();return rows;
  }
  // Preserve actual original-game images before the native scene is loaded.
- page=await open();await prepare();const originals=await route('original',false);await page.close();
+ let originals;
+ if(!nativeOnly){page=await open();await prepare();originals=await route('original',false);await page.close();}
  page=await open();
  await page.evaluate(()=>{
   const g=__canopy64.game,{scene,renderer}=g.__three,materials=new Map(),meshes=[],geometries=new Map();
@@ -93,9 +98,16 @@ try{
  await page.evaluate(()=>{
   const e=__canopy64;e.trial.show(true);window.shadowUpdateCalls=0;const o=e.trial.sceneShadows,update=o.update;o.update=function(...args){shadowUpdateCalls++;return update.apply(this,args);};
  });
- await prepare();const native=await route('shadowed',true);
+ await prepare();
+ if(nativeOnly)await page.evaluate(()=>{const g=__canopy64.game;window.flightTeleportCalls=0;window.flightSetupTeleport=g.__teleport;g.__teleport=()=>{flightTeleportCalls++;throw Error('Teleport is forbidden during flight evidence');};});
+ const native=await route('shadowed',true);
+ if(nativeOnly){
+  check('three saved native poses follow trusted keyboard-driven physics with normal following camera and no route teleports',native.every(r=>r.proof.ticks>0&&r.proof.cameraMode==='cinematic'&&r.inputEvidence.teleportsDuringRoute===0)&&native[2].inputEvidence.events.some(e=>e.key==='a'&&e.trusted)&&native[2].inputEvidence.events.some(e=>e.key==='s'&&e.trusted),native.map(r=>({ticks:r.proof.ticks,input:r.inputEvidence})));
+  check('normal route enters the actual imported woodland footprint between approach and departure',native.some(r=>Math.hypot(r.proof.position[0]-23,r.proof.position[2]-588)<22),native.map(r=>r.proof.position));
+  await page.evaluate(()=>{__canopy64.game.__teleport=flightSetupTeleport;});
+ }
  report.poseComparison=[];
- for(let i=0;i<3;i++){
+ for(let i=0;!nativeOnly&&i<3;i++){
   const {rig:a,camera:ac,...ap}=originals[i].proof,{rig:b,camera:bc,...bp}=native[i].proof;
   assert.deepEqual(bp,ap);assert.equal(a.length,b.length);
   const delta=(x,y,translation)=>Math.max(...x.flatMap((m,k)=>m.map((v,j)=>(j>=12&&j<=14)===translation?Math.abs(v-y[k][j]):0)));
@@ -106,7 +118,7 @@ try{
   // the resulting normal camera, rather than overwrite controls/collision.
   assert(row.rigTranslation<.001&&row.cameraTranslation<.001&&row.rigRotationScale<.0001&&row.cameraRotation<.0001,JSON.stringify(row));
  }
- check('three ordered normal-control originals match exact root heading time projection lights and submillimetre complete-rig/camera pose bounds',true,report.poseComparison);
+ if(!nativeOnly)check('three ordered normal-control originals match exact root heading time projection lights and submillimetre complete-rig/camera pose bounds',true,report.poseComparison);
  check('approach turn departure physically progress through and leave the grove footprint',
   native[0].proof.position[2]>610&&Math.abs(native[1].proof.heading-native[0].proof.heading)>.02&&Math.hypot(native[2].proof.position[0]-23,native[2].proof.position[2]-588)>22,native.map(r=>({position:r.proof.position,heading:r.proof.heading,ticks:r.proof.ticks})));
  check('actual cinematic camera and CSM cascade matrices advance at both ordered intervals',native.slice(1).every((r,i)=>r.updateCalls>native[i].updateCalls&&JSON.stringify(r.proof.camera)!==JSON.stringify(native[i].proof.camera)&&r.shadow.every((s,j)=>JSON.stringify(s.matrix)!==JSON.stringify(native[i].shadow[j].matrix))));

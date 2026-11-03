@@ -74,5 +74,11 @@ commit/report sealing. All failed captures remain unchanged. The static
 result removes plain foreground locally, but a bounded material-context
 edge and broader asset/world style mismatch remain. CG is unaccepted.
 
+Implementation sealed in `d3839b9105d3ce15cb46f767ca4bd1f1cc33f6e5`.
+The subsequent single native normal-keyboard flight passed 14 checks;
+ordered raw images, camera/full-rig/shadow/input and disposal evidence are
+in `1908/B/flight`. See `nativebank-shadow-flight-handoff.md` for the exact
+bounded command, initial-placement distinction and SwiftShader limits.
+
 No overall CG, CPU strict, native GPU, full-rig landing or performance claim
 is made. Browser rendering uses the maintained SwiftShader harness.
