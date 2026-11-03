@@ -1973,8 +1973,8 @@ export class Dragon {
         const dy = (support - f.position.y) * (1 - Math.exp(-4.5 * dt));
         const before = f.position.clone();
         f.position.y += dy;
-        // Posed settling must obey the same unchanged body sphere as flight.
-        f.collision.projectSphere?.(f.position);
+        // Loaded limbs own standing height. protectObject checks the resulting
+        // rendered body instead of imposing the airborne root-sphere proxy.
         this.group.position.add(f.position.clone().sub(before));
         f.state.altitude = f.position.y;
         settling = Math.max(0, f.position.y - support);
