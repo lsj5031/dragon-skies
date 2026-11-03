@@ -65,7 +65,8 @@ assert(posed(after).every(s => Array.isArray(s.triangle) && s.triangle.length ==
 const expected = ridge(before);
 assert(expected.response.blocked);
 assert.deepEqual(ridge(after), expected, 'history reuse does not mutate the previous endpoint before sweep');
-const alias = source.replace('accepted.center.copy(s.center).add(offset);', 'accepted.center = s.center;');
+const alias = source.replace('accepted.center.copy(s.center).add(offset);', 'accepted.center = s.center;')
+  .replace('this.arenas = [[], []];', 'this.arenas = Array(2).fill([]);');
 assert.notEqual(alias, source);
 assert.notDeepEqual(ridge(await load(alias)), expected, 'aliased previous-history mutant must lose ridge protection');
 console.log(JSON.stringify({pass: true, cases: b.rows.length, before: a.counts, after: b.counts,

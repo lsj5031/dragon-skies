@@ -34,6 +34,58 @@ function sourceTerrainDepth(spheres, matrix, ground, shift) {
   return depth;
 }
 
+// Ordinary acceptance transfers an already-built world arena. A frame owns
+// pre-correction coordinates; only queried endpoints replay its exact offset.
+class AcceptedCoverFrame {
+  constructor(legacy) {
+    this.legacy = legacy; this.frame = null; this.replayed = 0;
+    this.arenas = [[], []]; this.arenaIndex = 0;
+  }
+  peek(source) {
+    const index = this.frame?.indices.get(source);
+    return index === undefined ? this.legacy.get(source) : this.frame.worlds[this.frame.start + index];
+  }
+  get(source) {
+    const record = this.peek(source);
+    if (record?._acceptedApplied === false) {
+      record.center.add(this.frame.offset);
+      record._acceptedApplied = true;
+      this.replayed++;
+    }
+    return record;
+  }
+  set(source, record) { this.legacy.set(source, record); }
+  previous(source, materialize = true) {
+    for (let node = source; node; node = node.parent) {
+      const record = materialize ? this.get(node) : this.peek(node);
+      if (record) return record;
+    }
+  }
+  publish(frame) {
+    let frozen = 0;
+    if (this.frame && frame.changed) for (const source of this.frame.indices.keys()) {
+      if (frame.indices.has(source)) continue;
+      const old = this.get(source);
+      this.legacy.set(source, {center: old.center.clone(), r: old.r});
+      frozen++;
+    }
+    this.frame = frame;
+    this.arenaIndex ^= 1;
+    return frozen;
+  }
+  drain() {
+    if (!this.frame) return;
+    for (const source of this.frame.indices.keys()) {
+      const old = this.get(source);
+      this.legacy.set(source, {center: old.center.clone(), r: old.r});
+    }
+    this.frame = null;
+  }
+}
+const acceptedCoverPrototype = {
+  get previous() { return this.saved.previous(this.source); }
+};
+
 // Registration can revisit the same static geometry (including terrain clones).
 // Cache static geometry/index work, never flight histories. Shared triangle
 // records need module-wide query stamps so interleaved indexes cannot collide.
@@ -892,8 +944,12 @@ export function createCollision({
   const coverHierarchy = (covers, posed = false, reusable = null) => {
     const tree = reusable ?? {owners: new Map(), epoch: 0};
     const roots = [], owners = tree.owners, epoch = ++tree.epoch;
+    const activeOwners = new Set();
     for (let i = 0; i < covers.length; i++) {
-      const s = covers[i], old = posed ? s.previous : s;
+      const s = covers[i], old = posed ?
+        (s.saved instanceof AcceptedCoverFrame ? s.saved.previous(s.source, false) : s.previous) : s;
+      const oldOffset = posed && old?._acceptedApplied === false ? s.saved.frame.offset : null;
+      activeOwners.add(s.saved);
       let nodes = owners.get(s.saved);
       if (!nodes) owners.set(s.saved, nodes = new Map());
       const ensure = source => {
@@ -916,13 +972,14 @@ export function createCollision({
       const node = ensure(s.source ?? s);
       node.index = i;
       const r = Math.max(s.r, old?.r ?? s.r) + .002;
-      const include = p => {
-        node.min.x = Math.min(node.min.x, p.x-r); node.max.x = Math.max(node.max.x, p.x+r);
-        node.min.y = Math.min(node.min.y, p.y-r); node.max.y = Math.max(node.max.y, p.y+r);
-        node.min.z = Math.min(node.min.z, p.z-r); node.max.z = Math.max(node.max.z, p.z+r);
+      const include = (p, offset = null) => {
+        const x = p.x + (offset?.x ?? 0), y = p.y + (offset?.y ?? 0), z = p.z + (offset?.z ?? 0);
+        node.min.x = Math.min(node.min.x, x-r); node.max.x = Math.max(node.max.x, x+r);
+        node.min.y = Math.min(node.min.y, y-r); node.max.y = Math.max(node.max.y, y+r);
+        node.min.z = Math.min(node.min.z, z-r); node.max.z = Math.max(node.max.z, z+r);
       };
       include(s.center);
-      if (old) include(old.center);
+      if (old) include(old.center, oldOffset);
     }
     const refit = node => {
       for (const child of node.children) {
@@ -933,6 +990,7 @@ export function createCollision({
       }
     };
     roots.forEach(refit);
+    for (const owner of owners.keys()) if (!activeOwners.has(owner)) owners.delete(owner);
     tree.roots = roots; tree.covers = covers;
     return tree;
   };
@@ -1197,7 +1255,7 @@ export function createCollision({
     } else leaves.push(node);
   };
   const makePatch = (start, end) => ({ start, end, center: new THREE.Vector3(), r: 0 });
-  const worldCover = [];
+  const legacyWorldCover = [];
   const protectObject = (group, f, restored = false) => {
     const started = performance.now();
     const nearSolid = nearest(f.position, 24) >= 0;
@@ -1210,6 +1268,9 @@ export function createCollision({
     let history = histories.get(f);
     if (!history) histories.set(f, history = { meshes: new WeakMap(), position: f.position.clone(),
       arrivalRevision: f.arrivalRevision });
+    const compactHistory = !geometricCoverRefinement && !posedBodies.has(f);
+    const worldCover = compactHistory ? (history.worldCover ??= []) : legacyWorldCover;
+    const acceptedFrames = [];
     const a = new THREE.Vector3(), b = a.clone(), c = a.clone(), center = a.clone();
     const registeredSupport = exactSupports.get(f);
     const support = registeredSupport && registeredSupport.revision === f.arrivalRevision ?
@@ -1313,8 +1374,36 @@ export function createCollision({
       const evidenceMatrix = geometricCoverRefinement ? o.matrixWorld.clone() : null;
       let saved = history.meshes.get(o);
       if (!saved) history.meshes.set(o, saved = new WeakMap());
+      if (compactHistory && !(saved instanceof AcceptedCoverFrame))
+        history.meshes.set(o, saved = new AcceptedCoverFrame(saved));
+      if (!compactHistory && saved instanceof AcceptedCoverFrame) {
+        saved.drain(); history.meshes.set(o, saved = saved.legacy);
+      }
+      let frame;
+      if (compactHistory) {
+        saved.replayed = 0;
+        const old = saved.frame;
+        frame = {worlds: saved.arenas[saved.arenaIndex], start: 0, sources: old?.sources,
+          indices: old?.indices, changed: !old || old.sources.length !== cached.spheres.length};
+        if (frame.changed) {
+          frame.sources = cached.spheres.slice();
+          frame.indices = new Map(frame.sources.map((source, i) => [source, i]));
+        }
+        acceptedFrames.push({saved, frame});
+      }
+      let localIndex = 0;
       for (const s of cached.spheres) {
-        const world = worldCover[coverCount] ??= { center: new THREE.Vector3(), r: 0 };
+        if (frame && !frame.changed && frame.sources[localIndex] !== s) {
+          frame.changed = true; frame.sources = cached.spheres.slice();
+          frame.indices = new Map(frame.sources.map((source, i) => [source, i]));
+        }
+        const world = compactHistory ?
+          (frame.worlds[localIndex] ??= Object.assign(Object.create(acceptedCoverPrototype),
+            {center: new THREE.Vector3(), r: 0})) :
+          (worldCover[coverCount] ??= {center: new THREE.Vector3(), r: 0});
+        worldCover[coverCount] = world;
+        localIndex++;
+        world._acceptedApplied = false;
         world.saved = saved;
         world.meshName = o.name;
         world.mesh = o;
@@ -1322,8 +1411,10 @@ export function createCollision({
         world.triangle = s.triangle;
         world.matrix = evidenceMatrix;
         world.support = support && contactLimb ? support : null;
-        world.previous = saved.get(s);
-        for (let parent=s.parent; !world.previous && parent; parent=parent.parent) world.previous=saved.get(parent);
+        if (!compactHistory) {
+          world.previous = saved.get(s);
+          for (let parent=s.parent; !world.previous && parent; parent=parent.parent) world.previous=saved.get(parent);
+        }
         world.center.copy(s.center).applyMatrix4(o.matrixWorld);
         world.r = s.r * scale;
         if (terrainBounds) {
@@ -1337,7 +1428,9 @@ export function createCollision({
         maxRadius = Math.max(maxRadius, world.r);
         coverCount++;
       }
+      if (frame) frame.worlds.length = localIndex;
     });
+    worldCover.length = coverCount;
     const built = performance.now();
     const tree = geometricCoverRefinement || f.perched ?
       (history.proposalTree = coverHierarchy(worldCover.slice(0, coverCount), true, history.proposalTree)) : null;
@@ -1704,7 +1797,14 @@ export function createCollision({
     if (f.state) f.state.altitude = f.position.y;
     group.position.add(offset);
     group.updateMatrixWorld(true);
-    for (let i=0;i<coverCount;i++) {
+    let frozenHistory = 0;
+    if (compactHistory) {
+      for (const {saved, frame} of acceptedFrames) {
+        frame.offset = offset.clone();
+        frozenHistory += saved.publish(frame);
+      }
+    }
+    for (let i=0;!compactHistory && i<coverCount;i++) {
       const s=worldCover[i];
       let accepted = s.saved.get(s.source);
       if (!accepted) {
@@ -1716,6 +1816,9 @@ export function createCollision({
       accepted.center.copy(s.center).add(offset);
       accepted.r = s.r;
     }
+    history.historyCounts = {frames: acceptedFrames.length, frozen: frozenHistory,
+      leafPublications: compactHistory ? 0 : coverCount,
+      replayed: acceptedFrames.reduce((sum, entry) => sum + entry.saved.replayed, 0)};
     history.position.copy(f.position);
     history.support = support;
     history.limbMinimum = limbMinimum + (support ? support.normal.dot(offset) : 0);
