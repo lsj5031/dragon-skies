@@ -1,5 +1,38 @@
 import * as THREE from 'three';
 import { trianglesWithinSkin } from './triangle-contact.js';
+// Query current depth before world-leaf construction. Each owner is a fresh
+// source triangle; descendants retain their full unchanged sphere padding.
+function sourceTerrainDepth(spheres, matrix, ground, shift) {
+  const scale = matrix.getMaxScaleOnAxis(), e = matrix.elements;
+  const rows = [Math.hypot(e[0], e[4], e[8]), Math.hypot(e[1], e[5], e[9]),
+    Math.hypot(e[2], e[6], e[10])];
+  const point = new THREE.Vector3();
+  let owner, depth = 0;
+  const visit = (node, refined) => {
+    point.copy(node.center).applyMatrix4(matrix).add(shift);
+    // Descendant centers lie in the source convex hull. Their local radii
+    // are at most its diameter plus .03. Row norms also cover affine shear.
+    const branch = refined && node.terrainLeaf === false;
+    const radius = Math.max(0, node.r - .03), padded = (2 * radius + .03) * scale;
+    const ex = branch ? radius * rows[0] + padded : node.r * scale;
+    const ey = branch ? radius * rows[1] + padded : node.r * scale;
+    const ez = branch ? radius * rows[2] + padded : node.r * scale;
+    const margin = 1e-7 + 16 * Number.EPSILON * Math.max(1,
+      Math.abs(point.x) + ex, Math.abs(point.y) + ey, Math.abs(point.z) + ez);
+    if (!ground.mayReach(point.x - ex - margin, point.x + ex + margin,
+      point.z - ez - margin, point.z + ez + margin, point.y - ey - .015 - margin)) return;
+    if (branch) {
+      for (const child of node.children) visit(child, true);
+    } else depth = Math.max(depth, ground.floor(point, node.r * scale) - point.y + .015);
+  };
+  for (const s of spheres) {
+    const next = s.terrainOwner ?? s;
+    if (next === owner) continue;
+    owner = next;
+    visit(s.terrainOwner ? owner.tight ?? owner : s, !!s.terrainOwner);
+  }
+  return depth;
+}
 
 // Registration can revisit the same static geometry (including terrain clones).
 // Cache static geometry/index work, never flight histories. Shared triangle
@@ -1102,8 +1135,10 @@ export function createCollision({
       // Ordinary response queries the complete source range, not these
       // coordinates. Only posed inspection consumes leaf triangle evidence.
       if (split) node.triangle = recordTriangles ? [a.toArray(), b.toArray(), c.toArray()] : true;
+      node.terrainLeaf = true;
       leaves.push(node); return;
     }
+    node.terrainLeaf = false;
     if (binary) {
       // Bisect only the longest edge, not all four quadrants of a long thin
       // membrane triangle. Keep that edge identity across animated refits.
@@ -1156,7 +1191,7 @@ export function createCollision({
       node.tight ??= {parent:node};
       const refined=[];
       tightContactTriangle(...vertices,node.tight,refined,geometrySplit,true,recordTriangles);
-      for(const child of refined){child.start=node.start;child.end=node.end;leaves.push(child);}
+      for(const child of refined){child.start=node.start;child.end=node.end;child.terrainOwner=node;leaves.push(child);}
       node.tightVersion = p.version;
       node.tightLeaves = refined;
     } else leaves.push(node);
@@ -1181,6 +1216,8 @@ export function createCollision({
       registeredSupport.plane : null;
     let limbMinimum = Infinity;
     const terrainBounds = ground ? new THREE.Box3() : null;
+    let initialTerrainDepth = ground && f.perched && !geometricCoverRefinement && !posedBodies.has(f) ? 0 : null;
+    const sourceDepthShift = new THREE.Vector3();
     group.traverseVisible(o => {
       if (!o.isMesh || !o.visible || !o.geometry?.attributes.position) return;
       const p = o.geometry.attributes.position, idx = o.geometry.index;
@@ -1221,8 +1258,11 @@ export function createCollision({
             const first = cached.spheres.length;
             tightContactTriangle(a, b, c, cached.nodes[i] ??= {}, cached.spheres,
               geometricCoverRefinement ? () => true : null);
-            if (geometricCoverRefinement) for (let j = first; j < cached.spheres.length; j++) {
-              cached.spheres[j].start = i; cached.spheres[j].end = i + 3;
+            for (let j = first; j < cached.spheres.length; j++) {
+              cached.spheres[j].terrainOwner = cached.nodes[i];
+              if (geometricCoverRefinement) {
+                cached.spheres[j].start = i; cached.spheres[j].end = i + 3;
+              }
             }
           }
           cached.version = p.version;
@@ -1268,6 +1308,8 @@ export function createCollision({
         cache.set(o.geometry, cached);
       }
       const scale = o.matrixWorld.getMaxScaleOnAxis();
+      if (initialTerrainDepth !== null) initialTerrainDepth = Math.max(initialTerrainDepth,
+        sourceTerrainDepth(cached.spheres, o.matrixWorld, ground, sourceDepthShift));
       const evidenceMatrix = geometricCoverRefinement ? o.matrixWorld.clone() : null;
       let saved = history.meshes.get(o);
       if (!saved) history.meshes.set(o, saved = new WeakMap());
@@ -1316,6 +1358,10 @@ export function createCollision({
     // Every sphere contains complete posed triangles, not just rig joints or
     // sampled vertices. Query the rendered heightfield under the entire disk.
     const terrainDepth = (shift) => {
+      // The initial depth was queried from complete local source bounds before
+      // constructing world leaves. Other offsets and consumers stay unchanged.
+      if (initialTerrainDepth !== null && shift.x === 0 && shift.y === 0 && shift.z === 0)
+        return initialTerrainDepth;
       // Every current cover participates in this fresh translated bound.
       // Disjoint terrain cannot contribute positive depth; animation, rollback
       // and every changed offset get their own proof. Sweeps remain complete.
