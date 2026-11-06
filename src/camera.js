@@ -1,9 +1,27 @@
 import * as THREE from 'three';
+import { DragonRig } from './dragon/anatomy.js';
 
 const UP = new THREE.Vector3(0, 1, 0);
 // A side/rear view separates the face from the spine. Occluders can choose
 // either shoulder; this preference is not a forced final camera direction.
 const SHOULDER = -0.65;
+
+// Read-only continuation of the controller's own movement/intent contract.
+// Never call the live collision resolver: it owns mutable contact diagnostics.
+export function forecastFlight(flight, seconds = 3, takeoff = false) {
+  const future = Object.create(Object.getPrototypeOf(flight));
+  for (const [key, value] of Object.entries(flight)) {
+    future[key] = value?.clone ? value.clone() :
+      value && typeof value === 'object' ? { ...value } : value;
+  }
+  future.collision = null;
+  if (takeoff && future.perched) future.takeOff();
+  for (let t = 0; t < seconds; t += 1 / 30) {
+    if (Number.isFinite(future.input.held)) future.input.held += 1 / 30;
+    future.update(1 / 30);
+  }
+  return future;
+}
 
 /** Retreat along the current view, preserving the complete posed envelope. */
 export function fitCamera(camera, look, focus, corners, landingDistance, roll = 0) {
@@ -32,10 +50,11 @@ export function fitCamera(camera, look, focus, corners, landingDistance, roll = 
 export function createCameraReadability() {
   const ray = new THREE.Raycaster();
   const probe = new THREE.PerspectiveCamera();
+  const forecastRig = new DragonRig();
   let yaw = SHOULDER, targetYaw = SHOULDER, elevation = 0.18, targetElevation = 0.18, countdown = 0;
   return {
     reset() { yaw = targetYaw = SHOULDER; elevation = targetElevation = 0.18; countdown = 0; },
-    offset(dt, { camera, focus, center, corners, subjects, scenery, collision, offset, landingDistance }) {
+    offset(dt, { camera, focus, center, corners, subjects, scenery, collision, offset, landingDistance, flight, pivot }) {
       const radius = offset.length();
       const horizontal = offset.clone(); horizontal.y = 0; horizontal.normalize();
       const direction = (angle, height) => horizontal.clone().applyAxisAngle(UP, angle)
@@ -45,6 +64,28 @@ export function createCameraReadability() {
         countdown = 0.25;
         probe.copy(camera);
         const previousYaw = targetYaw;
+        // Reserve a launch corridor while perched, before the E action. The
+        // cloned takeOff contract predicts only the camera, never player input.
+        const futures = flight && !flight.landing ? [0.75, 1.5, 2.25].map(seconds => {
+          const future = forecastFlight(flight, seconds, flight.perched);
+          const travel = future.position.clone().sub(focus);
+          const turn = future.heading - flight.heading;
+          const ahead = point => point.clone().sub(focus).applyAxisAngle(UP, turn).add(focus).add(travel);
+          const futureFocus = focus.clone().add(travel);
+          const joints = forecastRig.pose(future.controls, future.t);
+          const world = point => point.clone().sub(pivot).applyQuaternion(future.quaternion).add(future.position);
+          const futureSubjects = [world(joints.head.pos), world(joints.body[0]), futureFocus];
+          for (const wing of joints.wings) {
+            for (const rib of wing.ribPoints) {
+              futureSubjects.push(world(rib[Math.floor(rib.length / 2)]), world(rib.at(-1)));
+            }
+          }
+          const box = new THREE.Box3().setFromPoints([...corners.map(ahead), ...futureSubjects]);
+          const futureCorners = [];
+          for (const x of [box.min.x, box.max.x]) for (const y of [box.min.y, box.max.y])
+            for (const z of [box.min.z, box.max.z]) futureCorners.push(new THREE.Vector3(x, y, z));
+          return { focus: futureFocus, center: box.getCenter(new THREE.Vector3()), corners: futureCorners, subjects: futureSubjects, turn };
+        }) : [];
         const score = (angle, height) => {
           probe.position.copy(focus).add(direction(angle, height));
           fitCamera(probe, center, focus, corners, landingDistance);
@@ -59,6 +100,23 @@ export function createCameraReadability() {
             ray.set(probe.position, delta.normalize());
             if (ray.intersectObjects(scenery, true).length) blocked += i < 3 || i >= 5 ? 4 : 1;
           }
+          let futureBlocked = 0;
+          for (const future of futures) {
+            probe.position.copy(future.focus).add(direction(angle, height).applyAxisAngle(UP, future.turn));
+            fitCamera(probe, future.center, future.focus, future.corners, landingDistance);
+            const fittedFuture = probe.position.clone();
+            collision.clipCamera(future.focus, probe.position);
+            if (fittedFuture.distanceToSquared(probe.position) > 1e-8) return Infinity;
+            let count = 0;
+            for (const point of future.subjects) {
+              const delta = point.clone().sub(probe.position);
+              ray.far = delta.length() - 0.02;
+              ray.set(probe.position, delta.normalize());
+              if (ray.intersectObjects(scenery, true).length) count += 4;
+            }
+            futureBlocked = Math.max(futureBlocked, count);
+          }
+          blocked += futureBlocked;
           // Hysteresis prevents equal-cost shoulders from swapping each tick.
           return blocked + Math.abs(angle - previousYaw) * 0.1 + Math.abs(angle - SHOULDER);
         };

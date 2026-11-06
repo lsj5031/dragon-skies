@@ -216,7 +216,7 @@ function updateCamera(dt, dragon) {
     const scenery = map.group.children.filter(o =>
       o !== map.terrain && o !== map.river && o.name !== 'dragonShadow');
     offset.copy(readability.offset(dt, { camera, focus, center, corners, subjects, scenery,
-      collision, offset,
+      collision, offset, flight: inst.flight, pivot: inst._chestOffset,
       landingDistance: inst.flight.landing ? 22 : 0 }));
   }
   const desired = focus.clone().add(offset);
