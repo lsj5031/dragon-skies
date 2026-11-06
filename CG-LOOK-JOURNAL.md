@@ -40,6 +40,8 @@ frame time below the 20 fps floor.
 | 52 | `de9a34d` | baked mineral-contact aprons under outcrops, written into terrain colour at load | accepted: 30,060 / 6,100 / 41,331 / 541 px > 24; bench 41.7 ms, 396 calls, 6,317,648 tris |
 | 53 | `f4a9d4c` | inland ground material: two-scale CC0 soil/dry-patch detail in the terrain shader, masked off beach, tide, cliffs and bank | accepted: 30,557 / 6,138 / 41,542 / 540 px > 24; bench 41.6 ms, 396 calls, 6,317,648 tris |
 | 54 | `3cb7974` | forest-floor response: retune the crown-density bake to the measured 0.008–0.042 range, shade toward litter brown | accepted: 7,920 / 181 / 5,921 / 8,593 px > 24; bench 41.7 ms, 396 calls, 6,317,648 tris |
+| 55 | — | baked contact aprons under the fallen deadwood, oriented along each trunk | rejected: 15 / 0 / 0 / 0 px > 24; the logs and their cast shadows cover the apron |
+| 56 | `e051e2d` | deepen the offshore palette: `deep #5d9a96→#3f7d78`, `mid #8dc0b3→#74b1a7` | accepted: 299,614 / 375,926 / 498,017 / 551,079 px > 24; bench 41.6 ms, 396 calls, 6,317,648 tris |
 
 ## Findings
 
@@ -66,6 +68,13 @@ frame time below the 20 fps floor.
   the bake removed only ~10% and the floor stayed lawn-bright. Retuning to the
   measured distribution, and letting green and blue fall faster than red, is
   what made pass 54 read at all.
+- **Deadwood contact cannot be baked into this framing.** Pass 55's oriented
+  aprons moved ≤15 px > 24; the log mesh and its cast shadow cover the contact
+  and the visible fringe is too narrow. Unlike the outcrops, there is no
+  exposed seating to darken, so the deadwood item is closed.
+- **The flat sea was the palette, not the shader.** The ocean already had
+  depth-driven shallow, foam and wash; its offshore tones were pale mint.
+  Deepening `deep`/`mid` moved 300–551k px > 24 at no frame cost.
 - **Sun geometry is fixed and low** (`SUN_DIR` in `main.js` is
   `(-0.78, 0.30, 0.42)`, ~19°; the palette copy is ~14°). A water sun path
   cannot be captured with a downward camera; ocean shots need a horizon
@@ -84,18 +93,15 @@ frame time below the 20 fps floor.
 ## Current assessment
 
 Rubric (1–5, acceptance ~4.5): terrain silhouette 3.0, vegetation structure
-3.1, ground/coast material 2.7, water 3.0, lighting/atmosphere 2.5, hero
+3.1, ground/coast material 2.7, water 3.2, lighting/atmosphere 2.5, hero
 asset 3.0 — about **2.9 overall**. Within the flat-shaded vertex-colour
 direction the realistic ceiling is ~3.6–3.8; the missing points are global
 materials, contact AO and atmospheric separation, not more tree parameters.
 
 ## Next
 
-1. Extend the baked contact apron to deadwood and to the stream-side boulders
-   served from the sealed root (needs their positions handed to the bake);
-   depth-only AO rejected.
-2. Post grade: glint bloom, contrast curve, slight hero DOF.
-3. Wing membrane translucency and rim.
-4. Height-aware aerial perspective.
-5. Freeze the capture camera and add three reference frames so scoring is
+1. Post grade: glint bloom, contrast curve, slight hero DOF.
+2. Wing membrane translucency and rim.
+3. Height-aware aerial perspective.
+4. Freeze the capture camera and add three reference frames so scoring is
    against a target rather than the previous frame.
