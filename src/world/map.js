@@ -1125,9 +1125,16 @@ export function createMap({ quality = 'high' } = {}) {
     // ramp never reached the low end, so the floor stayed as bright as meadow.
     const colorAttr = geo.attributes.color;
     for (let i = 0; i < colorAttr.count; i++) {
-      const shade = 1 - 0.40 * smoothstep(0.010, 0.060, densityAt(pos[i * 3], pos[i * 3 + 2]));
-      colorAttr.setXYZ(i, colorAttr.getX(i) * shade, colorAttr.getY(i) * shade,
-        colorAttr.getZ(i) * shade);
+      const canopy = smoothstep(0.008, 0.042, densityAt(pos[i * 3], pos[i * 3 + 2]));
+      // Deep forest floor: darker and browner than open meadow, so the canopy
+      // sits over leaf litter instead of a sunlit lawn. Green and blue fall
+      // faster than red, which is what turns the shade into litter rather
+      // than simply dimming the grass.
+      const r = 1 - 0.50 * canopy;
+      const g = 1 - 0.58 * canopy;
+      const b = 1 - 0.68 * canopy;
+      colorAttr.setXYZ(i, colorAttr.getX(i) * r, colorAttr.getY(i) * g,
+        colorAttr.getZ(i) * b);
     }
     colorAttr.needsUpdate = true;
 
