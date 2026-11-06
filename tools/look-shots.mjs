@@ -77,9 +77,9 @@ try {
     report.shots.push({ name, ...view });
   };
 
-  await shot('01-cinematic', () => window.__view('back', 26));
-  await shot('02-dragon-side', () => window.__view('side', 24));
-  await shot('03-dragon-hero', () => window.__view('hero', 18));
+  await shot('01-cinematic', () => window.__view('back', 26, undefined, true));
+  await shot('02-dragon-side', () => window.__view('side', 24, undefined, true));
+  await shot('03-dragon-hero', () => window.__view('hero', 18, undefined, true));
   await shot('04-woodland-wide', () => window.__cam([26, 150, 800], [26, 20, 620]));
 
   report.scene = await page.evaluate(() => {

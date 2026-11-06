@@ -42,6 +42,10 @@ frame time below the 20 fps floor.
 | 54 | `3cb7974` | forest-floor response: retune the crown-density bake to the measured 0.008–0.042 range, shade toward litter brown | accepted: 7,920 / 181 / 5,921 / 8,593 px > 24; bench 41.7 ms, 396 calls, 6,317,648 tris |
 | 55 | — | baked contact aprons under the fallen deadwood, oriented along each trunk | rejected: 15 / 0 / 0 / 0 px > 24; the logs and their cast shadows cover the apron |
 | 56 | `e051e2d` | deepen the offshore palette: `deep #5d9a96→#3f7d78`, `mid #8dc0b3→#74b1a7` | accepted: 299,614 / 375,926 / 498,017 / 551,079 px > 24; bench 41.6 ms, 396 calls, 6,317,648 tris |
+| 57 | — | UnrealBloomPass after the grade: strength 0.30, radius 0.55, threshold 0.90 | rejected: 33,153 / 6,428 / 42,737 / 644 px > 24, but 1:1 crops were identical; the difference sat on already-white wing and glint pixels |
+| 58 | — | key:fill ratio: hemi 1.5→1.05, sun 2.85→3.05 | rejected: visibly too dark against the pastel sky; the capture framing also drifted that run, so it was not judged further |
+| 59 | — | key:fill ratio: hemi 1.25, sun 2.95 | rejected: 6,978 / 4,860 / 15,303 / 691 px > 24, inside the frozen-camera pose-noise floor |
+| 60 | — | stand-level conifer tint from 190 m fbm: lightness ±0.10, hue ±0.0225 | rejected: only `04` moved (7,152 px > 24); the wide woodland read the same, and distant crowns are too small to register |
 
 ## Findings
 
@@ -75,6 +79,20 @@ frame time below the 20 fps floor.
 - **The flat sea was the palette, not the shader.** The ocean already had
   depth-driven shallow, foam and wash; its offshore tones were pale mint.
   Deepening `deep`/`mid` moved 300–551k px > 24 at no frame cost.
+- **The capture camera is now frozen.** The look shots had been rotating their
+  offset by the dragon's bank, and the page often loads past the requested
+  sim time, so every run framed a different pose. Passing `upright` to
+  `__view` pins the camera in world axes; identical builds now match camera
+  arrays exactly, and only the wing flap differs: **7,175 / 4,938 / 15,874 /
+  617 px > 24** is the pose-noise floor. A world pass has to beat that, and
+  `04` is the cleanest probe.
+- **Bloom and small lighting moves are below that floor.** The bloom diff was
+  entirely on near-white highlights; a 25% ambient cut measured 6,978 in `01`
+  against a 7,175 floor. The 30% cut that did show was too dark for the pastel
+  sky, so key:fill stays at 2.85 / 1.5.
+- **Stand tint needs a bigger lever than a tint.** At 190 m the fbm band moved
+  only `04`, and its crops read the same; the canopy's problem is silhouette
+  and lighting, not per-crown hue.
 - **Sun geometry is fixed and low** (`SUN_DIR` in `main.js` is
   `(-0.78, 0.30, 0.42)`, ~19°; the palette copy is ~14°). A water sun path
   cannot be captured with a downward camera; ocean shots need a horizon
@@ -100,8 +118,9 @@ materials, contact AO and atmospheric separation, not more tree parameters.
 
 ## Next
 
-1. Post grade: glint bloom, contrast curve, slight hero DOF.
-2. Wing membrane translucency and rim.
-3. Height-aware aerial perspective.
-4. Freeze the capture camera and add three reference frames so scoring is
-   against a target rather than the previous frame.
+1. Wing membrane rim/translucency: the membranes are still the largest flat
+   surfaces in the hero shots and are not hidden by the pose-noise floor.
+2. Height-aware aerial perspective, measured against the frozen camera.
+3. Under-canopy litter at twice the pass-54 strength, probed on `04`.
+4. Three reference frames so scoring is against a target rather than the
+   previous frame.
