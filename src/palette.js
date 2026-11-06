@@ -15,8 +15,8 @@ export const PAL = {
     sunGlow: '#ffd9a8',
   },
   ocean: {
-    deep: '#5d9a96',
-    mid: '#8dc0b3',
+    deep: '#3f7d78',
+    mid: '#74b1a7',
     shallow: '#cbe7dd',
     foam: '#f2faf5',
     glint: '#fff3d6',
