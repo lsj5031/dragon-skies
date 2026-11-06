@@ -44,19 +44,10 @@ try {
   // it the group stays at the origin and every dragon shot frames empty sea.
   await page.waitForFunction('!!window.__dragon?.instance?._displayState', { timeout: 120000 });
 
-  // The coast scan loader compacts the forest once, after createMap returns.
-  // Wait for that owner, then flag the settled world so the shadow pass has
-  // casters; a traverse before compaction flags an object that is replaced.
+  // Shadow flags now belong to the product, on the settled buffer; only wait
+  // for the coast owner so the capture sees the same world a player would.
   await page.evaluate(async () => { await window.__world.map.coast?.ready; });
-  await new Promise((r) => setTimeout(r, 1500));
-  await page.evaluate(() => {
-    const w = window.__world;
-    for (const root of [w.map.group, w.rocks.mesh, w.marks.group])
-      root.traverse((o) => {
-        if (!o.isMesh || o.name === 'dragonShadow') return;
-        o.castShadow = true; o.receiveShadow = true;
-      });
-  });
+  await new Promise((r) => setTimeout(r, 2000));
 
   const settle = (ms = 450) => new Promise((r) => setTimeout(r, ms));
   // Project the animal into NDC so a shot cannot silently frame empty sea.

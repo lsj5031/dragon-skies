@@ -10,8 +10,11 @@ const PORT = Number(process.env.LOOK_PORT ?? 5390);
 const require = createRequire(A + '/package.json');
 const { createServer } = require('vite');
 
-const four = new Set([
+// A owns the four sealed sources; map.js is ours too so the look branch can
+// carry world fixes (shadow participation) without editing the sealed root.
+const overrides = new Set([
   'src/main.js', 'src/dragon/dragon.js', 'src/dragon/display.js', 'src/world/collision.js',
+  'src/world/map.js',
 ]);
 
 const server = await createServer({
@@ -30,7 +33,7 @@ const server = await createServer({
       for (const root of [A, B]) {
         if (!p.startsWith(root + '/src/')) continue;
         const rel = p.slice(root.length + 1);
-        if (four.has(rel)) return A + '/' + rel;
+        if (overrides.has(rel)) return A + '/' + rel;
         if (importer?.split('?')[0] === A + '/src/main.js' && rel.startsWith('src/world/') && rel !== 'src/world/subject-camera.js') {
           return B + '/' + rel;
         }

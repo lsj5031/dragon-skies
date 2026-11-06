@@ -1092,6 +1092,15 @@ export function createMap({ quality = 'high' } = {}) {
   if (coast) {
     group.add(coast.group);
     terrain.userData.solidAssets = coast;
+    // The scan loader compacts the tree buffer once it settles. Flag shadow
+    // participation afterwards, on the settled buffer, not before it is replaced.
+    coast.ready.then(() => {
+      for (const mesh of [trees, rocks]) {
+        mesh.castShadow = true; mesh.receiveShadow = true;
+        mesh.computeBoundingSphere();
+      }
+      terrain.castShadow = true; terrain.receiveShadow = true;
+    }).catch(() => {});
   }
   // Local-only studies own their temporary visibility, materials and solids.
   // The default and production world never import these trials.
