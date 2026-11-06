@@ -941,12 +941,20 @@ export function createMap({ quality = 'high' } = {}) {
     // Break the clone-stamp read: species tints alone still cluster.
     tint.offsetHSL((rng() - 0.5) * 0.06, (rng() - 0.5) * 0.08, (rng() - 0.5) * 0.10);
 
+    // Canopy age: a stand matures together, so heights band by stand instead
+    // of every tree drawing its own. Emergents punch through the roof and young
+    // stands stay low, which is what makes the roof undulate in silhouette
+    // rather than reading as one flat layer of clone stamps.
+    const age = smoothstep(0.34, 0.72, fbm(x * 0.009, z * 0.009, 3));
+    const eh = Math.abs(Math.sin(x * 12.9898 + z * 78.233) * 43758.5453) % 1;
+    scl *= (0.82 + 0.34 * age) * (eh < 0.055 ? 1.34 : 1.0);
+
     v3.set(x, y - 0.30, z);
     treeEuler.set((rng() - 0.5) * 0.14, rng() * Math.PI * 2, (rng() - 0.5) * 0.14);
     q.setFromEuler(treeEuler);
     const crownSpread = 0.82 + rng() * 0.38;
     const heightRatio = 0.70 + rng() * 0.66;
-    s3.set(scl * crownSpread, scl * heightRatio, scl * (0.82 + rng() * 0.38));
+    s3.set(scl * crownSpread, scl * heightRatio * (0.90 + 0.22 * age), scl * (0.82 + rng() * 0.38));
     m4.compose(v3, q, s3);
     trees.setMatrixAt(placed, m4);
     trees.setColorAt(placed, tint);
