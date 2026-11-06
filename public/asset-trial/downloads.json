@@ -1,0 +1,44 @@
+[
+  {
+    "file": "cethiel-preview.png",
+    "url": "https://opengameart.org/sites/default/files/main.png",
+    "bytes": 146481,
+    "sha256": "bafdf9edd4037fa0d0803654fb1e22e17e5724624eb61314d66faddd02513e18"
+  },
+  {
+    "file": "cethiel-brown.png",
+    "url": "https://opengameart.org/sites/default/files/brown_black.png",
+    "bytes": 221016,
+    "sha256": "ef4e235e9b5ce175a27b0b536a263b16e7085b02b689995661b402be96aa3474"
+  },
+  {
+    "file": "cethiel-rig.png",
+    "url": "https://opengameart.org/sites/default/files/armature.png",
+    "bytes": 169650,
+    "sha256": "2b172cc6e75efc075caa45909661066ae02125b4930169cffcab90e36d6f83f5"
+  },
+  {
+    "file": "cethiel.zip",
+    "url": "https://opengameart.org/sites/default/files/dragon_oga.zip",
+    "bytes": 1351111,
+    "sha256": "f6a8c25dd3b2abdb1e7830b0b88f9083052c0750e710e6439eceb320783a57c1"
+  },
+  {
+    "file": "mattbas-preview.png",
+    "url": "https://opengameart.org/sites/default/files/untitled_59.png",
+    "bytes": 207587,
+    "sha256": "0ea5db627eb868369eead3a60c812b9bd006203be3debb790de107b5ed00c598"
+  },
+  {
+    "file": "mattbas.tar.gz",
+    "url": "https://opengameart.org/sites/default/files/dragon.tar_1.gz",
+    "bytes": 168491,
+    "sha256": "a5be87f7feca6dffdb04ac168989e576871d1bbcc3eb9eeb35c84115f02b227d"
+  },
+  {
+    "file": "haupt-preview.jpg",
+    "url": "https://3dhaupt.com/wp-content/uploads/2017/02/black_dragon_rigged_and_game_ready-2.jpg",
+    "bytes": 58849,
+    "sha256": "72e1d0f7a330f01f5daa480d50b6445321755d5da1c4a33961878dbac0019517"
+  }
+]
