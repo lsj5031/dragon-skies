@@ -997,7 +997,10 @@ export function createMap({ quality = 'high' } = {}) {
       const tx = gx - ix, tz = gz - iz;
       const d0 = lerp(lerp(density[iz * gw + ix], density[iz * gw + ix + 1], tx),
         lerp(density[(iz + 1) * gw + ix], density[(iz + 1) * gw + ix + 1], tx), tz);
-      const shade = 1 - 0.24 * smoothstep(0.3, 2.2, d0);
+      // The bake splats one unit per tree into 4 m cells, so a whole forest
+      // sits between 0.01 and 0.06 trees per cell. The old 0.3..2.2 ramp never
+      // reached the low end, so the floor stayed as bright as open meadow.
+      const shade = 1 - 0.40 * smoothstep(0.010, 0.060, d0);
       colorAttr.setXYZ(i, colorAttr.getX(i) * shade, colorAttr.getY(i) * shade,
         colorAttr.getZ(i) * shade);
     }
