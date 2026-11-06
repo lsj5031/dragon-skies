@@ -1,0 +1,82 @@
+# CG look journal
+
+Running record of the CG-grade look loop. One visual change per pass, captured
+at the same four camera setups, diffed against the previous accepted frame,
+and kept only if it is visible at preview scale and does not drop the headed
+frame time below the 20 fps floor.
+
+## Method
+
+- Branch: `cg/cglook-20261106` (worktree `/Users/liu/Code/wingsoffire-cg-cglook-20261106`).
+- Capture: `node tools/look-shots.mjs <dir>` — four 1600x900 frames:
+  `01-cinematic` (behind the hero over water), `02-dragon-side`,
+  `03-dragon-hero`, `04-woodland-wide`.
+- Compare: PIL channel-max diff against the previous accepted directory,
+  reported as mean, px > 8 and px > 24 (of 1,440,000).
+- Bar: a change must move pixels at >24 levels across a real area, or be
+  decisive in a native-resolution crop. Zero `px > 24` means reject.
+- Performance: headed `node tools/headed-bench.mjs` (`__benchRaf(240)`),
+  acceptance floor ~20 fps / ~50 ms median. Baseline is 41.6 ms, 396 calls,
+  6,317,648 tris.
+- Ship: commit on the branch, fast-forward `main`, `npm run build`, confirm
+  annotated tag `1.0` still points at `c0d51f39…`, and keep both worktrees
+  clean apart from the `node_modules` symlink.
+
+## Pass ledger
+
+| pass | commit | change | result |
+| --- | --- | --- | --- |
+| 45 | `adfffdc` | canopy-shade ramp `0.3..2.2` → `smoothstep(0.010, 0.060)` at 0.40, so forest floors actually darken | accepted |
+| 46 | `d4fe9a6` | one crown-density grid over conifers + broadleaf; spend it on crown interiors too (0.26) | accepted |
+| 47 | — | warm leaf-litter hue on the shaded floor | rejected: 0 px > 24, then ≤ 142 px > 24 after retune; invisible |
+| 48 | — | groves and clearings via a long-wavelength acceptance field | rejected: visible, but traded dense canopy for bald lawn in the hero framing |
+| 49 | `1751cbe` | stand-scale age field: mature stands taller, emergents punched through, young growth low | accepted |
+| 50 | — | ocean shelf gradient + broad sun sheen | rejected: sun elevation is 14–19°, camera looks down, so no glitter path can exist in frame; shelf only a few metres deep |
+| 51 | — | depth-based contact AO in the grade pass (16 taps, no extra scene render) | rejected: 0.42 invisible (≤ 1,211 px > 24); 1.1 darkens the whole frame and halos trunks |
+
+## Findings
+
+- **Altitude kills small detail.** At ~96 m over 26 m water, sub-10 m detail
+  does not clear the bar; only large-area changes do.
+- **Bake beats post for cost.** Passes 45/46/49 are load-time bakes and cost
+  nothing per frame; draw calls and triangle counts are unchanged.
+- **Depth-only contact AO does not survive this framing.** At 0.42 strength it
+  moved ≤ 1,211 px > 24 (invisible); at 1.1 with a tighter divisor it darkened
+  the whole frame and haloed trunks. Every pixel has depth variation and the
+  term has no normal to separate contact from slope, so it fails in both
+  directions. three's `SSAOPass` would re-render the scene twice and cannot fit
+  the frame budget; contact AO needs normals or a load-time prop bake.
+- **Sun geometry is fixed and low** (`SUN_DIR` in `main.js` is
+  `(-0.78, 0.30, 0.42)`, ~19°; the palette copy is ~14°). A water sun path
+  cannot be captured with a downward camera; ocean shots need a horizon
+  framing or a style cheat.
+- **Capture framing drifts ~25 px** vertically between runs (`04` reports
+  60 fps in both), so full-frame alignment is unreliable and crops are the
+  honest comparison.
+- **Stochastic re-rolls confound diffs.** Any placement change re-rolls
+  every downstream random draw (tints, scales), so the pixel diff mixes
+  structure with reshuffling.
+- **Post chain** is only `RenderPass → grade → OutputPass`: no AO, DOF, bloom.
+  Rocks already carry CC0 diffuse/normal/ARM maps; terrain, trees and props
+  are vertex-colour (terrain smooth-normal, foliage/rocks flat-shaded).
+  `environmentIntensity` is 0.18.
+
+## Current assessment
+
+Rubric (1–5, acceptance ~4.5): terrain silhouette 3.0, vegetation structure
+3.0, ground/coast material 2.5, water 3.0, lighting/atmosphere 2.5, hero
+asset 3.0 — about **2.9 overall**. Within the flat-shaded vertex-colour
+direction the realistic ceiling is ~3.6–3.8; the missing points are global
+materials, contact AO and atmospheric separation, not more tree parameters.
+
+## Next
+
+1. Contact AO from normals or a load-time prop-contact bake; depth-only AO
+   rejected.
+2. Post grade: glint bloom, contrast curve, slight hero DOF.
+3. Terrain detail from the CC0 maps already bundled (triplanar, like the
+   ground-material trial).
+4. Wing membrane translucency and rim.
+5. Height-aware aerial perspective.
+6. Freeze the capture camera and add three reference frames so scoring is
+   against a target rather than the previous frame.
