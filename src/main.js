@@ -42,11 +42,14 @@ const renderer = new THREE.WebGLRenderer({
 renderer.setPixelRatio(Math.min(devicePixelRatio, QUALITY === 'low' ? 1 : 2));
 renderer.setSize(innerWidth, innerHeight, false);
 renderer.outputColorSpace = THREE.SRGBColorSpace;
-renderer.toneMapping = THREE.NoToneMapping;
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.12;
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 renderer.setClearColor(new THREE.Color(PAL.sky.mid));
 
 const scene = new THREE.Scene();
-scene.fog = new THREE.Fog(new THREE.Color(PAL.sky.horizon), 1100, 6200);
+scene.fog = new THREE.Fog(new THREE.Color(PAL.sky.horizon), 520, 5200);
 
 const camera = new THREE.PerspectiveCamera(35, innerWidth / innerHeight, 0.5, 12000);
 camera.position.set(0, 26, -44);
@@ -55,6 +58,17 @@ scene.add(camera);
 // ---------------------------------------------------------------- lighting
 const sun = new THREE.DirectionalLight(new THREE.Color('#ffe2b4'), 2.85);
 sun.position.copy(SUN_DIR).multiplyScalar(400);
+// Ground the hero: one tight cascade that follows the animal, not the origin.
+sun.castShadow = true;
+sun.shadow.mapSize.set(2048, 2048);
+sun.shadow.camera.left = -95;
+sun.shadow.camera.right = 95;
+sun.shadow.camera.top = 95;
+sun.shadow.camera.bottom = -95;
+sun.shadow.camera.near = 20;
+sun.shadow.camera.far = 900;
+sun.shadow.bias = -0.0004;
+sun.shadow.normalBias = 0.06;
 scene.add(sun);
 scene.add(sun.target);
 
@@ -83,6 +97,8 @@ const marks = createLandmarks({ heightAt: map.heightAt, quality: QUALITY });
 const rocks = createRocks({ seed: 4, avoid: (x, z) => map.heightAt(x, z) > 0 });
 const surf = createSurf({ rocks: rocks.mesh });
 scene.add(sky.mesh, clouds.mesh, ocean.mesh, rocks.mesh, surf.mesh, map.group, marks.group);
+// Terrain and vegetation ground each other; the sea stays unshadowed.
+map.group.traverse(o => { if (o.isMesh) { o.receiveShadow = true; o.castShadow = true; } });
 // the solid world the height field does not know: landmark batches and rock
 // spires. Foliage (trees), surf, ocean, clouds, eggs and beams stay passable.
 const collision = createCollision({ sources: [marks.group, rocks.mesh], terrain: map.terrain });
@@ -344,6 +360,10 @@ function step(dt) {
   map.update(dt);
   marks.update(dt);
   if (dragon) {
+    // Keep the shadow frustum on the animal, not on the world origin.
+    sun.target.position.copy(dragon.state.position);
+    sun.position.copy(dragon.state.position).addScaledVector(SUN_DIR, 400);
+    sun.target.updateMatrixWorld();
     const displayed = dragonDisplay.step(dt);
     if (displayed) actions?.update(dt, simTime);
     audio.update(dragon.instance.flight, dragon.instance.controls,
@@ -521,6 +541,7 @@ if (params.get('dragon') !== '0') {
     heading: Math.PI,
     headGlb,
   });
+  dragon.group.traverse(o => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } });
   dragonDisplay = createDragonDisplay({dragon,scene,collision,
     sources:[marks.group,rocks.mesh,map.terrain.userData.solidAssets?.group],terrain:map.terrain});
   eggs = createEggs({ heightAt: map.heightAt });

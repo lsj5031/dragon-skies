@@ -1,0 +1,79 @@
+{
+  "hash": "87d69044",
+  "configHash": "4e3f1d00",
+  "lockfileHash": "f4e2e7ee",
+  "browserHash": "c68718c0",
+  "optimized": {
+    "three": {
+      "src": "../../../wingsoffire/node_modules/three/build/three.module.js",
+      "file": "three.js",
+      "fileHash": "db8a32e3",
+      "needsInterop": false
+    },
+    "three/addons/controls/OrbitControls.js": {
+      "src": "../../../wingsoffire/node_modules/three/examples/jsm/controls/OrbitControls.js",
+      "file": "three_addons_controls_OrbitControls__js.js",
+      "fileHash": "1b93b979",
+      "needsInterop": false
+    },
+    "three/addons/csm/CSM.js": {
+      "src": "../../../wingsoffire/node_modules/three/examples/jsm/csm/CSM.js",
+      "file": "three_addons_csm_CSM__js.js",
+      "fileHash": "c9cd3367",
+      "needsInterop": false
+    },
+    "three/addons/csm/CSMShader.js": {
+      "src": "../../../wingsoffire/node_modules/three/examples/jsm/csm/CSMShader.js",
+      "file": "three_addons_csm_CSMShader__js.js",
+      "fileHash": "e503a8c7",
+      "needsInterop": false
+    },
+    "three/addons/loaders/ColladaLoader.js": {
+      "src": "../../../wingsoffire/node_modules/three/examples/jsm/loaders/ColladaLoader.js",
+      "file": "three_addons_loaders_ColladaLoader__js.js",
+      "fileHash": "9169c996",
+      "needsInterop": false
+    },
+    "three/addons/loaders/DRACOLoader.js": {
+      "src": "../../../wingsoffire/node_modules/three/examples/jsm/loaders/DRACOLoader.js",
+      "file": "three_addons_loaders_DRACOLoader__js.js",
+      "fileHash": "9b0bfc3b",
+      "needsInterop": false
+    },
+    "three/addons/loaders/GLTFLoader.js": {
+      "src": "../../../wingsoffire/node_modules/three/examples/jsm/loaders/GLTFLoader.js",
+      "file": "three_addons_loaders_GLTFLoader__js.js",
+      "fileHash": "5d8e65eb",
+      "needsInterop": false
+    },
+    "three/addons/math/Octree.js": {
+      "src": "../../../wingsoffire/node_modules/three/examples/jsm/math/Octree.js",
+      "file": "three_addons_math_Octree__js.js",
+      "fileHash": "b4e8ad74",
+      "needsInterop": false
+    },
+    "three/addons/utils/BufferGeometryUtils.js": {
+      "src": "../../../wingsoffire/node_modules/three/examples/jsm/utils/BufferGeometryUtils.js",
+      "file": "three_addons_utils_BufferGeometryUtils__js.js",
+      "fileHash": "a5f147b7",
+      "needsInterop": false
+    },
+    "three/examples/jsm/loaders/HDRLoader.js": {
+      "src": "../../../wingsoffire/node_modules/three/examples/jsm/loaders/HDRLoader.js",
+      "file": "three_examples_jsm_loaders_HDRLoader__js.js",
+      "fileHash": "e5f4f352",
+      "needsInterop": false
+    }
+  },
+  "chunks": {
+    "chunk-7NPV5X33": {
+      "file": "chunk-7NPV5X33.js"
+    },
+    "chunk-27UEUAML": {
+      "file": "chunk-27UEUAML.js"
+    },
+    "chunk-7C654PHC": {
+      "file": "chunk-7C654PHC.js"
+    }
+  }
+}
