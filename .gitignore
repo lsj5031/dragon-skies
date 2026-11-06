@@ -9,3 +9,11 @@ shots/*
 !shots/world-map.png
 !shots/fire.png
 !shots/head.png
+
+# wrangler files
+.wrangler
+.cloudflare/
+.dev.vars*
+!.dev.vars.example
+.env*
+!.env.example
