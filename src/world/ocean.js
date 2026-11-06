@@ -155,6 +155,9 @@ export function createOcean({ size = 5200, segments = 420, sunDir, center = new 
         // Muted green shallows and a dark wet contact, never a white skirt.
         // Modulation stays low contrast; no repeating distance/height bands.
         col = mix(col, uShallow * vec3(0.61, 0.77, 0.73), coast * 0.58);
+        // Chop has shaped the highlight only; at this camera angle its slope
+        // is shallow, so it needs real amplitude to register in the body colour.
+        col *= 1.0 + chop * 0.55;
         float contact = (1.0 - smoothstep(0.25, 2.4, depth)) * inMap;
         col *= 1.0 - contact * 0.22;
         float fres = pow(1.0 - clamp(dot(N, V), 0.0, 1.0), 3.2);
