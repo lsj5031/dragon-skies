@@ -37,8 +37,12 @@ try {
   const page = await browser.newPage();
   await page.setViewport({ width: 1600, height: 900, deviceScaleFactor: 1 });
   page.on('pageerror', (e) => report.errors.push(e.message));
-  await page.goto(`http://127.0.0.1:${PORT}/?q=high`, { waitUntil: 'domcontentloaded', timeout: 120000 });
+  await page.goto(`http://127.0.0.1:${PORT}/?q=high`,
+    { waitUntil: 'domcontentloaded', timeout: 120000 });
   await page.waitForFunction('window.__ready === true', { timeout: 120000 });
+  // Display admission is what puts the authored mesh at the flight pose; without
+  // it the group stays at the origin and every dragon shot frames empty sea.
+  await page.waitForFunction('!!window.__dragon?.instance?._displayState', { timeout: 120000 });
 
   const settle = (ms = 450) => new Promise((r) => setTimeout(r, ms));
   // Project the animal into NDC so a shot cannot silently frame empty sea.
@@ -56,6 +60,8 @@ try {
   // moves it out of the old framing.
   await page.evaluate(() => window.__setTime(8));
   await page.evaluate(() => window.__teleport(26, 96, 700, Math.PI));
+  // Two commits at the arrival pose, so displayState and the rendered group agree.
+  await page.evaluate(() => { for (let i = 0; i < 4; i++) window.__advanceFrame(1 / 60); });
   await page.evaluate(() => window.__pause(true));
 
   const shot = async (name, setup, arg) => {
@@ -66,17 +72,30 @@ try {
     report.shots.push({ name, ...view });
   };
 
-  // Explicit dragon-relative lenses: __view/snapCamera depend on a committed
-  // display state, which is not present in every look-build.
-  const offsetShot = (name, off) => shot(name, (o) => {
-    const p = window.__dragon.state.position;
-    window.__cam([p.x + o[0], p.y + o[1], p.z + o[2]], [p.x, p.y + 0.5, p.z]);
-  }, off);
-  await offsetShot('01-cinematic', [-4, 2, -18]);
-  await offsetShot('02-dragon-side', [24, 2, 0]);
-  await offsetShot('03-dragon-hero', [9, 5, 14]);
+  await shot('01-cinematic', () => window.__view('back', 26));
+  await shot('02-dragon-side', () => window.__view('side', 24));
+  await shot('03-dragon-hero', () => window.__view('hero', 18));
   await shot('04-woodland-wide', () => window.__cam([26, 150, 800], [26, 20, 620]));
 
+  report.scene = await page.evaluate(() => {
+    const scene = window.__three.scene, r = window.__three.renderer;
+    let casters = 0, receivers = 0, shadowLights = 0, forest = 0;
+    scene.traverse((o) => {
+      if (o.isMesh) { if (o.castShadow) casters++; if (o.receiveShadow) receivers++; }
+      if (o.isLight && o.castShadow) shadowLights++;
+      if (o.isInstancedMesh) forest += o.count;
+    });
+    return { casters, receivers, shadowLights, instanced: forest,
+      csm: !!window.__coastShadows, displayState: !!window.__dragon?.instance?._displayState,
+      shadowsEnabled: r.shadowMap.enabled, toneMapping: r.toneMapping, exposure: r.toneMappingExposure };
+  });
+  // Headless rAF is v-synced at 60 Hz; measure submission and CPU per step too.
+  report.bench = await page.evaluate(() => {
+    const b = window.__bench(120);
+    const c = window.__benchCpu(300);
+    return { msPerFrame: b.msPerFrame, msPerFrameSync: b.msPerFrameSync,
+      draws: b.draws, tris: b.tris, msPerStep: +c.msPerStep.toFixed(3) };
+  });
   const stats = await page.evaluate(() => window.__stats());
   const fps = await page.evaluate(() => window.__benchRaf(120));
   report.stats = { calls: stats.calls, tris: stats.tris, programs: stats.programs };
