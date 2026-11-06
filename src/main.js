@@ -61,10 +61,12 @@ sun.position.copy(SUN_DIR).multiplyScalar(400);
 // Ground the hero: one tight cascade that follows the animal, not the origin.
 sun.castShadow = true;
 sun.shadow.mapSize.set(2048, 2048);
-sun.shadow.camera.left = -95;
-sun.shadow.camera.right = 95;
-sun.shadow.camera.top = 95;
-sun.shadow.camera.bottom = -95;
+// The animal flies ~100 m up; a box centred on it puts the ground nearly
+// a full half-width off the light axis. Cover the air column and the floor.
+sun.shadow.camera.left = -170;
+sun.shadow.camera.right = 170;
+sun.shadow.camera.top = 170;
+sun.shadow.camera.bottom = -170;
 sun.shadow.camera.near = 20;
 sun.shadow.camera.far = 900;
 sun.shadow.bias = -0.0004;
@@ -363,9 +365,12 @@ function step(dt) {
   map.update(dt);
   marks.update(dt);
   if (dragon) {
-    // Keep the shadow frustum on the animal, not on the world origin.
-    sun.target.position.copy(dragon.state.position);
-    sun.position.copy(dragon.state.position).addScaledVector(SUN_DIR, 400);
+    // Keep the shadow frustum on the animal, not on the world origin. Bias the
+    // focus downward so the ground under the wings is inside the box; moving
+    // light and target together preserves the sun angle.
+    const shadowFocus = dragon.state.position.clone().addScaledVector(Y_AXIS, -40);
+    sun.target.position.copy(shadowFocus);
+    sun.position.copy(shadowFocus).addScaledVector(SUN_DIR, 400);
     sun.target.updateMatrixWorld();
     const displayed = dragonDisplay.step(dt);
     if (displayed) actions?.update(dt, simTime);
