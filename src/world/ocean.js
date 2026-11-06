@@ -158,7 +158,7 @@ export function createOcean({ size = 5200, segments = 420, sunDir, center = new 
         float contact = (1.0 - smoothstep(0.25, 2.4, depth)) * inMap;
         col *= 1.0 - contact * 0.22;
         float fres = pow(1.0 - clamp(dot(N, V), 0.0, 1.0), 3.2);
-        col = mix(col, uSeaHaze, fres * 0.55);
+        col = mix(col, uSeaHaze, fres * 0.34);
 
         // ---- sun glitter: tight specular, broken up by the chop
         vec3 H = normalize(normalize(uSunDir) + V);
