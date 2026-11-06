@@ -1491,6 +1491,7 @@ export class Dragon {
   }
 
   attachHeadGroup(root, url = null) {
+    if(this._displayLocked)throw Error("Head replacement requires explicit presentation rebootstrap");
     const headGroup = (root?.name === 'head' ? root : root?.getObjectByName?.('head')) ?? root;
     const jawPivot = headGroup?.getObjectByName?.('jawPivot')
       ?? headGroup?.children?.find?.((c) => c.name === 'jawPivot' || (c.isGroup && c.children.length > 0));
@@ -1611,6 +1612,7 @@ export class Dragon {
   }
 
   async loadHeadAsset(url = '/dragon-head.glb', { timeoutMs = 3500 } = {}) {
+    if(this._displayLocked)return {status:this.headAssetStatus,url:this.headAssetUrl,error:'Live head replacement requires rebootstrap'};
     const normalized = url === 'glb' || url === '1' || url === 'true' ? '/dragon-head.glb' : url;
     const candidates = normalized === '/dragon-head.glb'
       ? ['/dragon-head.glb', '/shots/dragon-head-export.glb']
@@ -1678,6 +1680,8 @@ export class Dragon {
   update(dt, { captureEvaluation = false } = {}) {
     this._poseEvaluation = null;
     const state = this.flight.update(dt);
+    if (this.flight.collision?.usesAcceptedPoseTransaction?.(this.flight))
+      this.flight.collision.beginPose(this);
     this._applyPose(dt, captureEvaluation);
     return state;
   }
@@ -3135,9 +3139,9 @@ export function createDragon({ scene, sunDir, quality = 'high', count = quality 
 
   let t = 0, pending = 0, pendingInput = null, fixedBusy = false;
   return {
-    group: main.group,
+    get group() { return main._displayGroup ?? main.group; },
     instance: main,
-    get state() { return main.state; },
+    get state() { return main._displayState ?? main.state; },
     flapBurst: () => main.flapBurst(),
     newMood: () => main.newMood(),
     update(dt) {

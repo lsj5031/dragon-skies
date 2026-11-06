@@ -1,0 +1,208 @@
+import * as THREE from 'three';
+import {createTerrainEnvelope} from '../world/collision.js';
+
+// One live Dragon/controller. Only these two detached, fixed-layout copies
+// may be installed in the scene. No speculative producer is ever rendered.
+export function createDragonDisplay({dragon,scene,collision,sources,terrain=null}) {
+  const d=dragon.instance,f=d.flight,ground=terrain?createTerrainEnvelope(terrain):null;
+  const oldVertices=Array.from({length:3},()=>new THREE.Vector3()),newVertices=Array.from({length:3},()=>new THREE.Vector3()),oldCenter=new THREE.Vector3(),newCenter=new THREE.Vector3();
+  scene.remove(d.group);
+  d._displayGroup=new THREE.Group();
+  let ready=false,world=null,slots=null,front=-1,certifiedBounds=null,failed=false,certifiedMeshes=null,certifiedSkin=0;
+  collision.assetsReady.then(()=>{ready=true;});
+  const collect=root=>{const a=[];root.traverse(o=>a.push(o));return a;};
+  const bytes=g=>Object.values(g.attributes).reduce((n,a)=>n+a.array.byteLength,0)+(g.index?.array.byteLength??0);
+  function inspect(){
+    d.group.updateMatrixWorld(true);
+    const nodes=collect(d.group),box=new THREE.Box3(),v=new THREE.Vector3(),meshBounds=[];let scale=1,total=0;
+    if(nodes.length>256)return null;
+    const unique=new Set();
+    for(const o of nodes){
+      if(!o.isMesh)continue;
+      if(o.isSkinnedMesh||o.morphTargetInfluences||!o.geometry?.attributes.position)return null;
+      const g=o.geometry,p=g.attributes.position;
+      if(Object.values(g.attributes).some(a=>a.isInterleavedBufferAttribute||!a.array))return null;
+      if(g.index)for(const i of g.index.array)if(!Number.isInteger(i)||i<0||i>=p.count)return null;
+      if(!unique.has(g)){unique.add(g);total+=bytes(g);}
+      if(total>16*1024*1024)return null; // fixed actor-layout copy admission
+      const meshBox=new THREE.Box3();
+      for(let i=0;i<p.count;i++){v.fromBufferAttribute(p,i).applyMatrix4(o.matrixWorld);if(![v.x,v.y,v.z].every(Number.isFinite))return null;box.expandByPoint(v);meshBox.expandByPoint(v);}
+      meshBounds.push(meshBox);
+      scale=Math.max(scale,o.matrixWorld.getMaxScaleOnAxis());
+    }
+    if(box.isEmpty())return null;
+    if(slots){
+      const template=slots[0].nodes;
+      if(nodes.length!==template.length)return null;
+      for(let i=0;i<nodes.length;i++){
+        const a=nodes[i],b=template[i];if(a.isMesh!==b.isMesh)return null;if(!a.isMesh)continue;
+        const x=a.geometry,y=b.geometry;
+        if(Object.keys(x.attributes).join()!==Object.keys(y.attributes).join())return null;
+        for(const k of Object.keys(x.attributes))if(x.attributes[k].array.constructor!==y.attributes[k].array.constructor||x.attributes[k].array.length!==y.attributes[k].array.length)return null;
+        if(!!x.index!==!!y.index||x.index?.count!==y.index?.count)return null;
+        if(x.index)for(let j=0;j<x.index.count;j++)if(x.index.array[j]!==y.index.array[j])return null;
+      }
+    }
+    return {nodes,box,meshBounds,skin:.03*scale+1e-7,bytes:total};
+  }
+  // Each complete source mesh sweeps inside its endpoint bounding hull.
+  // Query the existing ordered solid/terrain bounds, not global ceilings.
+  // Possible contact, missing lineage or budget exhaustion stays UNKNOWN.
+  // Complete source-face endpoint spheres enclose corresponding linear sweeps.
+  // Reuse the accepted display's exact geometry, not a neutral/reposed actor.
+  // Private bounded source-triangle refinement. Corresponding midpoint splits
+  // preserve the whole triangle and every linearly interpolated material point.
+  const terrainFrames=new Float64Array(18*9);
+  function clearTriangle(a,b,skin,budget){
+    if(!Number.isFinite(skin)||skin<0)return false;
+    for(let k=0;k<3;k++){
+      terrainFrames[k*3]=a[k].x;terrainFrames[k*3+1]=a[k].y;terrainFrames[k*3+2]=a[k].z;
+      terrainFrames[9+k*3]=b[k].x;terrainFrames[10+k*3]=b[k].y;terrainFrames[11+k*3]=b[k].z;
+    }
+    const visit=depth=>{
+      if(budget.left<1)return false;budget.left--;
+      const n=depth*18;
+      let minX=Infinity,minY=Infinity,minZ=Infinity,maxX=-Infinity,maxY=-Infinity,maxZ=-Infinity;
+      for(let k=0;k<6;k++){const i=n+k*3,x=terrainFrames[i],y=terrainFrames[i+1],z=terrainFrames[i+2];
+        minX=Math.min(minX,x);minY=Math.min(minY,y);minZ=Math.min(minZ,z);
+        maxX=Math.max(maxX,x);maxY=Math.max(maxY,y);maxZ=Math.max(maxZ,z);
+      }
+      if(!ground.mayReach(minX-skin,maxX+skin,minZ-skin,maxZ+skin,minY-skin))return true;
+      if(budget.left<3)return false;budget.left-=3;
+      oldCenter.set((terrainFrames[n]+terrainFrames[n+3]+terrainFrames[n+6])/3,
+        (terrainFrames[n+1]+terrainFrames[n+4]+terrainFrames[n+7])/3,
+        (terrainFrames[n+2]+terrainFrames[n+5]+terrainFrames[n+8])/3);
+      newCenter.set((terrainFrames[n+9]+terrainFrames[n+12]+terrainFrames[n+15])/3,
+        (terrainFrames[n+10]+terrainFrames[n+13]+terrainFrames[n+16])/3,
+        (terrainFrames[n+11]+terrainFrames[n+14]+terrainFrames[n+17])/3);
+      let ar=0,br=0;
+      for(let k=0;k<3;k++){let i=n+k*3;ar=Math.max(ar,Math.hypot(terrainFrames[i]-oldCenter.x,terrainFrames[i+1]-oldCenter.y,terrainFrames[i+2]-oldCenter.z));
+        i+=9;br=Math.max(br,Math.hypot(terrainFrames[i]-newCenter.x,terrainFrames[i+1]-newCenter.y,terrainFrames[i+2]-newCenter.z));}
+      ar+=skin;br+=skin;
+      if(ground.floor(oldCenter,ar)<=oldCenter.y&&ground.floor(newCenter,br)<=newCenter.y&&
+         ground.sweep(oldCenter,ar,newCenter,br))return true;
+      if(depth===8)return false;
+      let edge=0,longest=-1;
+      for(let e=0;e<3;e++){const u=e*3,v=((e+1)%3)*3;let length=0;
+        for(const t of [0,9]){let d=0;for(let k=0;k<3;k++)d+=(terrainFrames[n+t+u+k]-terrainFrames[n+t+v+k])**2;length=Math.max(length,d);}
+        if(length>longest){longest=length;edge=e;}}
+      const u=edge*3,v=((edge+1)%3)*3,next=n+18;
+      for(let k=0;k<18;k++)terrainFrames[next+k]=terrainFrames[n+k];
+      for(const t of [0,9])for(let k=0;k<3;k++)terrainFrames[next+t+v+k]=(terrainFrames[n+t+u+k]+terrainFrames[n+t+v+k])*.5;
+      if(!visit(depth+1))return false;
+      for(let k=0;k<18;k++)terrainFrames[next+k]=terrainFrames[n+k];
+      for(const t of [0,9])for(let k=0;k<3;k++)terrainFrames[next+t+u+k]=(terrainFrames[n+t+u+k]+terrainFrames[n+t+v+k])*.5;
+      return visit(depth+1);
+    };
+    return visit(0);
+  }
+
+  function terrainClear(node,prior,offset,skin,budget){
+    const g=node.geometry,h=prior.geometry,p=g.attributes.position,q=h.attributes.position;
+    const count=g.index?.count??p.count;
+    if(count%3)return false;
+    for(let j=0;j<count;j+=3){
+      for(let k=0;k<3;k++){
+        const i=g.index?g.index.getX(j+k):j+k,z=h.index?h.index.getX(j+k):j+k;
+        if(i!==z)return false;
+        oldVertices[k].fromBufferAttribute(q,z).applyMatrix4(prior.matrixWorld);
+        newVertices[k].fromBufferAttribute(p,i).applyMatrix4(node.matrixWorld).add(offset);
+      }
+      if(!clearTriangle(oldVertices,newVertices,skin,budget))return false;
+    }
+    return true;
+  }
+  function certify(offset=new THREE.Vector3()){
+    if(!ready||d.headAssetStatus!=='procedural')return false;
+    const p=inspect();if(!p)return false;
+    const roots=sources.filter(Boolean);
+    if(!world){
+      const all=[...roots,...(terrain?[terrain]:[])];
+      world=all.map(root=>{root.updateMatrixWorld(true);return {root,box:new THREE.Box3().setFromObject(root,true),stamp:stamp(root)};});
+    }
+    if(world.some(w=>w.stamp!==stamp(w.root)))return false;
+    const clear=f._admitPresentation._clearSourceBounds;
+    if(!clear)return false;
+    const budget={left:65536};
+    let meshIndex=0;
+    for(let nodeIndex=0;nodeIndex<p.nodes.length;nodeIndex++){
+      const node=p.nodes[nodeIndex];if(!node.isMesh)continue;
+      const swept=p.meshBounds[meshIndex].clone().translate(offset);
+      if(certifiedMeshes)swept.union(certifiedMeshes[meshIndex]);
+      meshIndex++;
+      const skin=Math.max(p.skin,certifiedSkin);
+      swept.expandByScalar(skin);
+      if(!clear(swept,budget))return false;
+      if(ground?.mayReach(swept.min.x,swept.max.x,swept.min.z,swept.max.z,swept.min.y)){
+        const prior=slots?slots[front].nodes[nodeIndex]:node;
+        if(!terrainClear(node,prior,offset,skin,budget))return false;
+      }
+    }
+    return true;
+  }
+  function stamp(root){
+    root.updateMatrixWorld(true);
+    return JSON.stringify(collect(root).map(o=>[o.uuid,o.visible,...o.matrixWorld.elements,
+      o.geometry?.uuid,o.geometry?.attributes.position?.version,o.geometry?.index?.version]));
+  }
+  f._admitPresentation=certify;
+  function slot(){
+    const group=d.group.clone(true),geos=new Map(),mats=new Map();
+    group.traverse(o=>{if(!o.isMesh)return;
+      if(!geos.has(o.geometry))geos.set(o.geometry,o.geometry.clone());o.geometry=geos.get(o.geometry);
+      const copy=m=>{if(!mats.has(m))mats.set(m,m.clone());return mats.get(m);};
+      o.material=Array.isArray(o.material)?o.material.map(copy):copy(o.material);
+    });
+    return {group,nodes:collect(group)};
+  }
+  function commit(){
+    if(!certify())return false;
+    if(!slots){slots=[slot(),slot()];d._displayLocked=true;}
+    const p=inspect(),back=front===0?1:0,target=slots[back];
+    // All layout checks precede the copy. The old front stays untouched.
+    for(let i=0;i<p.nodes.length;i++){
+      const a=p.nodes[i],b=target.nodes[i];
+      b.position.copy(a.position);b.quaternion.copy(a.quaternion);b.scale.copy(a.scale);b.visible=a.visible;
+      if(!a.isMesh)continue;
+      for(const[k,x]of Object.entries(a.geometry.attributes)){b.geometry.attributes[k].array.set(x.array);b.geometry.attributes[k].needsUpdate=true;}
+      b.geometry.computeBoundingSphere();if(b.geometry.boundingBox)b.geometry.computeBoundingBox();
+    }
+    target.group.updateMatrixWorld(true);
+    const rejected=collision.lastEnvelope.poseRejected,state=rejected?d._displayState:d.state;
+    const position=state.position.clone();
+    if(rejected)position.add(target.group.position).sub(d._displayGroup.position);
+    if(front>=0)scene.remove(slots[front].group);
+    scene.add(target.group);front=back;d._displayGroup=target.group;
+    d._displayState={...state,position,quaternion:state.quaternion.clone(),
+      landing:rejected?state.landing:!!f.landing};
+    certifiedBounds=p.box.clone();
+    certifiedMeshes=p.meshBounds.map(b=>b.clone());certifiedSkin=p.skin;
+    return true;
+  }
+  let posed=false,transactions=false;
+  return {
+    step(dt){
+      if(failed)return false;
+      collision.beginStep(f);
+      try{
+        dragon.update(dt);
+        // First bootstrap UNKNOWN never creates either display or history.
+        if(!slots&&!certify())return false;
+        let response=collision.protectObject(d.group,f);
+        if(!posed&&certify()){
+          try{collision.usePosedBodyEnvelope(f);posed=true;}catch{}
+          if(posed){collision.protectObject(d.group,f);response=collision.protectObject(d.group,f);}
+        }
+        collision.lastEnvelope=response;
+        if(response.recovering||response.blocked||response.solidSweepBlocked||response.narrowphase?.exhausted||response.accepted===false||!certify())return false;
+        if(posed&&!transactions){collision.useAcceptedPoseTransaction(f);transactions=true;}
+        return commit();
+      }catch(error){
+        // Never retry an opaque failed frame or turn its flags green.
+        // Known fixed-cohort binding faults are restored inside protectObject;
+        // unsupported hierarchy/producer faults retain the old display.
+        failed=true;collision.lastEnvelope={accepted:false,poseRejected:true,recovering:true};return false;
+      }
+    }
+  };
+}

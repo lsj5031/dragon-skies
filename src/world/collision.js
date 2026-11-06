@@ -124,7 +124,44 @@ class AcceptedCoverFrame {
     return record;
   }
   set(source, record) { this.legacy.set(source, record); }
+  aggregate(source) {
+    const frame = this.frame;
+    if (!frame || (!source?.children && !source?.tight)) return;
+    let aggregate = frame.aggregates?.get(source);
+    if (aggregate) return aggregate;
+    const bounds = new THREE.Box3(), point = new THREE.Vector3(), stack = [...(source.children ?? [])];
+    if (source.tight) stack.push(source.tight);
+    let count = 0, descendantRadius = 0;
+    while (stack.length) {
+      const node = stack.pop();
+      if (frame.indices.has(node)) {
+        const old = this.get(node), p = old.center, r = old.r;
+        descendantRadius = Math.max(descendantRadius, r);
+        bounds.expandByPoint(point.copy(p).addScalar(-r));
+        bounds.expandByPoint(point.copy(p).addScalar(r));
+        count++;
+      } else if (node.children) stack.push(...node.children);
+      else if (node.tight) stack.push(node.tight);
+    }
+    if (!count) return;
+    const center = bounds.getCenter(new THREE.Vector3());
+    const margin = 32 * Number.EPSILON * Math.max(1,
+      bounds.min.manhattanLength(), bounds.max.manhattanLength());
+    aggregate = {center, r: bounds.min.distanceTo(bounds.max) * .5 + margin,
+      _acceptedApplied: true, descendantRadius};
+    (frame.aggregates ??= new WeakMap()).set(source, aggregate);
+    return aggregate;
+  }
   previous(source, materialize = true) {
+    // Immediate accepted ancestry takes precedence over dormant legacy leaves.
+    for (let node = source; node; node = node.parent) {
+      if (this.frame?.indices.has(node))
+        return materialize ? this.get(node) : this.peek(node);
+    }
+    // A coarser current frontier must cover the last accepted descendants,
+    // not the parent's older frozen pose. The bound is conservative.
+    const aggregate = this.aggregate(source);
+    if (aggregate) return aggregate;
     for (let node = source; node; node = node.parent) {
       const record = materialize ? this.get(node) : this.peek(node);
       if (record) return record;
@@ -132,11 +169,41 @@ class AcceptedCoverFrame {
   }
   publish(frame) {
     let frozen = 0;
-    if (this.frame && frame.changed) for (const source of this.frame.indices.keys()) {
-      if (frame.indices.has(source)) continue;
-      const old = this.get(source);
-      this.legacy.set(source, {center: old.center.clone(), r: old.r});
-      frozen++;
+    if (frame.changed) {
+      // Only publication may retire history. Rejected proposals leave every
+      // accepted endpoint and its generation-owned aggregate intact.
+      const refined = new Set();
+      for (const source of frame.indices.keys()) {
+        this.legacy.delete(source);
+        if (this.frame?.indices.has(source)) continue;
+        let ancestor = source.parent;
+        while (ancestor && !this.frame?.indices.has(ancestor)) {
+          this.legacy.delete(ancestor);
+          ancestor = ancestor.parent;
+        }
+        if (ancestor) {
+          this.legacy.delete(ancestor);
+          refined.add(ancestor);
+          continue;
+        }
+        const stack = [...(source.children ?? [])];
+        if (source.tight) stack.push(source.tight);
+        while (stack.length) {
+          const node = stack.pop();
+          this.legacy.delete(node);
+          if (node.children) stack.push(...node.children);
+          if (node.tight) stack.push(node.tight);
+        }
+      }
+      for (const source of this.frame?.indices.keys() ?? []) {
+        if (frame.indices.has(source)) continue;
+        let ancestor = source.parent;
+        while (ancestor && !frame.indices.has(ancestor)) ancestor = ancestor.parent;
+        if (ancestor || refined.has(source)) continue;
+        const old = this.get(source);
+        this.legacy.set(source, {center: old.center.clone(), r: old.r});
+        frozen++;
+      }
     }
     this.frame = frame;
     frame.accepted = true;
@@ -152,6 +219,70 @@ class AcceptedCoverFrame {
     this.frame = null;
   }
 }
+// An aggregate is discovery only. Pair its accepted source partition with the
+// complete current fine cover; every corresponding material point stays inside
+// these linearly interpolated balls. Unknown/exhausted work is never clear.
+function sweptSourceTerrain(s, old, end, ground, spend, stats) {
+  if (old.descendantRadius === undefined || !(s.saved instanceof AcceptedCoverFrame))
+    return ground.sweep(old.center, old.r, end, s.r);
+  const charge = () => {
+    if (!spend()) { stats.exhausted = true; return false; }
+    stats.work++; return true;
+  };
+  if (!charge()) return false;
+  if (ground.sweep(old.center, old.r, end, s.r)) return true;
+  const accepted = s.saved.frame, proposed = s.frame;
+  const owner = s.source.terrainOwner ?? (s.source.tight ? s.source : null);
+  const first = owner?.start ?? owner?.coverStart;
+  const before = accepted?.groups?.get(owner)?.pose;
+  const after = proposed?.groups?.get(owner)?.pose ?? proposed?.pose;
+  // All old descendant centers and the current cover center are in these
+  // corresponding source hulls. Expand by their full radii, not just skin.
+  if (before && after && first !== undefined && accepted.groups.has(owner)) {
+    const bounds = new THREE.Box3(), point = new THREE.Vector3();
+    const move = end.clone().sub(s.center);
+    let compatible = Number.isFinite(old.descendantRadius) && Number.isFinite(s.r);
+    for (let i = 0; i < 3; i++) {
+      const a = before.indices ? before.indices[first+i] : first+i;
+      const b = after.indices ? after.indices[first+i] : first+i;
+      if (!Number.isInteger(a) || a < 0 || a !== b ||
+          a*3+2 >= before.positions.length || b*3+2 >= after.positions.length) {
+        compatible = false; break;
+      }
+      point.fromArray(before.positions, a*3).applyMatrix4(accepted.matrix).add(accepted.offset);
+      if (![point.x, point.y, point.z].every(Number.isFinite)) { compatible = false; break; }
+      bounds.expandByPoint(point);
+      point.fromArray(after.positions, b*3).applyMatrix4(proposed.matrix).add(move);
+      if (![point.x, point.y, point.z].every(Number.isFinite)) { compatible = false; break; }
+      bounds.expandByPoint(point);
+    }
+    const margin = 1e-7 + 16 * Number.EPSILON *
+      Math.max(1, bounds.min.manhattanLength(), bounds.max.manhattanLength());
+    bounds.expandByScalar(Math.max(old.descendantRadius, s.r) + margin);
+    if (compatible && !ground.mayReach(bounds.min.x, bounds.max.x,
+      bounds.min.z, bounds.max.z, bounds.min.y)) {
+      stats.discharged++; return true;
+    }
+  }
+  const stack = [...(s.source.children ?? [])];
+  if (s.source.tight) stack.push(s.source.tight);
+  let found = 0;
+  while (stack.length) {
+    if (!charge()) return false;
+    const node = stack.pop();
+    if (accepted.indices.has(node)) {
+      const prior = s.saved.get(node);
+      stats.refined++; found++;
+      if (!ground.sweep(prior.center, prior.r, end, s.r)) {
+        stats.blocked++; return false;
+      }
+    } else if (node.children) stack.push(...node.children);
+    else if (node.tight) stack.push(node.tight);
+    else { stats.unresolved++; return false; }
+  }
+  if (!found) stats.unresolved++;
+  return found > 0;
+}
 const acceptedCoverPrototype = {
   get center() {
     if (!this._centerReady) materializeCover(this);
@@ -165,8 +296,39 @@ const acceptedCoverPrototype = {
 // records need module-wide query stamps so interleaved indexes cannot collide.
 const terrainCache = new WeakMap(), topologyCache = new WeakMap(), solidCache = new WeakMap();
 // Baked buckets are immutable after registration; merging creates a new array.
-// Share their exact bounds just as we share the static triangle records.
+// Share ordered range bounds just as we share the static triangle records.
 const bucketBounds = new WeakMap();
+const buildBucketBounds = bucket => {
+  const nodes = [];
+  const build = (start, end) => {
+    const bounds = [Infinity, Infinity, Infinity, -Infinity, -Infinity, -Infinity];
+    const node = { start, end, bounds, next: 0, ray: false };
+    nodes.push(node);
+    if (end - start > 32) {
+      const middle = Math.floor((start + end) / 2);
+      const left = build(start, middle), right = build(middle, end);
+      node.ray = left.ray || right.ray;
+      for (let i = 0; i < 3; i++) {
+        bounds[i] = Math.min(left.bounds[i], right.bounds[i]);
+        bounds[i + 3] = Math.max(left.bounds[i + 3], right.bounds[i + 3]);
+      }
+    } else for (let i = start; i < end; i++) {
+      const t = bucket[i];
+      node.ray ||= !(t[12] < 0 || Math.abs(t[10]) < 1e-10);
+      bounds[0] = Math.min(bounds[0], t[0], t[3], t[6]);
+      bounds[1] = Math.min(bounds[1], t[13]);
+      bounds[2] = Math.min(bounds[2], t[2], t[5], t[8]);
+      bounds[3] = Math.max(bounds[3], t[0], t[3], t[6]);
+      bounds[4] = Math.max(bounds[4], t[14]);
+      bounds[5] = Math.max(bounds[5], t[2], t[5], t[8]);
+    }
+    node.next = nodes.length;
+    return node;
+  };
+  build(0, bucket.length);
+  bucketBounds.set(bucket, nodes);
+  return nodes;
+};
 let query = 0;
 const geometryStamp = geometry => {
   const p = geometry.attributes.position, i = geometry.index;
@@ -203,64 +365,119 @@ export function createTerrainEnvelope(mesh, cell = 12) {
         grid.get(k).push(t);
       }
   }
-  const near = (p, r) => {
+  // Terrain cells are immutable. Contiguous preorder ranges keep query order.
+  const rangeCache = new WeakMap();
+  const terrainRanges = bucket => {
+    let nodes = rangeCache.get(bucket);
+    if (nodes) return nodes;
+    nodes = [];
+    const build = (start, end) => {
+      const node = { start, end, minX: Infinity, minZ: Infinity,
+        maxX: -Infinity, maxZ: -Infinity, maxY: -Infinity, next: 0 };
+      nodes.push(node);
+      if (end - start > 32) {
+        const middle = Math.floor((start + end) / 2);
+        const left = build(start, middle), right = build(middle, end);
+        node.minX = Math.min(left.minX, right.minX);
+        node.minZ = Math.min(left.minZ, right.minZ);
+        node.maxX = Math.max(left.maxX, right.maxX);
+        node.maxZ = Math.max(left.maxZ, right.maxZ);
+        node.maxY = Math.max(left.maxY, right.maxY);
+      } else for (let i = start; i < end; i++) {
+        const t = bucket[i];
+        node.minX = Math.min(node.minX, t[0], t[3], t[6]);
+        node.minZ = Math.min(node.minZ, t[2], t[5], t[8]);
+        node.maxX = Math.max(node.maxX, t[0], t[3], t[6]);
+        node.maxZ = Math.max(node.maxZ, t[2], t[5], t[8]);
+        node.maxY = Math.max(node.maxY, t[11]);
+      }
+      node.next = nodes.length;
+      return node;
+    };
+    build(0, bucket.length);
+    rangeCache.set(bucket, nodes);
+    return nodes;
+  };  const near = (p, r) => {
     for (let x = Math.floor((p.x-r)/cell); x <= Math.floor((p.x+r)/cell); x++)
       for (let z = Math.floor((p.z-r)/cell); z <= Math.floor((p.z+r)/cell); z++)
-        for (const t of grid.get(key(x,z)) ?? []) if (t[11] + r >= p.y) return true;
+        {
+          const bucket = grid.get(key(x,z));
+          if (bucket && terrainRanges(bucket)[0].maxY + r >= p.y) return true;
+        }
     return false;
   };
   const mayReach = (minX, maxX, minZ, maxZ, lowerY) => {
     for (let x = Math.floor(minX/cell); x <= Math.floor(maxX/cell); x++)
       for (let z = Math.floor(minZ/cell); z <= Math.floor(maxZ/cell); z++)
-        for (const t of grid.get(key(x,z)) ?? []) if (t[11] >= lowerY) return true;
+        {
+          const bucket = grid.get(key(x,z));
+          if (bucket && terrainRanges(bucket)[0].maxY >= lowerY) return true;
+        }
     return false;
   };
   const floor = (p, r) => {
     let top = -Infinity;
     for (let x = Math.floor((p.x-r)/cell); x <= Math.floor((p.x+r)/cell); x++)
-      for (let z = Math.floor((p.z-r)/cell); z <= Math.floor((p.z+r)/cell); z++)
-        for (const t of grid.get(key(x,z)) ?? []) {
-          if (t[11] + r < p.y && top < p.y) continue;
-          const bx=Math.max(Math.min(t[0],t[3],t[6])-p.x,0,p.x-Math.max(t[0],t[3],t[6]));
-          const bz=Math.max(Math.min(t[2],t[5],t[8])-p.z,0,p.z-Math.max(t[2],t[5],t[8]));
-          if (bx*bx+bz*bz > r*r+1e-9) continue;
-          const sx = t[9], sz = t[10], norm = Math.hypot(sx,1,sz);
-          // Unconstrained maximum of terrainY + lower-hemisphere height.
-          const qx = p.x + r*sx/norm, qz = p.z + r*sz/norm;
-          let positive = false, negative = false;
-          for (let j = 0; j < 3; j++) {
-            const a=j*3, b=((j+1)%3)*3;
-            const e=(t[b]-t[a])*(qz-t[a+2])-(t[b+2]-t[a+2])*(qx-t[a]);
-            positive ||= e > 1e-9; negative ||= e < -1e-9;
+      for (let z = Math.floor((p.z-r)/cell); z <= Math.floor((p.z+r)/cell); z++) {
+        const bucket = grid.get(key(x,z));
+        if (!bucket) continue;
+        const nodes = terrainRanges(bucket);
+        for (let n = 0; n < nodes.length;) {
+          const node = nodes[n];
+          const bx = Math.max(node.minX-p.x,0,p.x-node.maxX);
+          const bz = Math.max(node.minZ-p.z,0,p.z-node.maxZ);
+          if ((node.maxY+r < p.y && top < p.y) || bx*bx+bz*bz > r*r+1e-9) {
+            n = node.next; continue;
           }
-          if (!(positive && negative)) {
-            top = Math.max(top,t[1]+sx*(p.x-t[0])+sz*(p.z-t[2])+r*norm);
-            continue;
-          }
-          // Otherwise the constrained maximum lies on a triangle edge.
-          for (let j=0;j<3;j++) {
-            const a=j*3,b=((j+1)%3)*3;
-            const dx=t[b]-t[a],dz=t[b+2]-t[a+2],len=Math.hypot(dx,dz);
-            if (len < 1e-12) continue;
-            const ux=dx/len,uz=dz/len;
-            const along=(p.x-t[a])*ux+(p.z-t[a+2])*uz;
-            const cross=(p.x-t[a])*uz-(p.z-t[a+2])*ux;
-            const rr=r*r-cross*cross;
-            if (rr < 0) continue;
-            const slope=(t[b+1]-t[a+1])/len;
-            const reach=Math.sqrt(rr);
-            const lo=Math.max(0,along-reach),hi=Math.min(len,along+reach);
-            if (lo > hi) continue;
-            const s=THREE.MathUtils.clamp(along+slope*Math.sqrt(rr/(1+slope*slope)),lo,hi);
-            top=Math.max(top,t[a+1]+s*slope+Math.sqrt(Math.max(0,rr-(s-along)**2)));
+          n++;
+          if (node.end-node.start > 32) continue;
+          for (let i = node.start; i < node.end; i++) {
+            const t = bucket[i];
+            if (t[11] + r < p.y && top < p.y) continue;
+            const bx=Math.max(Math.min(t[0],t[3],t[6])-p.x,0,p.x-Math.max(t[0],t[3],t[6]));
+            const bz=Math.max(Math.min(t[2],t[5],t[8])-p.z,0,p.z-Math.max(t[2],t[5],t[8]));
+            if (bx*bx+bz*bz > r*r+1e-9) continue;
+            const sx = t[9], sz = t[10], norm = Math.hypot(sx,1,sz);
+            // Unconstrained maximum of terrainY + lower-hemisphere height.
+            const qx = p.x + r*sx/norm, qz = p.z + r*sz/norm;
+            let positive = false, negative = false;
+            for (let j = 0; j < 3; j++) {
+              const a=j*3, b=((j+1)%3)*3;
+              const e=(t[b]-t[a])*(qz-t[a+2])-(t[b+2]-t[a+2])*(qx-t[a]);
+              positive ||= e > 1e-9; negative ||= e < -1e-9;
+            }
+            if (!(positive && negative)) {
+              top = Math.max(top,t[1]+sx*(p.x-t[0])+sz*(p.z-t[2])+r*norm);
+              continue;
+            }
+            // Otherwise the constrained maximum lies on a triangle edge.
+            for (let j=0;j<3;j++) {
+              const a=j*3,b=((j+1)%3)*3;
+              const dx=t[b]-t[a],dz=t[b+2]-t[a+2],len=Math.hypot(dx,dz);
+              if (len < 1e-12) continue;
+              const ux=dx/len,uz=dz/len;
+              const along=(p.x-t[a])*ux+(p.z-t[a+2])*uz;
+              const cross=(p.x-t[a])*uz-(p.z-t[a+2])*ux;
+              const rr=r*r-cross*cross;
+              if (rr < 0) continue;
+              const slope=(t[b+1]-t[a+1])/len;
+              const reach=Math.sqrt(rr);
+              const lo=Math.max(0,along-reach),hi=Math.min(len,along+reach);
+              if (lo > hi) continue;
+              const s=THREE.MathUtils.clamp(along+slope*Math.sqrt(rr/(1+slope*slope)),lo,hi);
+              top=Math.max(top,t[a+1]+s*slope+Math.sqrt(Math.max(0,rr-(s-along)**2)));
+            }
           }
         }
+      }
     return top;
   };
   // Continuous sphere/triangle contact with linearly changing centre/radius.
   // Face contacts are linear; edge/vertex distance minus radius is quadratic.
   const sweep = (a, ar, b, br) => {
     const dx=b.x-a.x,dy=b.y-a.y,dz=b.z-a.z,dr=br-ar,r=Math.max(ar,br);
+    const minX=Math.min(a.x,b.x)-r-1e-8,maxX=Math.max(a.x,b.x)+r+1e-8;
+    const minZ=Math.min(a.z,b.z)-r-1e-8,maxZ=Math.max(a.z,b.z)+r+1e-8,minY=Math.min(a.y,b.y);
     const quadraticHit = (x,y,z,vx,vy,vz,lo=0,hi=1) => {
       const A=vx*vx+vy*vy+vz*vz-dr*dr;
       const B=2*(x*vx+y*vy+z*vz-ar*dr);
@@ -271,61 +488,73 @@ export function createTerrainEnvelope(mesh, cell = 12) {
       return min < -1e-9;
     };
     for (let x=Math.floor((Math.min(a.x,b.x)-r)/cell);x<=Math.floor((Math.max(a.x,b.x)+r)/cell);x++)
-      for (let z=Math.floor((Math.min(a.z,b.z)-r)/cell);z<=Math.floor((Math.max(a.z,b.z)+r)/cell);z++)
-        for (const t of grid.get(key(x,z)) ?? []) {
-          if (t[11]+r < Math.min(a.y,b.y)) continue;
-          if (Math.max(t[0],t[3],t[6])<Math.min(a.x,b.x)-r-1e-8 ||
-            Math.min(t[0],t[3],t[6])>Math.max(a.x,b.x)+r+1e-8 ||
-            Math.max(t[2],t[5],t[8])<Math.min(a.z,b.z)-r-1e-8 ||
-            Math.min(t[2],t[5],t[8])>Math.max(a.z,b.z)+r+1e-8) continue;
-          const norm=Math.hypot(t[9],1,t[10]),nx=-t[9]/norm,ny=1/norm,nz=-t[10]/norm;
-          const distance=(a.x-t[0])*nx+(a.y-t[1])*ny+(a.z-t[2])*nz;
-          const velocity=dx*nx+dy*ny+dz*nz;
-          for (const time of [0,1]) {
-            const d=distance+velocity*time;
-            if (Math.abs(d)>=ar+dr*time-1e-8) continue;
-            const qx=a.x+dx*time-d*nx,qz=a.z+dz*time-d*nz;
-            let positive=false,negative=false;
+      for (let z=Math.floor((Math.min(a.z,b.z)-r)/cell);z<=Math.floor((Math.max(a.z,b.z)+r)/cell);z++) {
+        const bucket = grid.get(key(x,z));
+        if (!bucket) continue;
+        const nodes = terrainRanges(bucket);
+        for (let n = 0; n < nodes.length;) {
+          const node = nodes[n];
+          if (node.maxY+r < minY || node.maxX < minX || node.minX > maxX ||
+            node.maxZ < minZ || node.minZ > maxZ) { n = node.next; continue; }
+          n++;
+          if (node.end-node.start > 32) continue;
+          for (let i = node.start; i < node.end; i++) {
+            const t = bucket[i];
+            if (t[11]+r < Math.min(a.y,b.y)) continue;
+            if (Math.max(t[0],t[3],t[6])<Math.min(a.x,b.x)-r-1e-8 ||
+              Math.min(t[0],t[3],t[6])>Math.max(a.x,b.x)+r+1e-8 ||
+              Math.max(t[2],t[5],t[8])<Math.min(a.z,b.z)-r-1e-8 ||
+              Math.min(t[2],t[5],t[8])>Math.max(a.z,b.z)+r+1e-8) continue;
+            const norm=Math.hypot(t[9],1,t[10]),nx=-t[9]/norm,ny=1/norm,nz=-t[10]/norm;
+            const distance=(a.x-t[0])*nx+(a.y-t[1])*ny+(a.z-t[2])*nz;
+            const velocity=dx*nx+dy*ny+dz*nz;
+            for (const time of [0,1]) {
+              const d=distance+velocity*time;
+              if (Math.abs(d)>=ar+dr*time-1e-8) continue;
+              const qx=a.x+dx*time-d*nx,qz=a.z+dz*time-d*nz;
+              let positive=false,negative=false;
+              for (let j=0;j<3;j++) {
+                const u=j*3,v=((j+1)%3)*3;
+                const e=(t[v]-t[u])*(qz-t[u+2])-(t[v+2]-t[u+2])*(qx-t[u]);
+                positive ||= e>1e-9;negative ||= e< -1e-9;
+              }
+              if (!(positive&&negative)) return false;
+            }
+            for (const side of [-1,1]) {
+              const den=velocity-side*dr;
+              if (Math.abs(den)<1e-14) continue;
+              const time=(side*ar-distance)/den;
+              if (time<0 || time>1) continue;
+              const radius=ar+dr*time;
+              const qx=a.x+dx*time-side*radius*nx,qz=a.z+dz*time-side*radius*nz;
+              let positive=false,negative=false;
+              for (let j=0;j<3;j++) {
+                const u=j*3,v=((j+1)%3)*3;
+                const e=(t[v]-t[u])*(qz-t[u+2])-(t[v+2]-t[u+2])*(qx-t[u]);
+                positive ||= e>1e-9;negative ||= e< -1e-9;
+              }
+              if (!(positive&&negative)) return false;
+            }
             for (let j=0;j<3;j++) {
               const u=j*3,v=((j+1)%3)*3;
-              const e=(t[v]-t[u])*(qz-t[u+2])-(t[v+2]-t[u+2])*(qx-t[u]);
-              positive ||= e>1e-9;negative ||= e< -1e-9;
+              const px=a.x-t[u],py=a.y-t[u+1],pz=a.z-t[u+2];
+              if (quadraticHit(px,py,pz,dx,dy,dz)) return false;
+              const ex=t[v]-t[u],ey=t[v+1]-t[u+1],ez=t[v+2]-t[u+2];
+              const length2=ex*ex+ey*ey+ez*ez;
+              const start=(px*ex+py*ey+pz*ez)/length2,rate=(dx*ex+dy*ey+dz*ez)/length2;
+              let lo=0,hi=1;
+              if (Math.abs(rate)<1e-14) {
+                if (start<0 || start>1) continue;
+              } else {
+                lo=Math.max(0,Math.min(-start/rate,(1-start)/rate));
+                hi=Math.min(1,Math.max(-start/rate,(1-start)/rate));
+              }
+              if (lo<=hi && quadraticHit(px-ex*start,py-ey*start,pz-ez*start,
+                dx-ex*rate,dy-ey*rate,dz-ez*rate,lo,hi)) return false;
             }
-            if (!(positive&&negative)) return false;
-          }
-          for (const side of [-1,1]) {
-            const den=velocity-side*dr;
-            if (Math.abs(den)<1e-14) continue;
-            const time=(side*ar-distance)/den;
-            if (time<0 || time>1) continue;
-            const radius=ar+dr*time;
-            const qx=a.x+dx*time-side*radius*nx,qz=a.z+dz*time-side*radius*nz;
-            let positive=false,negative=false;
-            for (let j=0;j<3;j++) {
-              const u=j*3,v=((j+1)%3)*3;
-              const e=(t[v]-t[u])*(qz-t[u+2])-(t[v+2]-t[u+2])*(qx-t[u]);
-              positive ||= e>1e-9;negative ||= e< -1e-9;
-            }
-            if (!(positive&&negative)) return false;
-          }
-          for (let j=0;j<3;j++) {
-            const u=j*3,v=((j+1)%3)*3;
-            const px=a.x-t[u],py=a.y-t[u+1],pz=a.z-t[u+2];
-            if (quadraticHit(px,py,pz,dx,dy,dz)) return false;
-            const ex=t[v]-t[u],ey=t[v+1]-t[u+1],ez=t[v+2]-t[u+2];
-            const length2=ex*ex+ey*ey+ez*ez;
-            const start=(px*ex+py*ey+pz*ez)/length2,rate=(dx*ex+dy*ey+dz*ez)/length2;
-            let lo=0,hi=1;
-            if (Math.abs(rate)<1e-14) {
-              if (start<0 || start>1) continue;
-            } else {
-              lo=Math.max(0,Math.min(-start/rate,(1-start)/rate));
-              hi=Math.min(1,Math.max(-start/rate,(1-start)/rate));
-            }
-            if (lo<=hi && quadraticHit(px-ex*start,py-ey*start,pz-ez*start,
-              dx-ex*rate,dy-ey*rate,dz-ez*rate,lo,hi)) return false;
           }
         }
+      }
     return true;
   };
   const envelope = { floor, near, sweep, mayReach };
@@ -428,22 +657,58 @@ export function createCollision({
     pendingPoses.delete(f);
     if (!poseTransactions.has(f) || !posedBodies.has(f) || !history?.covers) return;
     const started = performance.now();
-    const transforms = [], geometries = new Map();
+    const transforms = [], geometries = new Map(), owners = [], indices = new Map();
+    const arrival = f.arrivalRevision, oral = d._oralWriter, oralInputs = oral?.inputs;
+    const oralState = oral?.state, oralAngle = oralState?.lastCavAngle, oralUpdate=d._updateOralCavity;
+    if (oral && !Number.isFinite(oralAngle)) throw Error("Unrestorable oral state");
+    const sheets = (d.wings ?? []).flatMap(w => [w.mem, w.memArm]).filter(Boolean);
     d.group.traverse(o => {
       transforms.push([o, o.position.clone(), o.quaternion.clone(), o.scale.clone(), o.visible]);
+      if(o.geometry?.index&&!indices.has(o.geometry))indices.set(o.geometry,o.geometry.index.array.slice());
+      owners.push({o,parent:o.parent,geometry:o.geometry,index:o.geometry?.index,
+        indexArray:o.geometry?.index?.array,indexVersion:o.geometry?.index?.version,indexData:indices.get(o.geometry),
+        attributes:Object.entries(o.geometry?.attributes ?? {}).map(([k,a])=>[k,a,a.array,a.count,a.itemSize])});
       if (o.geometry && !geometries.has(o.geometry)) {
         geometries.set(o.geometry, Object.values(o.geometry.attributes).map(a => [a, a.array.slice()]));
       }
     });
     const membranes = (d.wings ?? []).flatMap(w => [w.mem, w.memArm]).filter(Boolean).map(m => [m,
       Object.fromEntries(['_prev', '_cur', '_lagOrigin', '_lagNormal', '_lagAxis', '_lagTangent',
-        '_hingeReady', '_palette'].map(k => [k, ArrayBuffer.isView(m[k]) ? m[k].slice() :
+        '_hingeReady', '_palette', '_lagShape'].map(k => [k, ArrayBuffer.isView(m[k]) ? m[k].slice() :
         Array.isArray(m[k]) ? m[k].map(v => v.clone()) : m[k]?.clone?.() ?? m[k]]))]);
     const root = f.position.clone(), support = d._supportBlend, revision = d._supportArrivalRevision;
     const restoreRig = d.rig?.j ? snapshotRig(d.rig.j) : () => {};
     const neckPitch = d.rig?.neckPitchSum;
     const channels = Object.fromEntries(['speed', 'verticalSpeed', 'pitch', 'targetAlt'].map(k => [k, f[k]]));
+    const valid = () => {
+      const current = []; d.group.traverse(o=>current.push(o));
+      const currentSheets = (d.wings ?? []).flatMap(w=>[w.mem,w.memArm]).filter(Boolean);
+      return !(arrival !== f.arrivalRevision || current.length !== owners.length ||
+          current.some((o,i)=>o!==owners[i].o) || currentSheets.length!==sheets.length ||
+          currentSheets.some((m,i)=>m!==sheets[i]) || d._oralWriter!==oral || oral?.inputs!==oralInputs || oral?.state!==oralState ||
+          owners.some(({o,parent,geometry,index,indexArray,indexVersion,attributes})=>
+            o.parent!==parent || o.geometry!==geometry || geometry?.index!==index ||
+            index?.array!==indexArray || index?.version!==indexVersion ||
+            Object.keys(geometry?.attributes ?? {}).length!==attributes.length ||
+            attributes.some(([k,a,array,count,size])=>geometry.attributes[k]!==a ||
+              a.array!==array || a.count!==count || a.itemSize!==size)));
+    };
     const rollback = () => {
+      const current=[];d.group.traverse(o=>current.push(o));
+      if(current.length!==owners.length || current.some((o,i)=>o!==owners[i].o || o.parent!==owners[i].parent))
+        throw Error("Unrestorable hierarchy; retain certified display");
+      const restoredGeometries=new Set();
+      for(const {o,geometry,index,indexArray,indexData,attributes} of owners){
+        o.geometry=geometry;
+        if(!geometry||restoredGeometries.has(geometry))continue;
+        restoredGeometries.add(geometry);
+        for(const k of Object.keys(geometry.attributes))if(!attributes.some(([name])=>name===k))geometry.deleteAttribute(k);
+        for(const[k,a,array,count,size]of attributes){a.array=array;a.count=count;a.itemSize=size;geometry.setAttribute(k,a);}
+        geometry.setIndex(index);
+        if(index){index.array=indexArray;index.count=indexData.length;index.array.set(indexData);index.needsUpdate=true;}
+      }
+      d._oralWriter=oral;d._updateOralCavity=oralUpdate;
+      if(oral){oral.state=oralState;oral.inputs=oralInputs;}
       for (const [o, p, q, s, visible] of transforms) {
         o.position.copy(p); o.quaternion.copy(q); o.scale.copy(s); o.visible = visible;
       }
@@ -453,6 +718,8 @@ export function createCollision({
         if (g.boundingBox) g.computeBoundingBox();
       }
       for (const [m, fields] of membranes) Object.assign(m, fields);
+      if (oral) oral.state.lastCavAngle = oralAngle;
+      d._poseEvaluation = null;
       restoreRig();
       if (d.rig) d.rig.neckPitchSum = neckPitch;
       d._supportBlend = support; d._supportArrivalRevision = revision;
@@ -462,7 +729,7 @@ export function createCollision({
       d.group.position.add(root.clone().sub(history.position));
       d.group.updateMatrixWorld(true);
     };
-    pendingPoses.set(f, { rollback, snapshotMs: performance.now() - started,
+    pendingPoses.set(f, { rollback, valid, snapshotMs: performance.now() - started,
       snapshotBytes: [...geometries.values()].reduce((n, attributes) =>
         n + attributes.reduce((sum, [, array]) => sum + array.byteLength, 0), 0) });
   };
@@ -669,40 +936,36 @@ export function createCollision({
       for (let gx = x0; gx <= x1; gx++) for (let gz = z0; gz <= z1; gz++) {
         const a = grid.get(key(gx, gz));
         if (!a) continue;
-        let bounds = bucketBounds.get(a);
-        if (!bounds) {
-          bounds = [Infinity, Infinity, Infinity, -Infinity, -Infinity, -Infinity];
-          for (const t of a) {
-            bounds[0] = Math.min(bounds[0], t[0], t[3], t[6]);
-            bounds[1] = Math.min(bounds[1], t[13]);
-            bounds[2] = Math.min(bounds[2], t[2], t[5], t[8]);
-            bounds[3] = Math.max(bounds[3], t[0], t[3], t[6]);
-            bounds[4] = Math.max(bounds[4], t[14]);
-            bounds[5] = Math.max(bounds[5], t[2], t[5], t[8]);
-          }
-          bucketBounds.set(a, bounds);
-        }
-        const dx = Math.max(bounds[0] - p.x, 0, p.x - bounds[3]);
-        const dy = Math.max(bounds[1] - p.y, 0, p.y - bounds[4]);
-        const dz = Math.max(bounds[2] - p.z, 0, p.z - bounds[5]);
-        if (dx * dx + dy * dy + dz * dz >= bd) continue;
-        for (const t of a) {
-          if (onSupport(t, support)) continue;
-          // A triangle can occupy several cells. Visit it once per query.
-          if (t[15] === stamp) continue;
-          t[15] = stamp;
-          // Reject exact bounds before the expensive closest-point calculation.
-          const bx = Math.max(Math.min(t[0],t[3],t[6]) - p.x, 0, p.x - Math.max(t[0],t[3],t[6]));
-          const by = Math.max(t[13] - p.y, 0, p.y - t[14]);
-          const bz = Math.max(Math.min(t[2],t[5],t[8]) - p.z, 0, p.z - Math.max(t[2],t[5],t[8]));
-          if (bx * bx + by * by + bz * bz >= bd) continue;
-          closestOnTri(t, p.x, p.y, p.z, _q);
-          const dx = _q[0] - p.x, dy = _q[1] - p.y, dz = _q[2] - p.z;
-          const d2 = dx * dx + dy * dy + dz * dz;
-          if (d2 < bd) {
-            bd = d2; found = true;
-            _point.set(_q[0], _q[1], _q[2]);
-            _normal.set(t[9], t[10], t[11]);
+        const nodes = bucketBounds.get(a) ?? buildBucketBounds(a);
+        // Preorder ranges retain the original triangle order and strict ties.
+        // An omitted stamp is safe: distance only decreases within this query.
+        for (let n = 0; n < nodes.length;) {
+          const node = nodes[n], bounds = node.bounds;
+          const dx = Math.max(bounds[0] - p.x, 0, p.x - bounds[3]);
+          const dy = Math.max(bounds[1] - p.y, 0, p.y - bounds[4]);
+          const dz = Math.max(bounds[2] - p.z, 0, p.z - bounds[5]);
+          if (dx * dx + dy * dy + dz * dz >= bd) { n = node.next; continue; }
+          n++;
+          if (node.end - node.start > 32) continue;
+          for (let j = node.start; j < node.end; j++) {
+            const t = a[j];
+            if (onSupport(t, support)) continue;
+            // A triangle can occupy several cells. Visit it once per query.
+            if (t[15] === stamp) continue;
+            t[15] = stamp;
+            // Reject exact bounds before the expensive closest-point calculation.
+            const bx = Math.max(Math.min(t[0],t[3],t[6]) - p.x, 0, p.x - Math.max(t[0],t[3],t[6]));
+            const by = Math.max(t[13] - p.y, 0, p.y - t[14]);
+            const bz = Math.max(Math.min(t[2],t[5],t[8]) - p.z, 0, p.z - Math.max(t[2],t[5],t[8]));
+            if (bx * bx + by * by + bz * bz >= bd) continue;
+            closestOnTri(t, p.x, p.y, p.z, _q);
+            const dx = _q[0] - p.x, dy = _q[1] - p.y, dz = _q[2] - p.z;
+            const d2 = dx * dx + dy * dy + dz * dz;
+            if (d2 < bd) {
+              bd = d2; found = true;
+              _point.set(_q[0], _q[1], _q[2]);
+              _normal.set(t[9], t[10], t[11]);
+            }
           }
         }
       }
@@ -710,24 +973,77 @@ export function createCollision({
     return found ? Math.sqrt(bd) : -1;
   };
 
+  // Boolean discovery needs an exact hit, not a minimum or response evidence.
+  const hasSolidWithin = (p, maxDist, support = null) => {
+    const stamp = ++query;
+    const bd = maxDist * maxDist;
+    for (const [grid, size] of maxDist <= 4 ? localGrids : [[cells, cell]]) {
+      const x0 = Math.floor((p.x - maxDist) / size), x1 = Math.floor((p.x + maxDist) / size);
+      const z0 = Math.floor((p.z - maxDist) / size), z1 = Math.floor((p.z + maxDist) / size);
+      for (let gx = x0; gx <= x1; gx++) for (let gz = z0; gz <= z1; gz++) {
+        const a = grid.get(key(gx, gz));
+        if (!a) continue;
+        const nodes = bucketBounds.get(a) ?? buildBucketBounds(a);
+        for (let n = 0; n < nodes.length;) {
+          const node = nodes[n], bounds = node.bounds;
+          const dx = Math.max(bounds[0] - p.x, 0, p.x - bounds[3]);
+          const dy = Math.max(bounds[1] - p.y, 0, p.y - bounds[4]);
+          const dz = Math.max(bounds[2] - p.z, 0, p.z - bounds[5]);
+          if (dx * dx + dy * dy + dz * dz >= bd) { n = node.next; continue; }
+          n++;
+          if (node.end - node.start > 32) continue;
+          for (let j = node.start; j < node.end; j++) {
+            const t = a[j];
+            if (onSupport(t, support)) continue;
+            if (t[15] === stamp) continue;
+            t[15] = stamp;
+            const bx = Math.max(Math.min(t[0],t[3],t[6]) - p.x, 0, p.x - Math.max(t[0],t[3],t[6]));
+            const by = Math.max(t[13] - p.y, 0, p.y - t[14]);
+            const bz = Math.max(Math.min(t[2],t[5],t[8]) - p.z, 0, p.z - Math.max(t[2],t[5],t[8]));
+            if (bx * bx + by * by + bz * bz >= bd) continue;
+            closestOnTri(t, p.x, p.y, p.z, _q);
+            const dx = _q[0] - p.x, dy = _q[1] - p.y, dz = _q[2] - p.z;
+            const d2 = dx * dx + dy * dy + dz * dz;
+            if (d2 < bd) return true;
+          }
+        }
+      }
+    }
+    return false;
+  };
+
   /** +Y ray intersections, one cell and one crossing per shell at shared edges. */
   const insideAbove = (p, spend = null) => {
     // A vertical containment ray needs only triangles under its XZ point.
     const hits = new Map();
-    for (const [grid, size] of localGrids) for (const t of grid.get(key(Math.floor(p.x / size), Math.floor(p.z / size))) ?? []) {
-      if (spend && !spend()) return true; // unresolved containment stays conservative
-      if (t[12] < 0) continue; // an open surface has no contained volume
-      if (Math.abs(t[10]) < 1e-10) continue; // ray parallel to vertical face
-      const y = t[1] - (t[9] * (p.x - t[0]) + t[11] * (p.z - t[2])) / t[10];
-      if (y <= p.y + 1e-7) continue;
-      const e0 = (t[3] - t[0]) * (p.z - t[2]) - (t[5] - t[2]) * (p.x - t[0]);
-      const e1 = (t[6] - t[3]) * (p.z - t[5]) - (t[8] - t[5]) * (p.x - t[3]);
-      const e2 = (t[0] - t[6]) * (p.z - t[8]) - (t[2] - t[8]) * (p.x - t[6]);
-      if ((e0 >= -1e-8 && e1 >= -1e-8 && e2 >= -1e-8) || (e0 <= 1e-8 && e1 <= 1e-8 && e2 <= 1e-8)) {
-        let ys = hits.get(t[12]);
-        if (!ys) { ys = []; hits.set(t[12], ys); }
-        const sign = Math.sign(t[10]);
-        if (!ys.some(v => Math.abs(v.y - y) < 1e-6 && v.sign === sign)) ys.push({ y, sign });
+    for (const [grid, size] of localGrids) {
+      const a = grid.get(key(Math.floor(p.x / size), Math.floor(p.z / size)));
+      if (!a) continue;
+      const nodes = bucketBounds.get(a) ?? buildBucketBounds(a);
+      for (let n = 0; n < nodes.length;) {
+        if (spend && !spend()) return true;
+        const node = nodes[n];
+        // Immutable eligibility belongs to the bucket, not every cover ray.
+        if (!node.ray) { n = node.next; continue; }
+        n++;
+        if (node.end - node.start > 32) continue;
+        for (let j = node.start; j < node.end; j++) {
+          const t = a[j];
+          if (spend && !spend()) return true; // unresolved containment stays conservative
+          if (t[12] < 0) continue; // an open surface has no contained volume
+          if (Math.abs(t[10]) < 1e-10) continue; // ray parallel to vertical face
+          const y = t[1] - (t[9] * (p.x - t[0]) + t[11] * (p.z - t[2])) / t[10];
+          if (y <= p.y + 1e-7) continue;
+          const e0 = (t[3] - t[0]) * (p.z - t[2]) - (t[5] - t[2]) * (p.x - t[0]);
+          const e1 = (t[6] - t[3]) * (p.z - t[5]) - (t[8] - t[5]) * (p.x - t[3]);
+          const e2 = (t[0] - t[6]) * (p.z - t[8]) - (t[2] - t[8]) * (p.x - t[6]);
+          if ((e0 >= -1e-8 && e1 >= -1e-8 && e2 >= -1e-8) || (e0 <= 1e-8 && e1 <= 1e-8 && e2 <= 1e-8)) {
+            let ys = hits.get(t[12]);
+            if (!ys) { ys = []; hits.set(t[12], ys); }
+            const sign = Math.sign(t[10]);
+            if (!ys.some(v => Math.abs(v.y - y) < 1e-6 && v.sign === sign)) ys.push({ y, sign });
+          }
+        }
       }
     }
     // Nonzero winding also handles touching shells welded into one component:
@@ -1205,15 +1521,34 @@ export function createCollision({
       // A closed shell's +Y containment ray is unbounded. Never discharge it
       // using a skin AABB or the finite support's volume.
       for (let x=Math.floor(minX/cell);x<=Math.floor(maxX/cell);x++)
-        for (let z=Math.floor(minZ/cell);z<=Math.floor(maxZ/cell);z++)
-          for (const t of cells.get(key(x,z)) ?? []) {
-            if (t[12]>=0) return true;
-            if (onSupport(t,node.support)) continue;
-            if (t[13]<=maxY && t[14]>=minY &&
-                Math.min(t[0],t[3],t[6])<=maxX && Math.max(t[0],t[3],t[6])>=minX &&
-                Math.min(t[2],t[5],t[8])<=maxZ && Math.max(t[2],t[5],t[8])>=minZ) return true;
-          }
-      if (signedSupport) {
+        for (let z=Math.floor(minZ/cell);z<=Math.floor(maxZ/cell);z++) {
+          const bucket = cells.get(key(x,z));
+          // Preserve the coarse cell's unbounded closed-shell eligibility,
+          // including vertical faces. Only immutable bucket membership is cached.
+          if (bucket && (bucket._candidateHasClosed ??=
+              bucket.some(t => t[12]>=0))) return true;
+        }
+      for (const [grid, size] of localGrids)
+        for (let x=Math.floor(minX/size);x<=Math.floor(maxX/size);x++)
+          for (let z=Math.floor(minZ/size);z<=Math.floor(maxZ/size);z++) {
+            const bucket = grid.get(key(x,z));
+            if (!bucket) continue;
+            const nodes = bucketBounds.get(bucket) ?? buildBucketBounds(bucket);
+            for (let n=0;n<nodes.length;) {
+              const range = nodes[n], b = range.bounds;
+              if (b[0]>maxX || b[3]<minX || b[1]>maxY || b[4]<minY ||
+                  b[2]>maxZ || b[5]<minZ) { n=range.next; continue; }
+              n++;
+              if (range.end-range.start>32) continue;
+              for (let j=range.start;j<range.end;j++) {
+                const t = bucket[j];
+                if (onSupport(t,node.support)) continue;
+                if (t[13]<=maxY && t[14]>=minY &&
+                    Math.min(t[0],t[3],t[6])<=maxX && Math.max(t[0],t[3],t[6])>=minX &&
+                    Math.min(t[2],t[5],t[8])<=maxZ && Math.max(t[2],t[5],t[8])>=minZ) return true;
+              }
+            }
+          }      if (signedSupport) {
         const grid=supportPrismGrid(signedSupport);
         for (let x=Math.floor(minX/cell);x<=Math.floor(maxX/cell);x++)
           for (let z=Math.floor(minZ/cell);z<=Math.floor(maxZ/cell);z++)
@@ -1383,7 +1718,8 @@ export function createCollision({
     node.center ??= new THREE.Vector3();
     node.center.copy(a).add(b).add(c).multiplyScalar(1 / 3);
     node.r = Math.max(node.center.distanceTo(a), node.center.distanceTo(b), node.center.distanceTo(c)) + .03;
-    if (!(split && node.children) && (node.r <= .04 || (split && !split(node)))) {
+    if (!(split && node.children && (recordTriangles || !binary || node.r > .04)) &&
+        (node.r <= .04 || (split && !split(node)))) {
       // Ordinary response queries the complete source range, not these
       // coordinates. Only posed inspection consumes leaf triangle evidence.
       if (split) node.triangle = recordTriangles ? [a.toArray(), b.toArray(), c.toArray()] : true;
@@ -1453,6 +1789,14 @@ export function createCollision({
   const legacyWorldCover = [];
   const protectObject = (group, f, restored = false) => {
     const started = performance.now();
+    const pending=pendingPoses.get(f);
+    if(pending&&!pending.valid()){
+      pendingPoses.delete(f);pending.rollback();
+      const fallback=protectObject(group,f,true);
+      return {...fallback,poseRejected:true,accepted:!fallback.recovering&&!fallback.blocked&&
+        !fallback.solidSweepBlocked&&!fallback.narrowphase?.exhausted&&fallback.accepted!==false};
+    }
+
     const nearSolid = nearest(f.position, 24) >= 0;
     if (!nearSolid && !ground?.near(f.position, 20)) {
       pendingPoses.delete(f);
@@ -1640,6 +1984,12 @@ export function createCollision({
       geometricCoverRefinement || f.perched ?
       (history.proposalTree = coverHierarchy(worldCover.slice(0, coverCount), true, history.proposalTree)) : null;
     const offset = new THREE.Vector3(), point = new THREE.Vector3(), deepest = new THREE.Vector3();
+    const narrowphase = { work: 0, pairs: 0, discharged: 0, exhausted: false, budget: 65536 };
+    const spendNarrowphase = () => {
+      if (narrowphase.work >= narrowphase.budget) { narrowphase.exhausted = true; return false; }
+      narrowphase.work++; return true;
+    };
+    const terrainSweep = {work: 0, discharged: 0, refined: 0, blocked: 0, unresolved: 0, exhausted: false};
     // Fresh ancestry bounds include every padded leaf and both endpoints.
     // Prune only disjoint groups; keep the original leaf order and queries.
     const terrainCandidates = (shift, lift = 0, skin = 0) => tree ? coverLeaves(tree, node =>
@@ -1651,7 +2001,7 @@ export function createCollision({
     const standingCandidates = () => coverLeaves(tree, node => {
       surfaceCenter.copy(node.min).add(node.max).multiplyScalar(.5).add(offset);
       const r = node.min.distanceTo(node.max) * .5 + 1e-7;
-      return nearest(surfaceCenter, r) >= 0;
+      return hasSolidWithin(surfaceCenter, r);
     });
     // Every sphere contains complete posed triangles, not just rig joints or
     // sampled vertices. Query the rendered heightfield under the entire disk.
@@ -1678,13 +2028,19 @@ export function createCollision({
       }
       return depth;
     };
+    let clearSweep;
     const sweptClear = (shift, lift) => {
+      // Only merge a single vertical translation, never reassociate two.
+      const y = shift.y === 0 ? lift : shift.y, extra = shift.y === 0 ? 0 : lift;
+      if (clearSweep && clearSweep[0] === shift.x && clearSweep[1] === y &&
+          clearSweep[2] === shift.z && clearSweep[3] === extra) return true;
       for (const i of terrainCandidates(shift, lift)) {
         const s=worldCover[i], old=s.previous;
         if (!old) continue; // first encounter / explicit arrival is recovery
         point.copy(s.center).add(shift);point.y+=lift;
-        if (!ground.sweep(old.center,old.r,point,s.r)) return false;
+        if (!sweptSourceTerrain(s, old, point, ground, spendNarrowphase, terrainSweep)) return false;
       }
+      clearSweep = [shift.x, y, shift.z, extra];
       return true;
     };
     let terrainLift = 0, blocked = false, recovering = false;
@@ -1729,11 +2085,6 @@ export function createCollision({
     let stanceRetreat = null, signedDirection = null;
     const signedOwner = geometricCoverRefinement && support && f.finiteSupportLanding &&
       f.perched && pendingPoses.has(f) ? signedCoverOwner(worldCover.slice(0, coverCount), support, true) : null;
-    const narrowphase = { work: 0, pairs: 0, discharged: 0, exhausted: false, budget: 65536 };
-    const spendNarrowphase = () => {
-      if (narrowphase.work >= narrowphase.budget) { narrowphase.exhausted = true; return false; }
-      narrowphase.work++; return true;
-    };
     const actorTriangle = new THREE.Triangle(), solidTriangle = new THREE.Triangle();
     let containmentMemo, triangleContactMemo;
     const containedVertex = (mesh, index, v) => {
@@ -1781,16 +2132,33 @@ export function createCollision({
           for (let x = Math.floor(minX/size); x <= Math.floor(maxX/size); x++)
             for (let z = Math.floor(minZ/size); z <= Math.floor(maxZ/size); z++) {
               if (!spendNarrowphase()) return true;
-              for (const t of grid.get(key(x,z)) ?? []) {
-                if (!spendNarrowphase()) return true;
-                if (t[15] === stamp) continue;
-                t[15] = stamp;
-                if (t[13]>maxY || t[14]<minY ||
-                    Math.min(t[0],t[3],t[6])>maxX || Math.max(t[0],t[3],t[6])<minX ||
-                    Math.min(t[2],t[5],t[8])>maxZ || Math.max(t[2],t[5],t[8])<minZ) continue;
-                solidTriangle.a.set(t[0],t[1],t[2]); solidTriangle.b.set(t[3],t[4],t[5]); solidTriangle.c.set(t[6],t[7],t[8]);
-                narrowphase.pairs++;
-                if (trianglesWithinSkin(actorTriangle, solidTriangle, skin)) return true;
+              const bucket = grid.get(key(x,z));
+              if (!bucket) continue;
+              // Reuse bounds already built by ordinary solid queries. A cold
+              // bucket keeps its charged flat scan, not an uncharged build.
+              const nodes = bucketBounds.get(bucket);
+              for (let n = 0; n < (nodes ? nodes.length : 1);) {
+                if (nodes && !spendNarrowphase()) return true;
+                const node = nodes?.[n], bounds = node?.bounds;
+                if (bounds && (bounds[0]>maxX || bounds[3]<minX ||
+                    bounds[1]>maxY || bounds[4]<minY ||
+                    bounds[2]>maxZ || bounds[5]<minZ)) {
+                  n = node.next; continue;
+                }
+                n++;
+                if (node && node.end - node.start > 32) continue;
+                for (let j = node?.start ?? 0; j < (node?.end ?? bucket.length); j++) {
+                  const t = bucket[j];
+                  if (!spendNarrowphase()) return true;
+                  if (t[15] === stamp) continue;
+                  t[15] = stamp;
+                  if (t[13]>maxY || t[14]<minY ||
+                      Math.min(t[0],t[3],t[6])>maxX || Math.max(t[0],t[3],t[6])<minX ||
+                      Math.min(t[2],t[5],t[8])>maxZ || Math.max(t[2],t[5],t[8])<minZ) continue;
+                  solidTriangle.a.set(t[0],t[1],t[2]); solidTriangle.b.set(t[3],t[4],t[5]); solidTriangle.c.set(t[6],t[7],t[8]);
+                  narrowphase.pairs++;
+                  if (trianglesWithinSkin(actorTriangle, solidTriangle, skin)) return true;
+                }
               }
             }
       }
@@ -1934,7 +2302,7 @@ export function createCollision({
     }
     const transaction = pendingPoses.get(f);
     pendingPoses.delete(f);
-    if (transaction && (recovering || solidSweepBlocked)) {
+    if (transaction && (recovering || solidSweepBlocked || f._admitPresentation?.(offset) === false)) {
       // No candidate mesh/cover history has been committed yet. Refit the
       // restored presentation against the same accepted history, including
       // any persistent cover splits (which retain their parent identity).
@@ -1995,9 +2363,22 @@ export function createCollision({
       const fallback = protectObject(group, f, true);
       return { ...fallback, poseRejected: true, candidate: rejected,
         ...(contourRetreat ? {contourRetreat} : {}),
-        accepted: !fallback.recovering, snapshotMs: transaction.snapshotMs,
+        accepted: !fallback.recovering && !fallback.blocked && !fallback.solidSweepBlocked &&
+          !fallback.narrowphase?.exhausted && fallback.accepted !== false, snapshotMs: transaction.snapshotMs,
         snapshotBytes: transaction.snapshotBytes, transactionMs: performance.now() - started };
     }
+    // An established history is not replaced by an unresolved publication.
+    // First posed history still needs explicit caller certification/admission.
+    if (history.historyCounts && (!posedBodies.has(f) || history.covers?.length) &&
+        (recovering || blocked || solidSweepBlocked || narrowphase.exhausted)) {
+      return {ms:performance.now()-started,spheres:coverCount,pushes,bodyPushes,narrowphase,
+        displacement:0,maxRadius,terrainLift,blocked,recovering,solidResidual,
+        solidSweepBlocked,newCoverHistory,accepted:false,poseRejected:false};
+    }
+    if (f._admitPresentation && f._admitPresentation(offset) !== true)
+      return {ms:performance.now()-started,spheres:coverCount,pushes,bodyPushes,narrowphase,
+        displacement:0,maxRadius,terrainLift,blocked,recovering,solidResidual,
+        solidSweepBlocked,newCoverHistory,accepted:false,poseRejected:false};
     f.position.add(offset);
     if (f.state) f.state.altitude = f.position.y;
     group.position.add(offset);
@@ -2046,6 +2427,7 @@ export function createCollision({
       f.verticalSpeed = Math.max(0, f.verticalSpeed);
     }
     return { ms: performance.now() - started, buildMs: built - started, solveMs: performance.now() - built, spheres: coverCount, pushes, bodyPushes, narrowphase, displacement: offset.length(), maxRadius, terrainLift, blocked, recovering, solidResidual,
+      ...(terrainSweep.work || terrainSweep.exhausted ? {terrainSweep} : {}),
       ...(poseTransactions.has(f) ? { accepted: !recovering, poseRejected: false } : {}),
       ...(transaction ? { snapshotMs: transaction.snapshotMs, snapshotBytes: transaction.snapshotBytes } : {}),
       ...(support ? { exactLimbSupport: { normal: support.normal.toArray(), constant: support.constant,
@@ -2184,6 +2566,33 @@ export function createCollision({
     f.input?.manual && f.input.pitch < 0 &&
     contactAdvancement.has(f) && histories.get(f)?.covers);
 
+  // Sufficient source-volume certificate. Existing ordered buckets and terrain
+  // bounds retain complete source coverage; every possible contact is UNKNOWN.
+  const clearSourceBounds = (box, budget) => {
+    const center=box.getCenter(new THREE.Vector3());
+    if (insideAbove(center)) return false;
+    for (const [grid,size] of localGrids)
+      for(let x=Math.floor(box.min.x/size);x<=Math.floor(box.max.x/size);x++)
+        for(let z=Math.floor(box.min.z/size);z<=Math.floor(box.max.z/size);z++){
+          const bucket=grid.get(key(x,z));if(!bucket)continue;
+          const nodes=bucketBounds.get(bucket)??buildBucketBounds(bucket);
+          for(let n=0;n<nodes.length;){
+            if(--budget.left<0)return false;
+            const node=nodes[n],b=node.bounds;
+            if(b[0]>box.max.x||b[3]<box.min.x||b[1]>box.max.y||b[4]<box.min.y||
+               b[2]>box.max.z||b[5]<box.min.z){n=node.next;continue;}
+            n++;if(node.end-node.start>32)continue;
+            for(let j=node.start;j<node.end;j++){
+              if(--budget.left<0)return false;
+              const t=bucket[j];
+              if(t[13]<=box.max.y&&t[14]>=box.min.y&&
+                 Math.min(t[0],t[3],t[6])<=box.max.x&&Math.max(t[0],t[3],t[6])>=box.min.x&&
+                 Math.min(t[2],t[5],t[8])<=box.max.z&&Math.max(t[2],t[5],t[8])>=box.min.z)return false;
+            }
+          }
+        }
+    return true;
+  };
   return {
     // Derive the plane from an actual registered upward triangle, never from
     // an arbitrary caller-provided floor height. Its infinite extension is a
@@ -2263,6 +2672,7 @@ export function createCollision({
     },
     handlesTerrain: f => !!ground && previous.has(f),
     beginStep: f => {
+      if(f._admitPresentation)f._admitPresentation._clearSourceBounds=clearSourceBounds;
       const history = histories.get(f);
       if (history?.position.distanceToSquared(f.position) > 1e-8 ||
           (poseTransactions.has(f) && history?.arrivalRevision !== f.arrivalRevision)) histories.delete(f);

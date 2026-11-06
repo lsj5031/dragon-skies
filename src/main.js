@@ -16,6 +16,7 @@ import { REGIONS, PLACES } from './world/places.js';
 import { createInput } from './dragon/input.js';
 import { createTour } from './tour.js';
 import { createAudio } from './audio.js';
+import { createDragonDisplay } from './dragon/display.js';
 
 const params = new URLSearchParams(location.search);
 const QUALITY = params.get('q') ?? 'high';
@@ -111,7 +112,7 @@ const camRig = {
 
 /** put the cinematic rig straight behind the dragon, no spring travel */
 function snapCamera() {
-  if (!dragon) return;
+  if (!dragon || !dragon.instance._displayState) return;
   subjectCamera?.reset();
   const st = dragon.state;
   const q = new THREE.Quaternion().setFromAxisAngle(Y_AXIS, st.heading ?? 0);
@@ -132,18 +133,19 @@ function updateCamera(dt, dragon) {
   cam.t += dt;
 
   if (cam.mode === 'manual') { subjectCamera?.reset(); return; }
+  if (dragon && !dragon.instance._displayState) return;
 
   if (cam.mode === 'head') {
     subjectCamera?.reset();
     // Close-up on the skull while the animal flies. The rig is locked to the
     // head's own transform, so a banking turn swings the camera with it, and
     // sits in the front hemisphere where the neck and wings can't clip it.
-    const inst = dragon?.instance;
-    if (!inst) return;
+    const group = dragon?.group, head = group?.getObjectByName('head');
+    if (!head) return;
     orbit.enabled = false;
-    inst.group.updateMatrixWorld(true);
-    const gq = inst.headGroup.getWorldQuaternion(new THREE.Quaternion());
-    const hp = inst.headGroup.getWorldPosition(new THREE.Vector3());
+    group.updateMatrixWorld(true);
+    const gq = head.getWorldQuaternion(new THREE.Quaternion());
+    const hp = head.getWorldPosition(new THREE.Vector3());
     const fwd = new THREE.Vector3(0, 0, 1).applyQuaternion(gq);
     const right = new THREE.Vector3(1, 0, 0).applyQuaternion(gq);
     // aim at the middle of the skull, not the joint, or the neck takes the frame
@@ -208,7 +210,7 @@ function updateCamera(dt, dragon) {
   const offset = framing ? new THREE.Vector3(-9, 4.5, -14) : new THREE.Vector3(
     -3.9 + drift * 2.2,
     0.9 + high * 1.3,
-    -Math.max(9.0 + speed * 0.28, dragon?.instance.flight.landing ? 21 : 0)
+    -Math.max(9.0 + speed * 0.28, dragon?.state.landing ? 21 : 0)
   );
   offset.applyQuaternion(q);
   const desired = focus.clone().add(offset);
@@ -228,7 +230,7 @@ function updateCamera(dt, dragon) {
   cam.lookVel.addScaledVector(acc2, dt);
   cam.look.addScaledVector(cam.lookVel, dt);
   // The current posed meshes, not the root or a nominal wingspan, own framing.
-  const bounds = dragon ? new THREE.Box3().setFromObject(dragon.instance.group, true) : null;
+  const bounds = dragon ? new THREE.Box3().setFromObject(dragon.group, true) : null;
   const center = bounds ? bounds.getCenter(new THREE.Vector3()) : focus;
   if (framing) {
     // Keep the animal off the travel corridor without a time-varying orbit.
@@ -254,7 +256,7 @@ function updateCamera(dt, dragon) {
   const roll = dragon ? -dragon.state.roll * 0.08 : 0;
   camera.rotateZ(roll + Math.sin(cam.t * 0.19) * 0.012);
   if (bounds && !bounds.isEmpty()) {
-    if (subjectCamera) subjectCamera.update({ group: dragon.instance.group, bounds, target: cam.look, dt,
+    if (subjectCamera) subjectCamera.update({ group: dragon.group, bounds, target: cam.look, dt,
       roll: roll + Math.sin(cam.t * .19) * .012 });
     else {
     const corners = [];
@@ -320,6 +322,7 @@ let simTime = 0;
 const FIXED = 1 / 120;
 let acc = 0;
 let dragon = null;
+let dragonDisplay = null;
 let actions = null;
 let hud = null;
 let eggs = null;
@@ -341,16 +344,14 @@ function step(dt) {
   map.update(dt);
   marks.update(dt);
   if (dragon) {
-    collision.beginStep(dragon.instance.flight);
-    dragon.update(dt);
-    collision.lastEnvelope = collision.protectObject(dragon.instance.group, dragon.instance.flight);
-    actions?.update(dt, simTime);
+    const displayed = dragonDisplay.step(dt);
+    if (displayed) actions?.update(dt, simTime);
     audio.update(dragon.instance.flight, dragon.instance.controls,
       map.heightAt(dragon.state.position.x, dragon.state.position.z));
     eggs?.update(dt);
     hud?.checkDiscovery(dragon.state.position, eggs?.collected ?? 0);
     hud?.update(dt, dragon.state.position, dragon.state.heading);
-    map.updateShadow?.(dragon);
+    if(dragon.instance._displayLocked)map.updateShadow?.(dragon);
   } else {
     hud?.update(dt, null, 0);
   }
@@ -359,7 +360,7 @@ function step(dt) {
 
 function render() {
   dragonAssetTrial?.update(simTime);
-  if (!coastShadows?.update(camera)) map.updateShadow?.(dragon);
+  if (dragon?.instance._displayLocked && !coastShadows?.update(camera)) map.updateShadow?.(dragon);
   sky.update(0, camera);
   renderer.render(scene, camera);
 }
@@ -453,6 +454,7 @@ addEventListener('keyup', (e) => {
 // ---------------------------------------------------------------- fast travel
 /** Arrive near a canonical landmark, not on a 150m fly-in. */
 function travelTo(place) {
+  if(dragon?.instance._displayLocked)return null; // Explicit rebootstrap, not a cross-world display lease.
   place = PLACES.find(p => p.id === (typeof place === 'string' ? place : place?.id));
   if (!dragon || !place) return null;
   const f = dragon.instance.flight;
@@ -519,6 +521,8 @@ if (params.get('dragon') !== '0') {
     heading: Math.PI,
     headGlb,
   });
+  dragonDisplay = createDragonDisplay({dragon,scene,collision,
+    sources:[marks.group,rocks.mesh,map.terrain.userData.solidAssets?.group],terrain:map.terrain});
   eggs = createEggs({ heightAt: map.heightAt });
   scene.add(eggs.group);
   hud = createHud({ map, regions: REGIONS, places: PLACES, eggs, onTravel: travelTo,
@@ -649,6 +653,7 @@ window.__cam = (pos, look) => {
 };
 /** park the camera at a fixed angle relative to the dragon for inspection */
 window.__view = (which = 'side', dist = 16, fov, upright = false) => {
+  if (dragon && !dragon.instance._displayState) return null;
   const st = dragon ? dragon.state : { position: new THREE.Vector3(), quaternion: new THREE.Quaternion() };
   const offs = {
     side: new THREE.Vector3(dist, dist * 0.16, 0),
@@ -686,15 +691,12 @@ window.__view = (which = 'side', dist = 16, fov, upright = false) => {
   let focus = st.position;
   let rel = null;
   if (frameHead && dragon) {
-    const inst = dragon.instance;
-    const local = inst.rig.j.head.pos;
-    focus = local.clone().applyQuaternion(inst.group.quaternion).add(inst.group.position);
+    focus = dragon.group.getObjectByName('head').getWorldPosition(new THREE.Vector3());
     rel = headViews[which] ?? 'front';
   } else if (frameWing && dragon) {
-    const inst = dragon.instance;
-    const w = inst.rig.j.wings[0];
-    const mid = w.shoulder.clone().add(w.wrist).multiplyScalar(0.35).add(w.fingers[2][3].clone().multiplyScalar(0.30));
-    focus = mid.applyQuaternion(inst.group.quaternion).add(inst.group.position);
+    const wing = new THREE.Box3().setFromObject(dragon.group.getObjectByName('membrane0'), true);
+    wing.expandByObject(dragon.group.getObjectByName('membraneArm0'), true);
+    focus = wing.getCenter(new THREE.Vector3());
     rel = wingViews[which];
   }
   if (frameHead || frameWing) {

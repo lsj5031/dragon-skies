@@ -84,7 +84,10 @@ const appended=String.raw`
  assert.equal(receipts['clear-turn'].response.pushes,0,'Clear turning actor must not gain correction');
  assert.equal(!!receipts['clear-turn'].response.recovering,false,'Clear turn must not enter recovery');
  assert.equal(receipts['clear-fast-lowfps'].response.pushes,0,'Clear fast lowFPS must not gain correction');
- assert.equal(receipts['clear-partial-work'].response.narrowphase.work,13608,'Discriminating completed nonzero work control');
+ // Range rejection changes enumeration cost, not this completed nonzero-work
+ // control: neither zero work nor an unresolved budget is the case under test.
+ const partial=receipts['clear-partial-work'].response.narrowphase;
+ assert(partial.work>0&&partial.work<partial.budget,'Discriminating completed nonzero work control');
  assert.equal(receipts['clear-partial-work'].response.narrowphase.exhausted,false);
  assert.equal(receipts['clear-partial-work'].response.pushes,0);
  assert.equal(receipts['clear-partial-work'].response.recovering,false,'Completed nonzero work must not force recovery');
