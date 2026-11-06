@@ -72,4 +72,51 @@ const terrain = new FlightController({ start: new THREE.Vector3(0, 28, 0),
 assert.equal(terrain.requestLand(), 'landing');
 assert(Math.abs(terrain.landing.y - 16) < 1e-10);
 assert.equal(terrain.requestLand(), 'cancelled', 'second E cancels without moving');
-console.log(JSON.stringify({ passed: true, results }));
+
+// B2308 supplied these controller scalars, not its collision/pose history.
+// Both worlds below are SYNTHETIC, not a replay of that native landing.
+// The downward face is solid from either side but is not a walkable support.
+const retained = { position: [23.813033717661984, 62.50120471900825, 593.4204042322042],
+  heading: 9.700278398066473, pitch: .19108134356568282,
+  roll: .1807509735802412, speed: 11.648898090316711,
+  time: 69.21166666666882, ground: 9.803661360515317,
+  target: [17.284348844114795, 570.3254637944824] };
+const landingCases = [];
+for (const obstructed of [false, true]) {
+  const barrier = plane(retained.ground + 3, 2000);
+  barrier.rotation.z = Math.PI;
+  const c = createCollision({ terrain: plane(retained.ground, 2000),
+    sources: obstructed ? [barrier] : [], radius: 3.4, iterations: 12 });
+  const f = new FlightController({ start: new THREE.Vector3(...retained.position),
+    heading: retained.heading, ground: () => retained.ground, collision: c });
+  Object.assign(f, { t: retained.time, pitch: retained.pitch,
+    roll: retained.roll, speed: retained.speed });
+  assert.equal(f.finiteSupportLanding, false);
+  assert.equal(f.requestLand(), 'landing');
+  assert(Math.hypot(f.landing.x - retained.target[0], f.landing.z - retained.target[1]) < 1e-10,
+    'real requestLand selects the retained XZ target on this synthetic flat world');
+  assert(Math.abs(f.landing.y - retained.ground) < 1e-10,
+    'downward solid is not relabelled as walkable ground');
+  let steps = 0;
+  while (steps < 2401 && f.landing && !f.perched) { f.update(1 / 120); steps++; }
+  const reachedPerch = f.perched;
+  if (obstructed) {
+    assert(!f.perched, 'a solid-blocked approach must not force perch through the admission gate');
+    assert.equal(f.landing, null, 'the existing application timeout cancels the blocked approach');
+    assert.equal(f.mode, 'climb');
+    assert(f.t - retained.time > 20 && f.t - retained.time < 20.02);
+    assert(f.position.y >= retained.ground + 3 + 3.4,
+      'the real solid collision radius still excludes the downward face');
+  } else {
+    assert(f.perched, 'radius3.4 plus .002 does not contradict the unchanged4.8 gate');
+    assert(f.t - retained.time < 20, 'high retained initial altitude alone does not require more time');
+    const before = f.position.clone(), time = f.t;
+    f.takeOff();
+    assert.equal(f.position.distanceTo(before), 0);
+    assert.equal(f.t, time);
+  }
+  landingCases.push({ obstructed, steps, elapsed: f.t - retained.time,
+    root: f.position.toArray(), heading: f.heading, perched: reachedPerch });
+}
+console.log(JSON.stringify({ passed: true, results, landingCases,
+  scope: 'Synthetic production-path landing diagnostics; B2308 cause and native completion remain unknown' }));

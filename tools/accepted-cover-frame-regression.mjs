@@ -44,6 +44,11 @@ function dormant(create) {
   const s = fixture(create, true), rows = [s.step(-24, 4), s.step(24, 6, true, .02), s.step(24, 4)];
   return rows;
 }
+function immediateCrossing(create) {
+  const s = fixture(create, true);
+  s.step(-24, 4); s.step(-24, 4, true, .02);
+  return s.step(24, 4);
+}
 function interleaved(create) {
   const s = fixture(create); s.step(-24, 4);
   const other = {...s.f, position: new T.Vector3(24, 8, 0), state: {}};
@@ -51,18 +56,35 @@ function interleaved(create) {
   return s.step(24, 4);
 }
 const before = await load(baseline), after = await load(source);
-for (const scenario of [hidden, dormant, interleaved]) {
+for (const scenario of [hidden, interleaved]) {
   const expected = scenario(before);
   assert.deepEqual(scenario(after), expected, scenario.name + ' exact response and root');
 }
 assert(hidden(after).response.blocked, 'hidden mesh retains its accepted crossing');
-assert(dormant(after).at(-1).response.blocked, 'reappearing claw descendants retain their last accepted crossing');
+const oldDormant = dormant(before), newDormant = dormant(after);
+const withoutTerrainWork = rows => rows.map(row => {
+  const {terrainSweep, ...response} = row.response;
+  if (terrainSweep) assert(!terrainSweep.exhausted);
+  return {...row, response: {...response, narrowphase: {...response.narrowphase,
+    work: response.narrowphase.work - (terrainSweep?.work ?? 0)}}};
+});
+assert.deepEqual(withoutTerrainWork(newDormant.slice(0, 2)), oldDormant.slice(0, 2),
+  'same physical response with explicitly charged source terrain work');
+assert(newDormant[1].response.terrainSweep.work > 0);
+assert(oldDormant.at(-1).response.blocked, 'baseline uses an obsolete dormant descendant crossing');
+// The immediately accepted tiny claw is already at x=24. Every vertex of its
+// regrowth stays in x=[23.85,24.15], disjoint from the ridge x=[-.1,.1].
+assert(!newDormant.at(-1).response.blocked, 'accepted coarse ownership replaces stale descendant motion');
+assert.deepEqual(newDormant.at(-1).root, [24, 4, 0]);
+assert(immediateCrossing(after).response.blocked, 'a real crossing from the accepted coarse pose remains blocked');
 const sameArena = source.replace('this.arenas = [[], []];', 'this.arenas = Array(2).fill([]);');
 assert.notEqual(sameArena, source);
 assert.notDeepEqual(hidden(await load(sameArena)), hidden(before), 'proposal/accepted arena alias mutant killed');
-const forgetDormant = source.replace('this.legacy.set(source, {center: old.center.clone(), r: old.r});', '// Dropped dormant endpoint.');
-assert.notEqual(forgetDormant, source);
-assert.notDeepEqual(dormant(await load(forgetDormant)), dormant(before), 'current-frontier-only history mutant killed');
+const forgetImmediate = source.replace('get previous() { return this.saved.previous(this.source); }',
+  'get previous() { return undefined; }');
+assert.notEqual(forgetImmediate, source);
+assert.notDeepEqual(immediateCrossing(await load(forgetImmediate)), immediateCrossing(after),
+  'missing immediate accepted endpoint mutant killed');
 const counts = [];
 globalThis.__acceptedFrameProbe = (f, history, covers) => counts.push({...history.historyCounts, covers});
 const clear = fixture(after); clear.step(24, 8); clear.step(24, 8); clear.step(24, 8);
@@ -70,5 +92,6 @@ delete globalThis.__acceptedFrameProbe;
 assert(counts.every(c => c.leafPublications === 0 && c.frames === 2));
 assert(counts.at(-1).replayed === 0, 'clear bounds do not materialize old endpoints');
 assert(counts.at(-1).frozen === 0, 'stable frontier publishes only frame ownership');
-console.log(JSON.stringify({pass: true, exactScenarios: 3, arenaAliasMutantKilled: true,
-  dormantFrontierMutantKilled: true, clear: counts.at(-1)}));
+console.log(JSON.stringify({pass: true, exactScenarios: 2, correctedDormantScenario: true,
+  immediateCrossingBlocked: true, arenaAliasMutantKilled: true,
+  missingImmediateMutantKilled: true, clear: counts.at(-1)}));
