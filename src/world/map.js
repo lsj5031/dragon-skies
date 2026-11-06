@@ -923,6 +923,8 @@ export function createMap({ quality = 'high' } = {}) {
       cg * (0.84 + rng() * 0.32),
       cb * (0.84 + rng() * 0.32),
     );
+    // Break the clone-stamp read: species tints alone still cluster.
+    tint.offsetHSL((rng() - 0.5) * 0.06, (rng() - 0.5) * 0.08, (rng() - 0.5) * 0.10);
 
     v3.set(x, y - 0.30, z);
     treeEuler.set((rng() - 0.5) * 0.14, rng() * Math.PI * 2, (rng() - 0.5) * 0.14);
