@@ -941,6 +941,54 @@ export function createMap({ quality = 'high' } = {}) {
   trees.instanceMatrix.needsUpdate = true;
   if (trees.instanceColor) trees.instanceColor.needsUpdate = true;
   trees.frustumCulled = false;
+
+  // Crown shade: splat the placed crowns into a coarse density grid and darken
+  // the terrain colours underneath. This is baked at load, so the forest floor
+  // gains contact depth with zero per-frame cost.
+  if (placed > 0) {
+    const cell = 4.0;
+    const gw = Math.ceil(w / cell) + 1, gd = Math.ceil(d / cell) + 1;
+    const density = new Float32Array(gw * gd);
+    for (let i = 0; i < placed; i++) {
+      trees.getMatrixAt(i, m4);
+      v3.setFromMatrixPosition(m4);
+      const gx = (v3.x - x0) / cell, gz = (v3.z - z0) / cell;
+      const ix = Math.floor(gx), iz = Math.floor(gz);
+      if (ix < 1 || iz < 1 || ix >= gw - 2 || iz >= gd - 2) continue;
+      const tx = gx - ix, tz = gz - iz;
+      density[iz * gw + ix] += (1 - tx) * (1 - tz);
+      density[iz * gw + ix + 1] += tx * (1 - tz);
+      density[(iz + 1) * gw + ix] += (1 - tx) * tz;
+      density[(iz + 1) * gw + ix + 1] += tx * tz;
+    }
+    const blur = new Float32Array(gw * gd);
+    for (let j = 0; j < gd; j++) {
+      for (let i = 1; i < gw - 1; i++) {
+        blur[j * gw + i] = (density[j * gw + i - 1] + density[j * gw + i] * 2 +
+          density[j * gw + i + 1]) * 0.25;
+      }
+    }
+    for (let j = 1; j < gd - 1; j++) {
+      for (let i = 0; i < gw; i++) {
+        density[j * gw + i] = (blur[(j - 1) * gw + i] + blur[j * gw + i] * 2 +
+          blur[(j + 1) * gw + i]) * 0.25;
+      }
+    }
+    const colorAttr = geo.attributes.color;
+    for (let i = 0; i < colorAttr.count; i++) {
+      const gx = (pos[i * 3] - x0) / cell, gz = (pos[i * 3 + 2] - z0) / cell;
+      const ix = Math.floor(gx), iz = Math.floor(gz);
+      if (ix < 0 || iz < 0 || ix >= gw - 1 || iz >= gd - 1) continue;
+      const tx = gx - ix, tz = gz - iz;
+      const d0 = lerp(lerp(density[iz * gw + ix], density[iz * gw + ix + 1], tx),
+        lerp(density[(iz + 1) * gw + ix], density[(iz + 1) * gw + ix + 1], tx), tz);
+      const shade = 1 - 0.24 * smoothstep(0.3, 2.2, d0);
+      colorAttr.setXYZ(i, colorAttr.getX(i) * shade, colorAttr.getY(i) * shade,
+        colorAttr.getZ(i) * shade);
+    }
+    colorAttr.needsUpdate = true;
+  }
+
   group.add(trees);
 
   // ---- scattered rock outcrops: stratified geological crags with basal talus
