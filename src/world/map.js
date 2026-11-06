@@ -1270,6 +1270,41 @@ export function createMap({ quality = 'high' } = {}) {
   rocks.frustumCulled = false;
   group.add(rocks);
 
+  // ---- outcrop contact: a soft, mineral apron under each crag so it sits in
+  // the ground instead of on the grass. The shadow map supplies the hard cast
+  // shadow; this supplies the soft seating the shadow cannot, and it is baked
+  // into the terrain colour at load, so it costs nothing per frame.
+  {
+    const contactAttr = geo.attributes.color;
+    const vCount = contactAttr.count;
+    const rockPos = new THREE.Vector3();
+    const rockScale = new THREE.Vector3();
+    for (let i = 0; i < rp; i++) {
+      rocks.getMatrixAt(i, m4);
+      m4.decompose(rockPos, q, rockScale);
+      const r = Math.max(2.4, rockScale.x * 2.6);
+      const x0r = rockPos.x - r, x1r = rockPos.x + r;
+      const z0r = rockPos.z - r, z1r = rockPos.z + r;
+      const r2 = r * r;
+      for (let v = 0; v < vCount; v++) {
+        const px = pos[v * 3], pz = pos[v * 3 + 2];
+        if (px < x0r || px > x1r || pz < z0r || pz > z1r) continue;
+        const dx = px - rockPos.x, dz = pz - rockPos.z;
+        const d2 = dx * dx + dz * dz;
+        if (d2 > r2) continue;
+        const f = 1 - Math.sqrt(d2) / r;
+        const fall = f * f * (3 - 2 * f);
+        const k = 1 - 0.30 * fall;
+        // Slightly cooler than the grass, like weathered grit washed downhill.
+        contactAttr.setXYZ(v,
+          contactAttr.getX(v) * k * (1 + 0.02 * fall),
+          contactAttr.getY(v) * k * (1 - 0.03 * fall),
+          contactAttr.getZ(v) * k * (1 - 0.08 * fall));
+      }
+    }
+    contactAttr.needsUpdate = true;
+  }
+
   // ---- soft terrain-draped ground contact shadow for the hero dragon -----
   const shSeg = 8;
   const shadowGeo = new THREE.PlaneGeometry(1, 1, shSeg, shSeg);
