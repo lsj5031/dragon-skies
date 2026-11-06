@@ -1,5 +1,28 @@
 # Handoff — Dragon Skies
 
+## Groundshadow46, 2026-11-01
+
+- New default-off dev entry/instance owner only. Existing atrium shadow-pass
+  bias ablation, no light/geometry/pose/material/map-size edits. Exact base
+  `5994019f405f9b9540ca4783b9fda095c30fd065`; changes left uncommitted.
+- Natural exactpaw45 landing, actual authored Sponza floor: four feet remain
+  exactly 15 mm, full geometry/light/time/camera parity, before/after originals
+  and byte-identical disabled restoration. Root 1.253004 m still **FAIL 3.39 m**.
+- Reducing the old 43.92 mm depth / 35 mm normal offsets to 1 mm each produces
+  only a subtle visual difference. Coarse 112 mm shadow texels, curled feet
+  and weak support read remain. **Not accepted as grounded-read or CG quality.**
+- Cost unchanged: 2048² map, 359 calls / 3,343,936 rendered triangles.
+  Headless SwiftShader is not GPU/FPS evidence. No public promotion.
+- New focused lifecycle/integrity checks, real WebGL loss/fallback checks and
+  production build pass; existing large-chunk warning remains. Initial eager
+  exact-entry failure is retained. Owned actual listener PID15955 was stopped;
+  lsof confirms port5291 empty. First original: 158.164s from first tool log.
+- Full commands, image critique, source/evidence isolation and limits:
+  `tools/groundshadow46.md`. Original evidence:
+  `/Users/liu/Code/.task-runs/wingsoffire-cg-20261031/B/groundshadow46`.
+- All old source, assertions, assets and negatives remain unchanged/open.
+  Parent replay results are preserved, not claimed as rerun here.
+
 _Last updated: 2026-10-30_
 
 ## Dragon33: high-detail acquired static sculpture, research only
