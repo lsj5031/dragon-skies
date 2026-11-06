@@ -69,6 +69,9 @@ sun.shadow.camera.near = 20;
 sun.shadow.camera.far = 900;
 sun.shadow.bias = -0.0004;
 sun.shadow.normalBias = 0.06;
+// Changing the ortho bounds does not rebuild the projection; without this the
+// camera stays at three's default ±5 m box and the shadow map draws nothing.
+sun.shadow.camera.updateProjectionMatrix();
 scene.add(sun);
 scene.add(sun.target);
 
