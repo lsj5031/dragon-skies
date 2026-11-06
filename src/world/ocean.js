@@ -175,6 +175,14 @@ export function createOcean({ size = 5200, segments = 420, sunDir, center = new 
         // White belongs to coherent elevated wave crests, not every ripple.
         col = mix(col, uFoam, crest * 0.55 * (1.0 - coast * 0.85));
 
+        // ---- shoreline wash: at a grazing beach angle the depth band is
+        // thinner than a pixel, so widen it by the screen-space derivative.
+        float washW = clamp(fwidth(depth) * 2.5, 2.4, 9.0);
+        float wash = (1.0 - smoothstep(0.0, washW, depth)) * inMap;
+        float washBreak = smoothstep(0.18, 0.82,
+          fbm(vWorld.xz * 0.55 + vec2(uTime * 0.35, -uTime * 0.22)));
+        col = mix(col, uFoam, wash * (0.42 + 0.30 * washBreak));
+
         // ---- haze into the horizon
         col = mix(col, uSeaHaze, smoothstep(900.0, 2400.0, dist) * 0.55);
         col = mix(col, uHaze, smoothstep(1500.0, 3400.0, dist) * 0.95);
