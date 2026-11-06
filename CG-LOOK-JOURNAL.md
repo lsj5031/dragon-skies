@@ -33,6 +33,7 @@ frame time below the 20 fps floor.
 | 49 | `1751cbe` | stand-scale age field: mature stands taller, emergents punched through, young growth low | accepted |
 | 50 | — | ocean shelf gradient + broad sun sheen | rejected: sun elevation is 14–19°, camera looks down, so no glitter path can exist in frame; shelf only a few metres deep |
 | 51 | — | depth-based contact AO in the grade pass (16 taps, no extra scene render) | rejected: 0.42 invisible (≤ 1,211 px > 24); 1.1 darkens the whole frame and halos trunks |
+| 52 | `de9a34d` | baked mineral-contact aprons under outcrops, written into terrain colour at load | accepted: 30,060 / 6,100 / 41,331 / 541 px > 24; bench 41.7 ms, 396 calls, 6,317,648 tris |
 
 ## Findings
 
@@ -45,7 +46,12 @@ frame time below the 20 fps floor.
   the whole frame and haloed trunks. Every pixel has depth variation and the
   term has no normal to separate contact from slope, so it fails in both
   directions. three's `SSAOPass` would re-render the scene twice and cannot fit
-  the frame budget; contact AO needs normals or a load-time prop bake.
+  the frame budget.
+- **Baked contact works where screen-space AO did not.** Pass 52 writes the
+  apron into terrain colour at load, so it is free per frame, has no depth
+  noise to fight, and its radius is in metres rather than pixels — which is
+  why it clears the visibility bar at 96 m. Anything contact-shaped should be
+  baked, not post-processed.
 - **Sun geometry is fixed and low** (`SUN_DIR` in `main.js` is
   `(-0.78, 0.30, 0.42)`, ~19°; the palette copy is ~14°). A water sun path
   cannot be captured with a downward camera; ocean shots need a horizon
@@ -71,8 +77,9 @@ materials, contact AO and atmospheric separation, not more tree parameters.
 
 ## Next
 
-1. Contact AO from normals or a load-time prop-contact bake; depth-only AO
-   rejected.
+1. Extend the baked contact apron to deadwood and to the stream-side boulders
+   served from the sealed root (needs their positions handed to the bake);
+   depth-only AO rejected.
 2. Post grade: glint bloom, contrast curve, slight hero DOF.
 3. Terrain detail from the CC0 maps already bundled (triplanar, like the
    ground-material trial).
