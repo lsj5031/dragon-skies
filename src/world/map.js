@@ -524,7 +524,7 @@ export function createMap({ quality = 'high' } = {}) {
   });
   // One world-meter bank material, not more smoothing or uniform grain.
   // Share the settled CC0 rock textures; leave inland lighting untouched.
-  terrainMat.customProgramCacheKey = () => 'terrain-bank-pbr-v6';
+  terrainMat.customProgramCacheKey = () => 'terrain-bank-pbr-v7';
   const bankTextures = getRockPbrTextures();
   terrainMat.onBeforeCompile = (shader) => {
     shader.uniforms.uBankTexture = { value: bankTextures.diffuse };
@@ -614,6 +614,24 @@ export function createMap({ quality = 'high' } = {}) {
         diffuseColor.rgb *= mix(mix(oldDamp, shoreDamp, vShoreContact),
           vec3(1.0 - bankWet * 0.50), bank);
         diffuseColor.rgb *= mix(vec3(1.0), vec3(0.60, 0.66, 0.69), sandWet * 0.80);
+        // Inland ground detail: the meadow read as one flat green plane. Sample
+        // the same settled CC0 rock maps the bank uses, at two world scales, for
+        // mineral grain and dry vegetation patches. Fade out on the beach, the
+        // wet tide strip, cliffs, and the western cove the bank already owns.
+        float inland = smoothstep(3.2, 8.5, vWPos.y) * (1.0 - bank) * (1.0 - sandWet)
+          * (1.0 - smoothstep(0.24, 0.52, steep));
+        if (inland > 0.001) {
+          float patchField = dot(texture2D(uBankTexture, q * 0.0068 + vec2(0.37, 0.11)).rgb,
+            vec3(0.299, 0.587, 0.114));
+          float soil = dot(texture2D(uBankTexture, q * 0.034 + vec2(0.71, 0.23)).rgb,
+            vec3(0.299, 0.587, 0.114));
+          float dry = smoothstep(0.46, 0.64, patchField);
+          // Rainforest floor: darker olive patches, not straw. Keeps the green
+          // dominant while breaking the uniform saturation.
+          vec3 patchGround = diffuseColor.rgb * vec3(1.04, 0.93, 0.74) * 0.82;
+          diffuseColor.rgb = mix(diffuseColor.rgb, patchGround, dry * inland * 0.55);
+          diffuseColor.rgb *= 1.0 + (soil - 0.5) * 0.24 * inland;
+        }
         // Warm golden sunlight grazing on upper slopes, cooler ambient shadow in deep valleys
         float alt = smoothstep(-8.0, 155.0, vWPos.y);
         diffuseColor.rgb *= vec3(0.945 + alt * 0.075, 0.950 + alt * 0.055, 0.965 + alt * 0.030);
