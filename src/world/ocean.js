@@ -149,7 +149,7 @@ export function createOcean({ size = 5200, segments = 420, sunDir, center = new 
         float depth = max(0.0, vWorld.y - groundY);
         float coast = (1.0 - smoothstep(1.5, 17.0, depth)) * inMap;
         float crestMod = vCrest + (swellN - 0.48) * 1.35 + chop * 0.35;
-        vec3 col = mix(uDeep, uMid, smoothstep(-1.75, 0.85, crestMod));
+        vec3 col = mix(uDeep, uMid, smoothstep(-2.10, 0.55, crestMod));
         float shallowMix = smoothstep(0.78, 2.25, crestMod) * 0.26;
         col = mix(col, uShallow, clamp(shallowMix, 0.0, 0.72));
         // Muted green shallows and a dark wet contact, never a white skirt.
