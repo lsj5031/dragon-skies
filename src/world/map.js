@@ -1084,6 +1084,82 @@ export function createMap({ quality = 'high' } = {}) {
   broadleaf.frustumCulled = false;
   group.add(broadleaf);
 
+  // ---- fallen deadwood: pale broken trunks on the forest floor, the detail
+  // that makes a canopy read as a place something happened in.
+  const logsGeo = (() => {
+    const bark = (g, r, gg, b) => {
+      const p = g.attributes.position;
+      const cols = new Float32Array(p.count * 3);
+      for (let i = 0; i < p.count; i++) {
+        const s = 0.78 + 0.26 * clamp((p.getY(i) - 0.1) / 1.0, 0, 1);
+        cols[i * 3] = r * s; cols[i * 3 + 1] = gg * s; cols[i * 3 + 2] = b * s;
+      }
+      g.setAttribute('color', new THREE.BufferAttribute(cols, 3));
+    };
+    const parts = [];
+    const body = new THREE.CylinderGeometry(0.26, 0.46, 7.4, 8, 3);
+    body.rotateZ(Math.PI / 2);
+    body.translate(0, 0.46, 0);
+    bark(body, 0.34, 0.27, 0.21);
+    parts.push(body);
+    for (const [bx, by, bz, tilt, len, yaw] of [
+      [1.6, 1.1, 0.5, 0.22, 1.3, 0.5],
+      [-1.9, 0.8, -0.3, -0.35, 1.1, 2.2],
+      [0.7, 0.7, -1.0, 0.10, 0.9, -1.0],
+    ]) {
+      const g = new THREE.CylinderGeometry(0.07, 0.13, len, 6, 2);
+      g.translate(0, len * 0.5, 0);
+      g.rotateZ(tilt);
+      g.rotateY(yaw);
+      g.translate(bx, by, bz);
+      bark(g, 0.38, 0.30, 0.23);
+      parts.push(g);
+    }
+    const merged = mergeGeometries(parts);
+    for (const g of parts) g.dispose();
+    merged.computeVertexNormals();
+    return merged;
+  })();
+  const logCount = quality === 'low' ? 18 : 45;
+  const fallen = new THREE.InstancedMesh(logsGeo, new THREE.MeshStandardMaterial({
+    vertexColors: true, roughness: 0.95, metalness: 0, flatShading: true,
+  }), logCount);
+  fallen.name = 'deadwood';
+  fallen.castShadow = true;
+  fallen.receiveShadow = true;
+  const lrng = mulberry(509);
+  const lEuler = new THREE.Euler();
+  const logTint = new THREE.Color();
+  let lp = 0, la = 0;
+  while (lp < logCount && la < logCount * 40) {
+    la++;
+    const x = x0 + lrng() * w;
+    const z = z0 + lrng() * d;
+    const y = heightAt(x, z);
+    // The open coastal meadow, where the floor is visible from the air, not
+    // under the canopy where a trunk-length log disappears among shadows.
+    if (y < 5.0 || y > 13.0) continue;
+    if (slopeAt(x, z) > 0.30) continue;
+    if (sandAt(x, z) > 0.50) continue;
+    if (riverDistance(x, z).d < 10) continue;
+    if (isNearPlace(x, z, 6)) continue;
+    if (fbm(x * 0.023, z * 0.023, 3) < 0.40) continue;
+    const s = 1.60 + lrng() * 0.80;
+    v3.set(x, y - 0.16, z);
+    q.setFromEuler(lEuler.set((lrng() - 0.5) * 0.05, lrng() * Math.PI * 2, (lrng() - 0.5) * 0.05));
+    s3.set(s, s * (0.88 + lrng() * 0.24), s);
+    m4.compose(v3, q, s3);
+    fallen.setMatrixAt(lp, m4);
+    logTint.setScalar(0.86 + lrng() * 0.30);
+    fallen.setColorAt(lp, logTint);
+    lp++;
+  }
+  fallen.count = lp;
+  fallen.instanceMatrix.needsUpdate = true;
+  if (fallen.instanceColor) fallen.instanceColor.needsUpdate = true;
+  fallen.frustumCulled = false;
+  group.add(fallen);
+
   // ---- scattered rock outcrops: stratified geological crags with basal talus
   const rockCount = quality === 'low' ? 45 : 100;
   const rockGeo = (() => {
@@ -1238,7 +1314,7 @@ export function createMap({ quality = 'high' } = {}) {
     // The scan loader compacts the tree buffer once it settles. Flag shadow
     // participation afterwards, on the settled buffer, not before it is replaced.
     coast.ready.then(() => {
-      for (const mesh of [trees, rocks, broadleaf]) {
+      for (const mesh of [trees, rocks, broadleaf, fallen]) {
         mesh.castShadow = true; mesh.receiveShadow = true;
         mesh.computeBoundingSphere();
       }
