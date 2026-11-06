@@ -389,7 +389,12 @@ export function createMap({ quality = 'high' } = {}) {
       const slope = Math.min(1, (Math.abs(heightAt(x + 2, z) - heightAt(x - 2, z)) +
         Math.abs(heightAt(x, z + 2) - heightAt(x, z - 2))) / 8);
       paint(x, z, y, slope, tmpC);
-      col[k * 3] = tmpC.r; col[k * 3 + 1] = tmpC.g; col[k * 3 + 2] = tmpC.b;
+      // Two scales of grain: the painted field alone is a smooth plastic sheet.
+      const grain = 0.90 + 0.18 * fbm(x * 0.34, z * 0.34, 2)
+        + 0.06 * fbm(x * 1.9, z * 1.9, 1);
+      col[k * 3] = tmpC.r * grain;
+      col[k * 3 + 1] = tmpC.g * grain;
+      col[k * 3 + 2] = tmpC.b * grain;
     }
   }
   // Retain the original smooth normal field. Recomputing area-weighted normals
