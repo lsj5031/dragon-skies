@@ -34,8 +34,77 @@ function sourceTerrainDepth(spheres, matrix, ground, shift) {
   return depth;
 }
 
-// Ordinary acceptance transfers an already-built world arena. A frame owns
-// pre-correction coordinates; only queried endpoints replay its exact offset.
+const sourcePoses = new WeakMap();
+const sourcePose = (p, idx) => {
+  const data = p.data ?? p, old = sourcePoses.get(p);
+  if (old && old.version === data.version && old.input === data.array &&
+      old.count === p.count && old.index === idx && old.indexVersion === idx?.version &&
+      old.indexInput === idx?.array && old.indexCount === idx?.count) return old;
+  const positions = new Float64Array(p.count * 3);
+  for (let i = 0; i < p.count; i++) {
+    positions[i*3] = p.getX(i); positions[i*3+1] = p.getY(i); positions[i*3+2] = p.getZ(i);
+  }
+  const indices = idx ? Uint32Array.from({length: idx.count}, (_, i) => idx.getX(i)) : null;
+  const pose = {positions, indices, version: data.version, input: data.array, count: p.count,
+    index: idx, indexVersion: idx?.version, indexInput: idx?.array, indexCount: idx?.count};
+  sourcePoses.set(p, pose); return pose;
+};
+const materializeCover = record => {
+  const frame = record.frame, source = record.source;
+  const fill = (node, a, b, c) => {
+    const index = frame.indices.get(node);
+    if (index === undefined) return false;
+    const world = frame.worlds[index];
+    if (!world._centerReady) {
+      world._center ??= new THREE.Vector3();
+      world._center.copy(a).add(b).add(c).multiplyScalar(1 / 3).applyMatrix4(frame.matrix);
+      world._centerReady = true; frame.materialized++;
+    }
+    return true;
+  };
+  if (!frame.accepted || !source.terrainOwner) {
+    const point = record._center ??= new THREE.Vector3();
+    if (!frame.accepted || source.start === undefined) point.copy(source.center);
+    else {
+      point.set(0, 0, 0);
+      for (let i = source.start; i < source.end; i++) {
+        const v = (frame.pose.indices ? frame.pose.indices[i] : i) * 3;
+        point.x += frame.pose.positions[v]; point.y += frame.pose.positions[v+1]; point.z += frame.pose.positions[v+2];
+      }
+      point.multiplyScalar(1 / (source.end-source.start));
+    }
+    point.applyMatrix4(frame.matrix);
+    record._centerReady = true; frame.materialized++; return;
+  }
+  const owner = source.terrainOwner, root = owner.tight ?? owner;
+  const pose = frame.groups?.get(owner)?.pose ?? frame.pose, start = owner.start ?? owner.coverStart;
+  const vertices = [0, 1, 2].map(i => {
+    const v = (pose.indices ? pose.indices[start+i] : start+i) * 3;
+    return new THREE.Vector3().fromArray(pose.positions, v);
+  });
+  const scratch = [];
+  const visit = (node, a, b, c, depth) => {
+    if (fill(node, a, b, c)) return;
+    const mids = scratch[depth] ??= [new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3()];
+    if (owner.tight) {
+      const u = node.edge === 0 ? a : node.edge === 1 ? b : c,
+        v = node.edge === 0 ? b : node.edge === 1 ? c : a,
+        w = node.edge === 0 ? c : node.edge === 1 ? a : b,
+        mid = mids[0].copy(u).add(v).multiplyScalar(.5);
+      visit(node.children[0], u, mid, w, depth+1);
+      visit(node.children[1], mid, v, w, depth+1);
+    } else {
+      const ab = mids[0].copy(a).add(b).multiplyScalar(.5),
+        bc = mids[1].copy(b).add(c).multiplyScalar(.5),
+        ca = mids[2].copy(c).add(a).multiplyScalar(.5);
+      visit(node.children[0], a, ab, ca, depth+1); visit(node.children[1], ab, b, bc, depth+1);
+      visit(node.children[2], ca, bc, c, depth+1); visit(node.children[3], ab, bc, ca, depth+1);
+    }
+  };
+  visit(root, ...vertices, 0);
+};
+// Accepted geometry generations and frontier identities own deferred centers.
+// Exact midpoint replay is needed only when a previously clear owner is queried.
 class AcceptedCoverFrame {
   constructor(legacy) {
     this.legacy = legacy; this.frame = null; this.replayed = 0;
@@ -70,6 +139,7 @@ class AcceptedCoverFrame {
       frozen++;
     }
     this.frame = frame;
+    frame.accepted = true;
     this.arenaIndex ^= 1;
     return frozen;
   }
@@ -83,6 +153,10 @@ class AcceptedCoverFrame {
   }
 }
 const acceptedCoverPrototype = {
+  get center() {
+    if (!this._centerReady) materializeCover(this);
+    return this._center;
+  },
   get previous() { return this.saved.previous(this.source); }
 };
 
@@ -1000,6 +1074,8 @@ export function createCollision({
     saved.groupArenas ??= [[], []];
     const arena = saved.groupArenas[saved.arenaIndex], groups = [];
     frame.groups = new Map();
+    const matrix = frame.matrix;
+    const point = new THREE.Vector3();
     let group;
     for (let i = start; i < end; i++) {
       const s = covers[i], owner = s.source.terrainOwner ?? s.source;
@@ -1012,23 +1088,41 @@ export function createCollision({
         group.owner = owner; group.start = i; group.localStart = i - start;
         group.old = saved.frame?.groups?.get(owner);
         group.stable = !!group.old; group.expanded = false;
+        const root = s.source.terrainOwner ? owner.tight ?? owner : owner;
+        const branch = !!s.source.terrainOwner && root.terrainLeaf === false;
+        group.pose = root.coverPose ?? frame.pose;
         group.currentMin.set(Infinity, Infinity, Infinity);
         group.currentMax.set(-Infinity, -Infinity, -Infinity);
+        group.radius = 0;
+        if (branch) {
+          // Every midpoint center remains in the original triangle's convex
+          // hull. Bound that hull before constructing any world leaf center.
+          const pose = group.pose, first = owner.start ?? owner.coverStart;
+          for (let k = 0; k < 3; k++) {
+            const v = (pose.indices ? pose.indices[first+k] : first+k) * 3;
+            point.fromArray(pose.positions, v).applyMatrix4(matrix);
+            group.currentMin.min(point); group.currentMax.max(point);
+          }
+        } else {
+          point.copy(root.center).applyMatrix4(matrix);
+          group.currentMin.copy(point); group.currentMax.copy(point);
+          // Singleton bounds already computed this exact center. Transfer it,
+          // including unversioned coarse refits, rather than reconstruct later.
+          s._center ??= new THREE.Vector3(); s._center.copy(point);
+          s._centerReady = true; frame.materialized++;
+        }
         groups.push(group); frame.groups.set(owner, group);
       }
       const oldIndex = group.old?.localStart + i - group.start;
       if (group.stable && saved.frame.sources[oldIndex] !== s.source) group.stable = false;
       group.end = i + 1;
-      const p = s.center, r = s.r + .002;
-      group.currentMin.x = Math.min(group.currentMin.x, p.x-r);
-      group.currentMin.y = Math.min(group.currentMin.y, p.y-r);
-      group.currentMin.z = Math.min(group.currentMin.z, p.z-r);
-      group.currentMax.x = Math.max(group.currentMax.x, p.x+r);
-      group.currentMax.y = Math.max(group.currentMax.y, p.y+r);
-      group.currentMax.z = Math.max(group.currentMax.z, p.z+r);
+      group.radius = Math.max(group.radius, s.r);
     }
     arena.length = groups.length;
     for (const node of groups) {
+      const margin = .002 + 1e-7 + 16*Number.EPSILON*Math.max(1,
+        node.currentMin.manhattanLength(), node.currentMax.manhattanLength(), node.radius);
+      node.currentMin.addScalar(-node.radius-margin); node.currentMax.addScalar(node.radius+margin);
       node.min.copy(node.currentMin); node.max.copy(node.currentMax);
       if (terrainBounds) {
         terrainBounds.min.min(node.currentMin); terrainBounds.max.max(node.currentMax);
@@ -1347,6 +1441,7 @@ export function createCollision({
       }
       const vertices=[0,1,2].map(k=>new THREE.Vector3().fromBufferAttribute(p,idx?idx.getX(node.start+k):node.start+k));
       node.tight ??= {parent:node};
+      node.tight.coverPose = sourcePose(p, idx);
       const refined=[];
       tightContactTriangle(...vertices,node.tight,refined,geometrySplit,true,recordTriangles);
       for(const child of refined){child.start=node.start;child.end=node.end;child.terrainOwner=node;leaves.push(child);}
@@ -1418,6 +1513,8 @@ export function createCollision({
             b.fromBufferAttribute(p, idx ? idx.getX(i+1) : i+1);
             c.fromBufferAttribute(p, idx ? idx.getX(i+2) : i+2);
             const first = cached.spheres.length;
+            const root = cached.nodes[i] ??= {};
+            root.coverStart = i; root.coverPose = sourcePose(p, idx);
             tightContactTriangle(a, b, c, cached.nodes[i] ??= {}, cached.spheres,
               geometricCoverRefinement ? () => true : null);
             for (let j = first; j < cached.spheres.length; j++) {
@@ -1486,6 +1583,8 @@ export function createCollision({
         const old = saved.frame;
         frame = {worlds: saved.arenas[saved.arenaIndex], start: 0, sources: old?.sources,
           indices: old?.indices, changed: !old || old.sources.length !== cached.spheres.length};
+        frame.matrix = o.matrixWorld.clone(); frame.scale = scale; frame.materialized = 0;
+        frame.accepted = false; frame.pose = sourcePose(p, idx);
         if (frame.changed) {
           frame.sources = cached.spheres.slice();
           frame.indices = new Map(frame.sources.map((source, i) => [source, i]));
@@ -1500,11 +1599,12 @@ export function createCollision({
         }
         const world = compactHistory ?
           (frame.worlds[localIndex] ??= Object.assign(Object.create(acceptedCoverPrototype),
-            {center: new THREE.Vector3(), r: 0})) :
+            {_center: null, r: 0})) :
           (worldCover[coverCount] ??= {center: new THREE.Vector3(), r: 0});
         worldCover[coverCount] = world;
         localIndex++;
         world._acceptedApplied = false;
+        world._centerReady = false; world.frame = frame;
         world.saved = saved;
         world.meshName = o.name;
         world.mesh = o;
@@ -1516,7 +1616,8 @@ export function createCollision({
           world.previous = saved.get(s);
           for (let parent=s.parent; !world.previous && parent; parent=parent.parent) world.previous=saved.get(parent);
         }
-        world.center.copy(s.center).applyMatrix4(o.matrixWorld);
+        if (!compactHistory) world.center.copy(s.center).applyMatrix4(o.matrixWorld);
+        else if (!sourceGroups) materializeCover(world);
         world.r = s.r * scale;
         if (terrainBounds && !sourceGroups) {
           terrainBounds.min.x = Math.min(terrainBounds.min.x, world.center.x-world.r);
@@ -1926,6 +2027,7 @@ export function createCollision({
       groups: acceptedFrames.reduce((sum, entry) => sum + (entry.frame.groups?.size ?? 0), 0),
       rootGroups: sourceGroups?.length ?? 0, hierarchyLeaves: sourceGroups ? tree.expandedLeaves : coverCount,
       expandedGroups: sourceGroups ? tree.expandedGroups : 0};
+    history.historyCounts.materializedCurrent = acceptedFrames.reduce((sum, entry) => sum + entry.frame.materialized, 0);
     history.position.copy(f.position);
     history.support = support;
     history.limbMinimum = limbMinimum + (support ? support.normal.dot(offset) : 0);
