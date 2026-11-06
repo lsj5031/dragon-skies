@@ -19,8 +19,11 @@ frame time below the 20 fps floor.
   acceptance floor ~20 fps / ~50 ms median. Baseline is 41.6 ms, 396 calls,
   6,317,648 tris.
 - Ship: commit on the branch, fast-forward `main`, `npm run build`, confirm
-  annotated tag `1.0` still points at `c0d51f39…`, and keep both worktrees
-  clean apart from the `node_modules` symlink.
+  the annotated tag `1.0` still points at `c0d51f39…`, keep both worktrees
+  clean apart from the `node_modules` symlink, push `main`, then
+  `cf build` + `cf deploy --prebuilt` for the `dragon-skies` Worker.
+- Hashes for passes 45–52 predate the 7 Nov LFS rewrite and name the
+  pre-rewrite objects; pass 53 onward use current hashes.
 
 ## Pass ledger
 
@@ -34,6 +37,7 @@ frame time below the 20 fps floor.
 | 50 | — | ocean shelf gradient + broad sun sheen | rejected: sun elevation is 14–19°, camera looks down, so no glitter path can exist in frame; shelf only a few metres deep |
 | 51 | — | depth-based contact AO in the grade pass (16 taps, no extra scene render) | rejected: 0.42 invisible (≤ 1,211 px > 24); 1.1 darkens the whole frame and halos trunks |
 | 52 | `de9a34d` | baked mineral-contact aprons under outcrops, written into terrain colour at load | accepted: 30,060 / 6,100 / 41,331 / 541 px > 24; bench 41.7 ms, 396 calls, 6,317,648 tris |
+| 53 | `f4a9d4c` | inland ground material: two-scale CC0 soil/dry-patch detail in the terrain shader, masked off beach, tide, cliffs and bank | accepted: 30,557 / 6,138 / 41,542 / 540 px > 24; bench 41.6 ms, 396 calls, 6,317,648 tris |
 
 ## Findings
 
@@ -52,6 +56,9 @@ frame time below the 20 fps floor.
   noise to fight, and its radius is in metres rather than pixels — which is
   why it clears the visibility bar at 96 m. Anything contact-shaped should be
   baked, not post-processed.
+- **Ground detail reads only where the floor is open.** Pass 53 moved 30–42k
+  px > 24 in the coastal meadow shots but only 540 in the woodland wide, where
+  canopy covers the floor. Judge ground-material passes on `01`/`03`.
 - **Sun geometry is fixed and low** (`SUN_DIR` in `main.js` is
   `(-0.78, 0.30, 0.42)`, ~19°; the palette copy is ~14°). A water sun path
   cannot be captured with a downward camera; ocean shots need a horizon
@@ -70,7 +77,7 @@ frame time below the 20 fps floor.
 ## Current assessment
 
 Rubric (1–5, acceptance ~4.5): terrain silhouette 3.0, vegetation structure
-3.0, ground/coast material 2.5, water 3.0, lighting/atmosphere 2.5, hero
+3.0, ground/coast material 2.7, water 3.0, lighting/atmosphere 2.5, hero
 asset 3.0 — about **2.9 overall**. Within the flat-shaded vertex-colour
 direction the realistic ceiling is ~3.6–3.8; the missing points are global
 materials, contact AO and atmospheric separation, not more tree parameters.
@@ -81,8 +88,8 @@ materials, contact AO and atmospheric separation, not more tree parameters.
    served from the sealed root (needs their positions handed to the bake);
    depth-only AO rejected.
 2. Post grade: glint bloom, contrast curve, slight hero DOF.
-3. Terrain detail from the CC0 maps already bundled (triplanar, like the
-   ground-material trial).
+3. Darken under-canopy ground with the crown-density bake; the open-meadow
+   material now exists but the floor under trees is still lawn-bright.
 4. Wing membrane translucency and rim.
 5. Height-aware aerial perspective.
 6. Freeze the capture camera and add three reference frames so scoring is
