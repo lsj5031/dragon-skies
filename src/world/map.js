@@ -957,56 +957,6 @@ export function createMap({ quality = 'high' } = {}) {
   if (trees.instanceColor) trees.instanceColor.needsUpdate = true;
   trees.frustumCulled = false;
 
-  // Crown shade: splat the placed crowns into a coarse density grid and darken
-  // the terrain colours underneath. This is baked at load, so the forest floor
-  // gains contact depth with zero per-frame cost.
-  if (placed > 0) {
-    const cell = 4.0;
-    const gw = Math.ceil(w / cell) + 1, gd = Math.ceil(d / cell) + 1;
-    const density = new Float32Array(gw * gd);
-    for (let i = 0; i < placed; i++) {
-      trees.getMatrixAt(i, m4);
-      v3.setFromMatrixPosition(m4);
-      const gx = (v3.x - x0) / cell, gz = (v3.z - z0) / cell;
-      const ix = Math.floor(gx), iz = Math.floor(gz);
-      if (ix < 1 || iz < 1 || ix >= gw - 2 || iz >= gd - 2) continue;
-      const tx = gx - ix, tz = gz - iz;
-      density[iz * gw + ix] += (1 - tx) * (1 - tz);
-      density[iz * gw + ix + 1] += tx * (1 - tz);
-      density[(iz + 1) * gw + ix] += (1 - tx) * tz;
-      density[(iz + 1) * gw + ix + 1] += tx * tz;
-    }
-    const blur = new Float32Array(gw * gd);
-    for (let j = 0; j < gd; j++) {
-      for (let i = 1; i < gw - 1; i++) {
-        blur[j * gw + i] = (density[j * gw + i - 1] + density[j * gw + i] * 2 +
-          density[j * gw + i + 1]) * 0.25;
-      }
-    }
-    for (let j = 1; j < gd - 1; j++) {
-      for (let i = 0; i < gw; i++) {
-        density[j * gw + i] = (blur[(j - 1) * gw + i] + blur[j * gw + i] * 2 +
-          blur[(j + 1) * gw + i]) * 0.25;
-      }
-    }
-    const colorAttr = geo.attributes.color;
-    for (let i = 0; i < colorAttr.count; i++) {
-      const gx = (pos[i * 3] - x0) / cell, gz = (pos[i * 3 + 2] - z0) / cell;
-      const ix = Math.floor(gx), iz = Math.floor(gz);
-      if (ix < 0 || iz < 0 || ix >= gw - 1 || iz >= gd - 1) continue;
-      const tx = gx - ix, tz = gz - iz;
-      const d0 = lerp(lerp(density[iz * gw + ix], density[iz * gw + ix + 1], tx),
-        lerp(density[(iz + 1) * gw + ix], density[(iz + 1) * gw + ix + 1], tx), tz);
-      // The bake splats one unit per tree into 4 m cells, so a whole forest
-      // sits between 0.01 and 0.06 trees per cell. The old 0.3..2.2 ramp never
-      // reached the low end, so the floor stayed as bright as open meadow.
-      const shade = 1 - 0.40 * smoothstep(0.010, 0.060, d0);
-      colorAttr.setXYZ(i, colorAttr.getX(i) * shade, colorAttr.getY(i) * shade,
-        colorAttr.getZ(i) * shade);
-    }
-    colorAttr.needsUpdate = true;
-  }
-
   group.add(trees);
 
   // ---- broadleaf rainforest crowns: a second silhouette so the canopy is not
@@ -1096,6 +1046,79 @@ export function createMap({ quality = 'high' } = {}) {
   if (broadleaf.instanceColor) broadleaf.instanceColor.needsUpdate = true;
   broadleaf.frustumCulled = false;
   group.add(broadleaf);
+
+  // Crown shade: splat both species' placed crowns into one coarse density
+  // grid, then spend it twice. The floor underneath darkens, so the forest
+  // gains contact depth instead of sitting on open meadow; crowns buried in
+  // the mass darken too, so the canopy reads as a volume with lit rims rather
+  // than evenly lit clone stamps. Baked at load, so it costs nothing per frame.
+  if (placed > 0 || bp > 0) {
+    const cell = 4.0;
+    const gw = Math.ceil(w / cell) + 1, gd = Math.ceil(d / cell) + 1;
+    const density = new Float32Array(gw * gd);
+    const splat = (mesh, count) => {
+      for (let i = 0; i < count; i++) {
+        mesh.getMatrixAt(i, m4);
+        v3.setFromMatrixPosition(m4);
+        const gx = (v3.x - x0) / cell, gz = (v3.z - z0) / cell;
+        const ix = Math.floor(gx), iz = Math.floor(gz);
+        if (ix < 1 || iz < 1 || ix >= gw - 2 || iz >= gd - 2) continue;
+        const tx = gx - ix, tz = gz - iz;
+        density[iz * gw + ix] += (1 - tx) * (1 - tz);
+        density[iz * gw + ix + 1] += tx * (1 - tz);
+        density[(iz + 1) * gw + ix] += (1 - tx) * tz;
+        density[(iz + 1) * gw + ix + 1] += tx * tz;
+      }
+    };
+    splat(trees, placed);
+    splat(broadleaf, bp);
+    const blur = new Float32Array(gw * gd);
+    for (let j = 0; j < gd; j++) {
+      for (let i = 1; i < gw - 1; i++) {
+        blur[j * gw + i] = (density[j * gw + i - 1] + density[j * gw + i] * 2 +
+          density[j * gw + i + 1]) * 0.25;
+      }
+    }
+    for (let j = 1; j < gd - 1; j++) {
+      for (let i = 0; i < gw; i++) {
+        density[j * gw + i] = (blur[(j - 1) * gw + i] + blur[j * gw + i] * 2 +
+          blur[(j + 1) * gw + i]) * 0.25;
+      }
+    }
+    const densityAt = (wx, wz) => {
+      const gx = (wx - x0) / cell, gz = (wz - z0) / cell;
+      const ix = Math.floor(gx), iz = Math.floor(gz);
+      if (ix < 0 || iz < 0 || ix >= gw - 1 || iz >= gd - 1) return 0;
+      const tx = gx - ix, tz = gz - iz;
+      return lerp(lerp(density[iz * gw + ix], density[iz * gw + ix + 1], tx),
+        lerp(density[(iz + 1) * gw + ix], density[(iz + 1) * gw + ix + 1], tx), tz);
+    };
+
+    // 1. Forest floor. The bake splats one unit per tree into 4 m cells, so a
+    // whole forest sits between 0.01 and 0.06 trees per cell. The old 0.3..2.2
+    // ramp never reached the low end, so the floor stayed as bright as meadow.
+    const colorAttr = geo.attributes.color;
+    for (let i = 0; i < colorAttr.count; i++) {
+      const shade = 1 - 0.40 * smoothstep(0.010, 0.060, densityAt(pos[i * 3], pos[i * 3 + 2]));
+      colorAttr.setXYZ(i, colorAttr.getX(i) * shade, colorAttr.getY(i) * shade,
+        colorAttr.getZ(i) * shade);
+    }
+    colorAttr.needsUpdate = true;
+
+    // 2. Crown interiors. Read the same field higher up the ramp, so rims and
+    // isolated trees keep their lit tone while the canopy core sinks into it.
+    for (const [mesh, count] of [[trees, placed], [broadleaf, bp]]) {
+      for (let i = 0; i < count; i++) {
+        mesh.getMatrixAt(i, m4);
+        v3.setFromMatrixPosition(m4);
+        const shade = 1 - 0.26 * smoothstep(0.020, 0.055, densityAt(v3.x, v3.z));
+        mesh.getColorAt(i, tint);
+        tint.multiplyScalar(shade);
+        mesh.setColorAt(i, tint);
+      }
+      if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
+    }
+  }
 
   // ---- fallen deadwood: pale broken trunks on the forest floor, the detail
   // that makes a canopy read as a place something happened in.
