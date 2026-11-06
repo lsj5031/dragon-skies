@@ -17,6 +17,10 @@ import { createInput } from './dragon/input.js';
 import { createTour } from './tour.js';
 import { createAudio } from './audio.js';
 import { createDragonDisplay } from './dragon/display.js';
+import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
+import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
+import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
+import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 
 const params = new URLSearchParams(location.search);
 const QUALITY = params.get('q') ?? 'high';
@@ -47,6 +51,9 @@ renderer.toneMappingExposure = 1.12;
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 renderer.setClearColor(new THREE.Color(PAL.sky.mid));
+// The scene's draw calls are then summed across all composer passes, so the
+// bench keeps reporting the whole frame rather than the last fullscreen quad.
+renderer.info.autoReset = false;
 
 const scene = new THREE.Scene();
 scene.fog = new THREE.Fog(new THREE.Color(PAL.sky.horizon), 520, 5200);
@@ -54,6 +61,42 @@ scene.fog = new THREE.Fog(new THREE.Color(PAL.sky.horizon), 520, 5200);
 const camera = new THREE.PerspectiveCamera(35, innerWidth / innerHeight, 0.5, 12000);
 camera.position.set(0, 26, -44);
 scene.add(camera);
+
+// ---- grade: one linear-light pass before ACES. Shaped as vignette plus a
+// split of cool shadows against warm highlights, so the frame reads as one
+// image instead of a set of evenly-lit flat surfaces.
+const gradePass = new ShaderPass({
+  uniforms: { tDiffuse: { value: null }, uVignette: { value: 0.22 }, uSplit: { value: 0.55 } },
+  vertexShader: /* glsl */ `
+    varying vec2 vUv;
+    void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }
+  `,
+  fragmentShader: /* glsl */ `
+    uniform sampler2D tDiffuse;
+    uniform float uVignette, uSplit;
+    varying vec2 vUv;
+    void main() {
+      vec3 c = texture2D(tDiffuse, vUv).rgb;
+      float l = dot(c, vec3(0.2126, 0.7152, 0.0722));
+      vec3 split = mix(vec3(0.970, 0.995, 1.030), vec3(1.020, 1.000, 0.975),
+        smoothstep(0.02, 0.60, l));
+      c *= mix(vec3(1.0), split, uSplit);
+      float d = length((vUv - 0.5) * vec2(1.0, 1.15));
+      c *= 1.0 - uVignette * smoothstep(0.34, 0.86, d);
+      gl_FragColor = vec4(c, 1.0);
+    }
+  `,
+});
+// A composer target is not the default framebuffer, so the renderer's own
+// MSAA does not apply. Keep 4x MSAA on the half-float buffer or every
+// silhouette in the frame regresses to stair-steps.
+const gradeTarget = new THREE.WebGLRenderTarget(innerWidth, innerHeight,
+  { type: THREE.HalfFloatType, samples: 4 });
+const composer = new EffectComposer(renderer, gradeTarget);
+composer.setSize(innerWidth, innerHeight);
+composer.addPass(new RenderPass(scene, camera));
+composer.addPass(gradePass);
+composer.addPass(new OutputPass());
 
 // ---------------------------------------------------------------- lighting
 const sun = new THREE.DirectionalLight(new THREE.Color('#ffe2b4'), 2.85);
@@ -390,7 +433,8 @@ function render() {
   dragonAssetTrial?.update(simTime);
   if (dragon?.instance._displayLocked && !coastShadows?.update(camera)) map.updateShadow?.(dragon);
   sky.update(0, camera);
-  renderer.render(scene, camera);
+  renderer.info.reset();
+  composer.render();
 }
 
 let coastShadows = null;
@@ -434,6 +478,7 @@ addEventListener('resize', () => {
   camera.aspect = innerWidth / innerHeight;
   camera.updateProjectionMatrix();
   renderer.setSize(innerWidth, innerHeight, false);
+  composer.setSize(innerWidth, innerHeight);
 });
 
 addEventListener('keydown', (e) => {
