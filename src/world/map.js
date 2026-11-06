@@ -524,7 +524,7 @@ export function createMap({ quality = 'high' } = {}) {
   });
   // One world-meter bank material, not more smoothing or uniform grain.
   // Share the settled CC0 rock textures; leave inland lighting untouched.
-  terrainMat.customProgramCacheKey = () => 'terrain-bank-pbr-v5';
+  terrainMat.customProgramCacheKey = () => 'terrain-bank-pbr-v6';
   const bankTextures = getRockPbrTextures();
   terrainMat.onBeforeCompile = (shader) => {
     shader.uniforms.uBankTexture = { value: bankTextures.diffuse };
@@ -546,7 +546,7 @@ export function createMap({ quality = 'high' } = {}) {
       varying float vShoreContact;
       varying vec3 vWPos, vWNrm;
       vec2 bankUv;
-      float bank, bankWet;
+      float bank, bankWet, sandWet;
       // Three's derivative tangent-frame construction, for world projection
       // without UV attributes, vertex tangents or any geometric displacement.
       mat3 bankFrame(vec3 eye, vec3 n, vec2 uv) {
@@ -601,11 +601,19 @@ export function createMap({ quality = 'high' } = {}) {
         // A stylised tide/spray zone reaches above the water; its upper edge
         // is soft and tied to the same world-space sediment field.
         float wetShore = 1.0 - smoothstep(1.8, 9.5 + broad * 1.8 + mid * 0.8, vWPos.y);
+        // The tide leaves a narrow, ragged wet strip right at the waterline.
+        // A soft gradient alone reads as matte sand, so this edge carries the
+        // darkening and the gloss while the dry beach above it stays pale.
+        float tideEdge = broad * 0.9 + mid * 1.4
+          + sin(q.x * 0.23 + q.y * 0.19) * sin(q.y * 0.17 - q.x * 0.13) * 0.8;
+        sandWet = (1.0 - smoothstep(0.30, 2.10 + tideEdge, vWPos.y))
+          * vShoreContact * smoothstep(0.45, 0.80, vWNrm.y);
         float inlandDamp = (1.0 - smoothstep(1.1, 5.5, vWPos.y)) * smoothstep(-3.0, 0.6, vWPos.y);
         vec3 oldDamp = mix(vec3(1.0), vec3(0.72, 0.79, 0.80), inlandDamp * 0.65);
         vec3 shoreDamp = mix(vec3(1.0), vec3(0.49, 0.58, 0.61), wetShore * 0.72);
         diffuseColor.rgb *= mix(mix(oldDamp, shoreDamp, vShoreContact),
           vec3(1.0 - bankWet * 0.50), bank);
+        diffuseColor.rgb *= mix(vec3(1.0), vec3(0.60, 0.66, 0.69), sandWet * 0.80);
         // Warm golden sunlight grazing on upper slopes, cooler ambient shadow in deep valleys
         float alt = smoothstep(-8.0, 155.0, vWPos.y);
         diffuseColor.rgb *= vec3(0.945 + alt * 0.075, 0.950 + alt * 0.055, 0.965 + alt * 0.030);
@@ -617,7 +625,9 @@ export function createMap({ quality = 'high' } = {}) {
         float grainRoughness = texture2D(uBankArm, bankUv).g;
         roughnessFactor = mix(roughnessFactor, 0.82 + grainRoughness * 0.17, bank);
         roughnessFactor = mix(roughnessFactor, 0.52, bankWet);
-      }`
+      }
+      // Wet sand takes a sheen the dry beach above it cannot hold.
+      roughnessFactor = mix(roughnessFactor, 0.34, sandWet * 0.85);`
     ).replace(
       '#include <normal_fragment_maps>',
       /* glsl */ `#include <normal_fragment_maps>
