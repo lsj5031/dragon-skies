@@ -996,6 +996,94 @@ export function createMap({ quality = 'high' } = {}) {
 
   group.add(trees);
 
+  // ---- broadleaf rainforest crowns: a second silhouette so the canopy is not
+  // one repeated conifer. Its own InstancedMesh, so the sealed compaction that
+  // owns `trees` (and its instance buffer) is untouched.
+  const broadleafGeo = (() => {
+    const parts = [];
+    const trunk = new THREE.CylinderGeometry(0.16, 0.44, 4.6, 7, 3);
+    trunk.translate(0, 2.3, 0);
+    const tp = trunk.attributes.position;
+    const tc = new Float32Array(tp.count * 3);
+    for (let i = 0; i < tp.count; i++) {
+      const s = 0.72 + 0.28 * clamp(tp.getY(i) / 4.6, 0, 1);
+      tc[i * 3] = 0.30 * s; tc[i * 3 + 1] = 0.21 * s; tc[i * 3 + 2] = 0.14 * s;
+    }
+    trunk.setAttribute('color', new THREE.BufferAttribute(tc, 3));
+    parts.push(trunk);
+
+    const blobs = [
+      [0.0, 4.9, 0.0, 2.35], [1.55, 5.5, 0.55, 1.85], [-1.45, 5.3, -0.50, 1.95],
+      [0.35, 6.9, -0.95, 1.75], [-0.55, 7.2, 0.85, 1.55], [1.65, 6.6, 1.05, 1.25],
+    ];
+    for (const [ox, oy, oz, r] of blobs) {
+      const g = new THREE.IcosahedronGeometry(r, 1);
+      const p = g.attributes.position;
+      for (let i = 0; i < p.count; i++) {
+        const jx = p.getX(i), jy = p.getY(i), jz = p.getZ(i);
+        const hsh = Math.sin(jx * 12.9898 + jy * 78.233 + jz * 37.719) * 43758.5453;
+        const j = 0.84 + 0.30 * (hsh - Math.floor(hsh));
+        p.setXYZ(i, jx * j, jy * j * 0.80, jz * j);
+      }
+      g.translate(ox, oy, oz);
+      const gp = g.attributes.position;
+      const cols = new Float32Array(gp.count * 3);
+      for (let i = 0; i < gp.count; i++) {
+        const s = 0.55 + 0.42 * clamp((gp.getY(i) - 2.8) / 5.2, 0, 1);
+        cols[i * 3] = 0.30 * s; cols[i * 3 + 1] = 0.52 * s; cols[i * 3 + 2] = 0.26 * s;
+      }
+      g.setAttribute('color', new THREE.BufferAttribute(cols, 3));
+      parts.push(g);
+    }
+    // Cylinder is indexed, icosahedra are not; normalise before merging.
+    const normalized = parts.map((g) => {
+      if (!g.index) return g;
+      const n = g.toNonIndexed();
+      g.dispose();
+      return n;
+    });
+    const merged = mergeGeometries(normalized);
+    for (const g of normalized) g.dispose();
+    merged.computeVertexNormals();
+    return merged;
+  })();
+  const broadleafCount = quality === 'low' ? 120 : 380;
+  const broadleaf = new THREE.InstancedMesh(broadleafGeo, new THREE.MeshStandardMaterial({
+    vertexColors: true, roughness: 0.90, metalness: 0, flatShading: true,
+  }), broadleafCount);
+  broadleaf.name = 'broadleaf';
+  const brng = mulberry(311);
+  const bEuler = new THREE.Euler();
+  const blTint = new THREE.Color();
+  let bp = 0, ba = 0;
+  while (bp < broadleafCount && ba < broadleafCount * 40) {
+    ba++;
+    const x = x0 + brng() * w;
+    const z = z0 + brng() * d;
+    const y = heightAt(x, z);
+    if (y < 5.0 || y > 96) continue;
+    if (slopeAt(x, z) > 0.55) continue;
+    if (sandAt(x, z) > 0.45) continue;
+    if (riverDistance(x, z).d < 8) continue;
+    if (isNearPlace(x, z, 8)) continue;
+    if (rainAt(x, z) < 0.30 && fbm(x * 0.021, z * 0.021, 3) < 0.52) continue;
+    const s = 0.80 + brng() * 0.60;
+    v3.set(x, y - 0.15, z);
+    q.setFromEuler(bEuler.set((brng() - 0.5) * 0.06, brng() * Math.PI * 2, (brng() - 0.5) * 0.06));
+    s3.set(s * (0.90 + brng() * 0.25), s * (0.90 + brng() * 0.30), s * (0.90 + brng() * 0.25));
+    m4.compose(v3, q, s3);
+    broadleaf.setMatrixAt(bp, m4);
+    // Slightly yellower than the conifers, so the two species separate at range.
+    blTint.setRGB(0.52 + brng() * 0.16, 0.72 + brng() * 0.14, 0.44 + brng() * 0.12);
+    broadleaf.setColorAt(bp, blTint);
+    bp++;
+  }
+  broadleaf.count = bp;
+  broadleaf.instanceMatrix.needsUpdate = true;
+  if (broadleaf.instanceColor) broadleaf.instanceColor.needsUpdate = true;
+  broadleaf.frustumCulled = false;
+  group.add(broadleaf);
+
   // ---- scattered rock outcrops: stratified geological crags with basal talus
   const rockCount = quality === 'low' ? 45 : 100;
   const rockGeo = (() => {
@@ -1150,7 +1238,7 @@ export function createMap({ quality = 'high' } = {}) {
     // The scan loader compacts the tree buffer once it settles. Flag shadow
     // participation afterwards, on the settled buffer, not before it is replaced.
     coast.ready.then(() => {
-      for (const mesh of [trees, rocks]) {
+      for (const mesh of [trees, rocks, broadleaf]) {
         mesh.castShadow = true; mesh.receiveShadow = true;
         mesh.computeBoundingSphere();
       }
