@@ -186,11 +186,16 @@ export function createOcean({ size = 5200, segments = 420, sunDir, center = new 
 
         // ---- shoreline wash: at a grazing beach angle the depth band is
         // thinner than a pixel, so widen it by the screen-space derivative.
-        float washW = clamp(fwidth(depth) * 2.5, 2.4, 9.0);
-        float wash = (1.0 - smoothstep(0.0, washW, depth)) * inMap;
+        float washW = clamp(fwidth(depth) * 2.5, 3.0, 22.0);
+        // A slower field pushes the foam several metres in and out so the
+        // waterline breaks into tongues instead of one clean ribbon.
+        float tongue = fbm(vWorld.xz * 0.045 + vec2(2.3, -1.7));
+        float reach = (tongue - 0.5) * 10.0;
+        float wash = (1.0 - smoothstep(0.0, washW, depth - reach)) * inMap;
         float washBreak = smoothstep(0.18, 0.82,
           fbm(vWorld.xz * 0.55 + vec2(uTime * 0.35, -uTime * 0.22)));
-        col = mix(col, uFoam, wash * (0.42 + 0.30 * washBreak));
+        col = mix(col, uFoam, wash * (0.40 + 0.32 * washBreak)
+          * (0.55 + 0.80 * tongue));
 
         // ---- cloud shadows: soft ellipses under the near bank. Applied
         // before the aerial mix so distance haze softens them for free.
