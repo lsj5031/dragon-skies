@@ -68,6 +68,7 @@ frame time below the 20 fps floor.
 | 80 | `42b44dc` | cloud base: widen and deepen the condensation term (`0.30 * smoothstep(0.30, 0.95, -p.y)`) so the near puffs carry cloud, not cream haze, at their underside | accepted: sky rows > 24 = 5,535 / 7,576 / 5,187 px (max 48-52) against pass 79, with `04` at exactly 0; the bases read fuller and the puffs sit on the horizon instead of fading into it; bench 42.6 ms, 23.5 fps, 396 calls, 6,317,580 tris |
 | 81 | `accf566` | cloud shadows: the near bank hands the ocean up to 8 ellipses (strength 0.9, radius 0.95x sprite width) and the water shader cools and dims them before the aerial mix | accepted: the patches read as broad soft teal shadows in `01`/`02`/`03` at 1:1, with `02`'s dragon-free left water stable (max 4); water > 24 counts (7,190 / 4,577 / 12,381) still include dragon motion, so the crops carry the decision; bench 41.7 ms, 24 fps, 396 calls, 6,317,580 tris |
 | 82 | — | cloud-shadow dapple: offset the ellipses along the sun azimuth, then warp the boundary with fbm and grain the inside with a thresholded cell field | rejected: 28 px > 24 and 26,460 px > 16 (max 25) confined to `02`'s right water; at 2x the edge still reads as a smooth gradient and the offset moves the patch without reading; reverted |
+| 83 | `23d52f4` | beach material: damp-sand drift above the tide line from the broad/mid fields, with shore-parallel ripple lines, masked to 1.2-10 m and `vShoreContact` | accepted: 2,658 / 6,895 / 13,584 px > 24/16/8 in `04`'s east beach (max 89) and 27 / 232 / 1,086 in the west beach, 0 in water; the ribbon above the tide now reads as sand instead of one flat cream band; bench 24 fps, 396 calls, 6,317,580 tris |
 
 ## Findings
 
@@ -281,15 +282,24 @@ frame time below the 20 fps floor.
   survives to 1:1. If the shadow should dapple, the shape has to come from
   the cloud's own density mask, not from noise sampled on the sea.
 
+- **A flat cream ribbon reads as untextured sand, but big damp blotches read
+  as mould.** The mid/fine fields at 50% and 32% looked like stains; the
+  broad/mid sheets at 30% read as wet sand. The mask also has to reach the
+  whole visible beach (1.2-10 m here) - the first pass stopped at 6.2 m and
+  moved only 975 px along the waterline.
+- **`04`'s forest region is not a clean control.** It contains the dragon
+  silhouette, so judge this material on the beach and water ROIs.
+
 ## Current assessment
 
 Rubric (1–5, acceptance ~4.5): terrain silhouette 3.0, vegetation structure
-3.1, ground/coast material 2.8, water 3.3, lighting/atmosphere 3.2, hero
+3.1, ground/coast material 2.9, water 3.3, lighting/atmosphere 3.2, hero
 asset 3.0 — about **3.5 overall**. The cloud layer now carries the horizon
 instead of leaving a flat pastel sheet, the puffs hold lobe structure at 1:1,
 their bases thicken into the haze, and the sea under the near bank takes a
-soft cool shadow, so the sky and water read as one scene; the shadow edge
-is still a smooth ellipse with no dapple. Within the flat-shaded vertex-colour direction the
+soft cool shadow, and the beach above the tide carries damp sheets, so the
+sky, shore and sea read as one scene; the shadow edge is still a smooth
+ellipse with no dapple. Within the flat-shaded vertex-colour direction the
 realistic ceiling is ~3.6–3.8; the missing points are global materials,
 contact AO and atmospheric separation, not more tree parameters.
 
@@ -297,8 +307,8 @@ contact AO and atmospheric separation, not more tree parameters.
 
 1. Three reference frames so scoring is against a target rather than the
    previous frame.
-2. The shadow stops at the waterline; carry the near-bank shadow onto the
-   beach where the cloud sits over land.
+2. The waterline foam is still a clean white ribbon in `04`; break it into
+   ragged tongues with a slower, patchier wash field.
 3. If the shadow is to dapple, bake the near bank's alpha into a small mask
    texture for the ocean to sample; water-space noise is too far from the
    cloud to carry its lobes.
