@@ -15,8 +15,9 @@ const { createServer } = require('vite');
 const overrides = new Set([
   'src/main.js', 'src/dragon/dragon.js', 'src/dragon/display.js', 'src/world/collision.js',
   'src/world/map.js',
-  // Ocean is a shader we iterate visually; without this it is served from B.
-  'src/world/ocean.js',
+  // Ocean and clouds are shaders we iterate visually; without this they are
+  // served from B and edits to this worktree never reach the renderer.
+  'src/world/ocean.js', 'src/world/clouds.js',
 ]);
 
 const server = await createServer({

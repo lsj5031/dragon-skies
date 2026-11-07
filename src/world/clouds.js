@@ -56,20 +56,20 @@ export function createCloudLayer({ count = 90, sunDir, radius = 2600, seed = 7 }
     const band = rng();
     let r, y, s;
     if (band < 0.5) {
-      // horizon bank: far away, low, huge
-      r = 1900 + rng() * 1900;
-      y = 60 + rng() * 260;
-      s = 900 + rng() * 1100;
+      // horizon bank: far away, low, broad but not a single wall
+      r = 2200 + rng() * 1600;
+      y = 80 + rng() * 260;
+      s = 650 + rng() * 700;
     } else if (band < 0.86) {
-      // mid sky billows
-      r = 500 + rng() * 1400;
-      y = 220 + rng() * 520;
-      s = 480 + rng() * 700;
+      // mid sky billows, far enough to read as separate puffs
+      r = 900 + rng() * 1300;
+      y = 260 + rng() * 420;
+      s = 320 + rng() * 400;
     } else {
       // close overhead, gives the frame depth
-      r = 180 + rng() * 420;
-      y = 340 + rng() * 420;
-      s = 320 + rng() * 380;
+      r = 260 + rng() * 300;
+      y = 380 + rng() * 380;
+      s = 200 + rng() * 220;
     }
     const x = Math.cos(a) * r;
     const z = Math.sin(a) * r;
@@ -192,7 +192,7 @@ export function createCloudLayer({ count = 90, sunDir, radius = 2600, seed = 7 }
         // Perturb normal with billow gradient for 3D volumetric lobe relief
         vec3 billowN = normalize(nrm + vec3((lobes - 0.5) * 0.42, (d - 0.5) * 0.36, (micro - 0.5) * 0.25));
 
-        float alpha = smoothstep(0.33, 0.70, density);
+        float alpha = smoothstep(0.40, 0.62, density);
         alpha *= 1.0 - smoothstep(0.70, 1.0, r2);
         if (alpha < 0.004) discard;
 
@@ -201,15 +201,18 @@ export function createCloudLayer({ count = 90, sunDir, radius = 2600, seed = 7 }
         float l = dot(billowN, sDir);
         float lit = smoothstep(-0.28, 0.86, l);
         float powder = 1.0 - exp(-max(0.05, alpha) * 2.8);
-        float silverRim = pow(clamp(1.0 - alpha, 0.0, 1.0), 1.6) * smoothstep(-0.15, 0.75, -sDir.z) * 0.45;
-        float baseAO = smoothstep(-0.85, 0.25, p.y) * 0.26 + 0.74;
+        float silverRim = pow(clamp(1.0 - alpha, 0.0, 1.0), 1.6) * smoothstep(-0.15, 0.75, -sDir.z) * 0.16;
+        // A cumulus body needs its shadow to carry the form: the base sits far
+        // below the lit crown, not a few percent under it. The shade itself is
+        // held back so a base reads mauve against this pastel sky.
+        float baseAO = smoothstep(-0.95, 0.20, p.y) * 0.40 + 0.54;
 
-        vec3 col = mix(uShade * baseAO, uMid, smoothstep(0.0, 0.54, lit * (0.78 + 0.22 * powder)));
-        col = mix(col, uLit, smoothstep(0.46, 0.98, lit));
+        vec3 col = mix(uShade * baseAO, uMid, smoothstep(-0.06, 0.60, lit * (0.78 + 0.22 * powder)));
+        col = mix(col, uLit, smoothstep(0.54, 1.02, lit));
         // Sunward crown highlight + silver-lining rim
-        col = mix(col, uLit * 1.08, smoothstep(0.32, 0.95, billowN.y) * 0.52);
+        col = mix(col, uLit * 1.08, smoothstep(0.32, 0.95, billowN.y) * 0.32);
         col += uLit * silverRim;
-        col = mix(col, vTint * 1.32, 0.32);
+        col = mix(col, vTint * 1.12, 0.14);
 
         gl_FragColor = vec4(col, alpha * vFade * uOpacity);
         #include <colorspace_fragment>
