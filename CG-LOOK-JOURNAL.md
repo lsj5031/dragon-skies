@@ -70,6 +70,7 @@ frame time below the 20 fps floor.
 | 82 | — | cloud-shadow dapple: offset the ellipses along the sun azimuth, then warp the boundary with fbm and grain the inside with a thresholded cell field | rejected: 28 px > 24 and 26,460 px > 16 (max 25) confined to `02`'s right water; at 2x the edge still reads as a smooth gradient and the offset moves the patch without reading; reverted |
 | 83 | `23d52f4` | beach material: damp-sand drift above the tide line from the broad/mid fields, with shore-parallel ripple lines, masked to 1.2-10 m and `vShoreContact` | accepted: 2,658 / 6,895 / 13,584 px > 24/16/8 in `04`'s east beach (max 89) and 27 / 232 / 1,086 in the west beach, 0 in water; the ribbon above the tide now reads as sand instead of one flat cream band; bench 24 fps, 396 calls, 6,317,580 tris |
 | 84 | `2bcafe0` | shoreline surf: widen the ocean wash to a 3-22 m band and let a slow tongue field (0.045 fbm, reach +/-5 m) cut into it | accepted: 360 / 657 / 1,262 px > 24/16/8 in `04`'s west shore and 456 / 962 / 1,895 in the east, 0 in the offshore water; the waterline reads as surf instead of a one-pixel cut; bench 23.7 fps, 396 calls, 6,317,580 tris |
+| 85 | — | along-shore surf: gate the band's width with a 55 m field (0.48-1.03x, then 0.72-1.34x), dim and pull in the gated stretches, then try a 1.3-3.5 m bright lip at 0.62-0.92 mix | rejected: the 0.72-1.34x gate moved 0 px > 24; the 0.48-1.03x gate scored 366 px > 24 (max 43) only by thinning the east band (mean pale width 1.49 to 1.07 px); the lip drained a sampled edge column from (203,212,209) to (155,189,181). All three read as less surf, not as tongues; reverted to pass 84 |
 
 ## Findings
 
@@ -300,6 +301,18 @@ frame time below the 20 fps floor.
   px > 8 along the two shore ROIs, with 0 offshore; the edge reads as surf
   at 2x but stays conservative at 1:1.
 
+- **A 1-6 px band has no room for along-shore structure.** At `04` the pale
+  surf is 1-6 px wide (0.4 m per pixel at 300 m), so a wider/narrower
+  stretch is a couple of pixels. The 0.72-1.34x width gate moved 0 px > 24;
+  the 0.48-1.03x gate reached 366 px > 24 only by making the east band
+  thinner than pass 84. Variation needs a wider band - a lower camera or a
+  shallower beach - not a modulation of a hairline.
+- **A narrow bright lip reads softer than a broad pale apron.** Cutting the
+  foam to a 1.3-3.5 m lip at 0.62-0.92 mix dropped a sampled waterline
+  column from (203,212,209) to (155,189,181): under a pixel of coverage the
+  lip blends into sand, while the accepted 22 m apron at 0.6 mix still reads.
+  The band's presence, not its peak brightness, is what survives the range.
+
 ## Current assessment
 
 Rubric (1–5, acceptance ~4.5): terrain silhouette 3.0, vegetation structure
@@ -320,5 +333,6 @@ contact AO and atmospheric separation, not more tree parameters.
 2. If the shadow is to dapple, bake the near bank's alpha into a small mask
    texture for the ocean to sample; water-space noise is too far from the
    cloud to carry its lobes.
-3. The surf band is even in width and brightness along its length; if it
-   stays, modulate its along-shore intensity so the tongues read at 1:1.
+3. Leave the surf band as it is: it is 1-6 px wide at `04`, so along-shore
+   modulation reads as less surf, not as tongues. Spend the water budget on
+   the shadow path instead.
