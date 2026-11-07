@@ -614,6 +614,21 @@ export function createMap({ quality = 'high' } = {}) {
         diffuseColor.rgb *= mix(mix(oldDamp, shoreDamp, vShoreContact),
           vec3(1.0 - bankWet * 0.50), bank);
         diffuseColor.rgb *= mix(vec3(1.0), vec3(0.60, 0.66, 0.69), sandWet * 0.80);
+        // Dry sand is not one cream ribbon. Above the tide line, wind and the
+        // last high tide leave damp patches and darker drifts; keep them on the
+        // low near-shore sand so the meadow above keeps its own detail.
+        float beachMask = smoothstep(1.2, 2.2, vWPos.y)
+          * (1.0 - smoothstep(8.0, 10.0, vWPos.y)) * vShoreContact;
+        if (beachMask > 0.001) {
+          float drift = broad * 0.55 + mid * 0.45;
+          float damp = 1.0 - smoothstep(-0.60, 0.40, drift);
+          diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.30, 0.23, 0.09),
+            damp * beachMask * 0.30);
+          // Height contours sit parallel to the waterline on a beach slope,
+          // so this reads as tide ripples rather than stripes across it.
+          float ripple = sin(vWPos.y * 2.6 + broad * 1.6 + fine * 0.5);
+          diffuseColor.rgb *= 1.0 + (drift * 0.10 + ripple * 0.045) * beachMask;
+        }
         // Inland ground detail: the meadow read as one flat green plane. Sample
         // the same settled CC0 rock maps the bank uses, at two world scales, for
         // mineral grain and dry vegetation patches. Fade out on the beach, the
