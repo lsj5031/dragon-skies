@@ -65,6 +65,7 @@ frame time below the 20 fps floor.
 | 77 | `6762ebf` | cloud lobes: steepen the billboard lobe field (symmetric smoothstep 0.34-0.66 on fbm q*3.1), lift the detail octave q*6.4->9.2, expand the composite 1.35x around 0.57, tighten alpha to 0.40-0.60 and the rim feather to 0.80-1.0 | accepted: 48,120 / 74,804 / 45,591 / 618 px > 24 and 145,362 / 178,517 / 100,111 / 2,294 px > 8 against a fresh HEAD baseline; at 1:1 the puffs gain defined cauliflower cells instead of smoke, and rim crops show no billboard ring; bench 33 ms, 30 fps, 396 calls, 6,317,580 tris |
 | 78 | `4a5b616` | cloud base: keep each billboard's top and clamp its height to `top - 40` so the base sits above the sea, instead of letting the opaque ocean slice it on the horizon | accepted: 68,697 / 119,268 / 76,897 / 618 px > 24 and 144,765 / 213,658 / 130,466 / 2,294 px > 8 against pass 77; the straight underside in `03` becomes a soft curved base, and `02`'s banks now sit on the horizon haze; bench 33.5 ms, 30 fps, 396 calls, 6,317,580 tris |
 | 79 | `c26db03` | cloud shade: a second value term keyed to the billow field (`smoothstep(0.44, 0.62, micro*0.60 + lobes*0.40)`) darkens the anti-sun side by 15%, fading out on the lit cap | accepted: 7,230 / 4,736 / 16,287 / 618 px > 24 and 11,032 / 6,300 / 24,263 / 2,294 px > 8 against pass 78; the flat lavender shade side gains mottled self-shadow cells at 1:1 while the lit cap stays clean; bench 41.5 ms, 24 fps, 396 calls, 6,317,580 tris |
+| 80 | `42b44dc` | cloud base: widen and deepen the condensation term (`0.30 * smoothstep(0.30, 0.95, -p.y)`) so the near puffs carry cloud, not cream haze, at their underside | accepted: sky rows > 24 = 5,535 / 7,576 / 5,187 px (max 48-52) against pass 79, with `04` at exactly 0; the bases read fuller and the puffs sit on the horizon instead of fading into it; bench 42.6 ms, 23.5 fps, 396 calls, 6,317,580 tris |
 
 ## Findings
 
@@ -252,15 +253,26 @@ frame time below the 20 fps floor.
   shadow mask darkened cells on the anti-sun side with no new noise and no
   change to the lit cap.
 
+- **The cream under the puffs is not the puffs.** Two tint attempts (a p.y
+  ramp and a lit-weighted mask) moved at most 15 levels: the cream sits
+  behind the sprite and shows through the alpha fade, so no colour inside
+  the shader can reach it. Thickening the condensation base is what makes
+  the underside read as cloud: 5.2k-7.6k sky px > 24, max 52.
+- **Global diff counts were animation, not look.** The recurring
+  7,230 / 4,736 / 16,287 px > 24 sat at y 250-650 on the dragon and its
+  wake, and `04-woodland-wide` moved 618 px on every capture. Sky-row
+  counts (y < 300) are the honest signal and `04` reads 0 when the change
+  is sky-only; use them from now on.
+
 ## Current assessment
 
 Rubric (1–5, acceptance ~4.5): terrain silhouette 3.0, vegetation structure
 3.1, ground/coast material 2.8, water 3.3, lighting/atmosphere 3.2, hero
 asset 3.0 — about **3.4 overall**. The cloud layer now carries the horizon
 instead of leaving a flat pastel sheet, the puffs hold lobe structure at 1:1,
-their bases fade on their own alpha rather than the sea line, and the shade
-side carries mottled self-shadow cells; the remaining gap is that the near
-puffs do not seat on the water. Within the flat-shaded vertex-colour direction the
+their bases fade on their own alpha, the shade side carries mottled
+self-shadow cells, and the near puffs now thicken into the haze at their
+underside; the remaining gap is that they cast no shadow on the water. Within the flat-shaded vertex-colour direction the
 realistic ceiling is ~3.6–3.8; the missing points are global materials,
 contact AO and atmospheric separation, not more tree parameters.
 
@@ -268,7 +280,7 @@ contact AO and atmospheric separation, not more tree parameters.
 
 1. Three reference frames so scoring is against a target rather than the
    previous frame.
-2. The near puffs now show their full underside; it needs a cooler shadow tint
-   so the base separates from the cream horizon haze.
-3. Near puffs cast no shadow on the water; a soft darkened ellipse under each
+2. Near puffs cast no shadow on the water; a soft darkened ellipse under each
    would seat the cloud layer instead of letting it float.
+3. The brightest crown cream still clips against the pastel sky at 1:1; a
+   gentle shoulder in the highlight would keep lobe detail in the caps.
