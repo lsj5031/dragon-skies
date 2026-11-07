@@ -53,6 +53,7 @@ frame time below the 20 fps floor.
 | 65 | — | membrane legibility: widen the branch masks, raise the vein tint to 0.55, add 0.6 chord warmth | rejected: 73 / 0 / 1 / 0 px > 24; at 1:1 the veins strengthen only slightly and the chase frame is unchanged |
 | 66 | — | baked membrane tone: per-web offsets, stronger mottling, wider trailing rim | rejected: 7,319 / 4,749 / 16,308 / 59,334 px > 24, but the 1:1 wing crop gains only faint blotching and the mean wing level is unchanged; the `04` delta is missing foreground trees (capture streaming), not the pass |
 | 67 | `410745f` | directional cross-chord gradient per web, alternating direction | accepted: 7,323 / 4,726 / 16,313 / 728 px > 24 and 11,089 / 6,350 / 24,324 / 2,469 px > 8; the fan reads as curved sheets at 1000 px; bench 33.4 ms, 29.9 fps, 396 calls, 6317648 tris |
+| 68 | — | arm sheet: raise its cross-chord gradient from 0.18 to 0.30 | rejected: 53 / 0 / 0 px > 8 and 36 / 0 / 0 px > 24 (the 36 are the FPS counter in `01`); the plagiopatagium already reads with the shared gradient |
 
 ## Findings
 
@@ -133,6 +134,14 @@ frame time below the 20 fps floor.
 - **A directional cross-web gradient is the cue that survives.** Alternating
   ±9% across each web read as curvature at 1000 px and moved 16.3k px >24 in
   `03` — the first membrane change that reads at chase distance.
+- **The arm sheet needs no stronger gradient.** Raising its amplitude from 0.18
+  to 0.30 moved 0 px in `02`/`03`; the shared gradient already reads across the
+  plagiopatagium.
+- **A capture started while sources are being written can serve an old bundle.**
+  Pass 68's first capture was pixel-identical to pass 64 even though pass 67 was
+  committed; rerunning after the tree settled produced the pass-67 frame. Land
+  an edit, then capture in a separate command, and treat an exact-zero diff as
+  a stale-build signal.
 - **Sun geometry is fixed and low** (`SUN_DIR` in `main.js` is
   `(-0.78, 0.30, 0.42)`, ~19°; the palette copy is ~14°). A water sun path
   cannot be captured with a downward camera; ocean shots need a horizon
@@ -158,8 +167,6 @@ materials, contact AO and atmospheric separation, not more tree parameters.
 
 ## Next
 
-1. The arm sheet (`membraneArm`) is still flat beside the shaded digit fan;
-   carry the same directional gradient into it.
-2. Height-aware aerial perspective against the frozen camera.
-3. Three reference frames so scoring is against a target rather than the
+1. Height-aware aerial perspective against the frozen camera.
+2. Three reference frames so scoring is against a target rather than the
    previous frame.
