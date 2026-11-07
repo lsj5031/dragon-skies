@@ -58,6 +58,7 @@ frame time below the 20 fps floor.
 | 70 | — | scene fog 300–2600 m to carry the sea's aerial perspective onto the land | rejected: 0 / 0 / 0 / 0 px > 8 in `04` against the fog-off baseline; the land does not take scene fog at this range |
 | 71 | `6490405` | land aerial perspective: scene fog 520–5200 m → 180–1800 m | accepted: 47 / 12,429 / 0 / 376,348 px > 8 and 43 / 566 / 0 / 63,392 px > 24; the far rainforest recedes into the cream horizon while the near canopy is untouched; bench 41.7 ms, 24 fps, 396 calls, 6,317,648 tris |
 | 72 | `58b8552` | cloud form: `clouds.js` now served from this worktree; deepen the cumulus base (AO floor 0.74→0.54, shade ramp 0.54–0.94), shrink and push the billboards so each reads as a puff (horizon 650–1350 at 2200–3800 m, mid 320–720 at 900–2200, close 200–420 at 260–560), firm alpha to 0.40–0.62, cut the alpha-edge rim 0.45→0.16 and the haze tint 0.32→0.14 | accepted: 118,077 / 52,456 / 90,973 / 619 px > 24 and 325,700 / 326,221 / 223,553 / 2,295 px > 8; the sky now carries separate mauve cumulus with open sky between them in `01`–`03`; bench 25.0 ms, 40 fps, 399 calls, 6,416,216 tris |
+| 73 | — | cloud crown: move the highlight from billboard-up to the low-sun face (`smoothstep(0.55, 0.98, l)` at 0.34) | rejected: 7,208 / 4,738 / 16,273 / 619 px > 24, but stacked 1000-px sky crops are indistinguishable; the cream cap is the existing `lit` mix, and the crown only added a few levels on top of it |
 
 ## Findings
 
@@ -196,6 +197,12 @@ frame time below the 20 fps floor.
 - **Keep the dep cache warm through a pass.** Restoring `.look-cache/deps`
   between runs forces Vite to re-optimize and reload the page, which detaches
   Puppeteer mid-capture; restore it only when the pass is over, at commit time.
+- **The white cloud cap is the lit mix, not the crown.** Moving the crown term
+  onto the sun-facing normal changed 16.3k px > 24 in `03` and still read the
+  same in the crops: `mix(col, uLit, smoothstep(0.54, 1.02, lit))` already takes
+  sun-facing lobes to `uLit`, so the extra crown only added a few levels there.
+  The cap is correct lamping; shape problems need silhouette or coverage, not
+  another highlight term.
 
 ## Current assessment
 
@@ -211,8 +218,8 @@ contact AO and atmospheric separation, not more tree parameters.
 
 1. Three reference frames so scoring is against a target rather than the
    previous frame.
-2. Cloud crowns: the highlight still tracks billboard-up, so the big mid puff
-   wears a white crescent on its top rather than on its sun side; try a
-   sun-facing crown and judge it at 1:1.
-3. The mid band is still smoky in `02`: fewer, wider puffs with more open sky
-   between them, judged on `02` alone.
+2. Cloud coverage, not highlights: the close band's big puff in `02` is a dark
+   ceiling; test removing the close band or cutting `cloudCount` so the frame
+   opens up.
+3. The horizon band's underside still ends on a straight line in `03`;
+   feather the bottom edge.
