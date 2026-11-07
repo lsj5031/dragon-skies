@@ -46,6 +46,8 @@ frame time below the 20 fps floor.
 | 58 | — | key:fill ratio: hemi 1.5→1.05, sun 2.85→3.05 | rejected: visibly too dark against the pastel sky; the capture framing also drifted that run, so it was not judged further |
 | 59 | — | key:fill ratio: hemi 1.25, sun 2.95 | rejected: 6,978 / 4,860 / 15,303 / 691 px > 24, inside the frozen-camera pose-noise floor |
 | 60 | — | stand-level conifer tint from 190 m fbm: lightness ±0.10, hue ±0.0225 | rejected: only `04` moved (7,152 px > 24); the wide woodland read the same, and distant crowns are too small to register |
+| 61 | — | stronger membrane transmission (0.24→0.48) and Fresnel rim (0.18→0.32) | rejected: 24 / 0 / 0 / 0 px > 24; the low sun front-lights the sheets, so transmission is ~0 and the rim is silhouette-only |
+| 62 | `d64d710` | forest-floor litter: canopy ramp 0.008–0.042 → 0.006–0.032, darkening 0.50/0.58/0.68 → 0.60/0.70/0.84 | accepted: 77 / 0 / 0 / 5,861 px > 24, but 103 / 0 / 0 / 265,466 px > 8; the wide woodland floor now reads as leaf litter; bench 41.8 ms, 396 calls, 6,317,648 tris |
 
 ## Findings
 
@@ -93,6 +95,13 @@ frame time below the 20 fps floor.
 - **Stand tint needs a bigger lever than a tint.** At 190 m the fbm band moved
   only `04`, and its crops read the same; the canopy's problem is silhouette
   and lighting, not per-crown hue.
+- **The membranes are front-lit in every look shot.** Doubling the directional
+  transmission and lifting the Fresnel rim moved 24 px > 24 in `01` and zero
+  elsewhere: the low sun puts the lit face toward the camera, so `trans` is ~0
+  and the rim only exists at the silhouette.
+- **Litter needed the ramp, not another tint.** Lowering the canopy ramp to
+  0.006–0.032 and deepening the darkening to 0.60/0.70/0.84 moved 18% of `04`
+  by 8–24 levels — enough to read as forest floor, without touching the coast.
 - **Sun geometry is fixed and low** (`SUN_DIR` in `main.js` is
   `(-0.78, 0.30, 0.42)`, ~19°; the palette copy is ~14°). A water sun path
   cannot be captured with a downward camera; ocean shots need a horizon
@@ -111,16 +120,15 @@ frame time below the 20 fps floor.
 ## Current assessment
 
 Rubric (1–5, acceptance ~4.5): terrain silhouette 3.0, vegetation structure
-3.1, ground/coast material 2.7, water 3.2, lighting/atmosphere 2.5, hero
+3.1, ground/coast material 2.8, water 3.2, lighting/atmosphere 2.5, hero
 asset 3.0 — about **2.9 overall**. Within the flat-shaded vertex-colour
 direction the realistic ceiling is ~3.6–3.8; the missing points are global
 materials, contact AO and atmospheric separation, not more tree parameters.
 
 ## Next
 
-1. Wing membrane rim/translucency: the membranes are still the largest flat
-   surfaces in the hero shots and are not hidden by the pose-noise floor.
-2. Height-aware aerial perspective, measured against the frozen camera.
-3. Under-canopy litter at twice the pass-54 strength, probed on `04`.
-4. Three reference frames so scoring is against a target rather than the
+1. Wing membrane shading for a front-lit sheet: transmission and rim already
+   exist but only fire when the sun sits behind the wing.
+2. Height-aware aerial perspective against the frozen camera.
+3. Three reference frames so scoring is against a target rather than the
    previous frame.
