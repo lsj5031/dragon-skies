@@ -185,17 +185,21 @@ export function createCloudLayer({ count = 90, sunDir, radius = 2600, seed = 7 }
         vec3 q = nrm * 2.35 + vec3(vSeed, vSeed * 0.37, vSeed * 1.7);
         float d = fbm(q);
         // billowing lobes: multi-scale cumulus cauliflower detail + flat condensation base
-        float lobes = fbm(q * 2.9 + d * 1.3);
-        float micro = fbm(q * 6.4 - vec3(lobes * 0.9));
-        float density = d * 0.56 + lobes * 0.38 + micro * 0.18;
+        // Push the lobe field away from its mean so billow cells keep an edge
+        // instead of averaging into smoke. Symmetric around 0.5, so coverage
+        // holds while every cell boundary steepens.
+        float lobes = smoothstep(0.34, 0.66, fbm(q * 3.1 + d * 1.35));
+        float micro = fbm(q * 9.2 - vec3(lobes * 1.1));
+        float density = d * 0.54 + lobes * 0.38 + micro * 0.22;
+        density = (density - 0.57) * 1.35 + 0.57;
         density += 0.24 * smoothstep(0.50, 0.98, -p.y);      // condensation base
         density -= 0.28 * smoothstep(0.18, 0.96, p.y);       // billow crown
 
         // Perturb normal with billow gradient for 3D volumetric lobe relief
         vec3 billowN = normalize(nrm + vec3((lobes - 0.5) * 0.42, (d - 0.5) * 0.36, (micro - 0.5) * 0.25));
 
-        float alpha = smoothstep(0.40, 0.62, density);
-        alpha *= 1.0 - smoothstep(0.70, 1.0, r2);
+        float alpha = smoothstep(0.40, 0.60, density);
+        alpha *= 1.0 - smoothstep(0.80, 1.0, r2);
         if (alpha < 0.004) discard;
 
         // Beer-Powder volumetric light transport + silver-lining forward scatter
