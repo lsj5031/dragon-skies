@@ -63,6 +63,7 @@ frame time below the 20 fps floor.
 | 75 | `3c174c1` | water: feed a 55-90 m swell into the surface normal (slope 0.72 / 0.62) and the tonal bands (0.34), instead of only 6-18 m chop | accepted: 47,086 / 70,138 / 4,388 / 0 px > 24 and 429,375 / 291,659 / 351,749 / 41,782 px > 8 against pass 74; `02`'s sun path widens into a broken glitter trail, `01`/`03` lose the tiled carpet without banding; bench 25.0 ms, 40 fps, 398 calls, 6,318,184 tris |
 | 76 | `e880f0c` | cloud layering: generate exactly `count` puffs instead of sorting 260 candidates and drawing the farthest 84; spend 52% horizon (2400-3800 m), 36% mid (1000-2200 m), 12% low near (520-1040 m, y 90-250) | accepted: 127,611 / 122,471 / 67,652 / 0 px > 24 and 265,876 / 250,393 / 142,525 / 0 px > 8 against pass 75; the sky gains mid-size puffs and a near bank in `01`-`03`, the horizon no longer reads as one distant shell; bench 41.6 ms, 24 fps, 396 calls, 6,317,580 tris |
 | 77 | `6762ebf` | cloud lobes: steepen the billboard lobe field (symmetric smoothstep 0.34-0.66 on fbm q*3.1), lift the detail octave q*6.4->9.2, expand the composite 1.35x around 0.57, tighten alpha to 0.40-0.60 and the rim feather to 0.80-1.0 | accepted: 48,120 / 74,804 / 45,591 / 618 px > 24 and 145,362 / 178,517 / 100,111 / 2,294 px > 8 against a fresh HEAD baseline; at 1:1 the puffs gain defined cauliflower cells instead of smoke, and rim crops show no billboard ring; bench 33 ms, 30 fps, 396 calls, 6,317,580 tris |
+| 78 | `4a5b616` | cloud base: keep each billboard's top and clamp its height to `top - 40` so the base sits above the sea, instead of letting the opaque ocean slice it on the horizon | accepted: 68,697 / 119,268 / 76,897 / 618 px > 24 and 144,765 / 213,658 / 130,466 / 2,294 px > 8 against pass 77; the straight underside in `03` becomes a soft curved base, and `02`'s banks now sit on the horizon haze; bench 33.5 ms, 30 fps, 396 calls, 6,317,580 tris |
 
 ## Findings
 
@@ -237,14 +238,21 @@ frame time below the 20 fps floor.
   q*9.2 gave distinct cauliflower cells at the same coverage; tightening the
   rim feather to 0.80 did not expose the billboard ellipse in the rim crops.
 
+- **The straight cloud base was the sea, not the shader.** A horizon billboard
+  is 250–900 tall against a 90–250 m center, so its lower half sank below y=0
+  and the opaque, depth-tested ocean sliced it on the horizon line. A
+  noise-shifted rim fade moved 129 px > 24: those pixels were never alpha.
+  Keep the sprite top and clamp `sy` to `top - 40` so the base sits above
+  water and the alpha fade, not the sea, ends the cloud.
+
 ## Current assessment
 
 Rubric (1–5, acceptance ~4.5): terrain silhouette 3.0, vegetation structure
 3.1, ground/coast material 2.8, water 3.3, lighting/atmosphere 3.1, hero
 asset 3.0 — about **3.3 overall**. The cloud layer now carries the horizon
-instead of leaving a flat pastel sheet, and the puffs hold lobe structure at
-1:1; their shaded side still sits on one flat lavender, which is the next
-form gain. Within the flat-shaded vertex-colour direction the
+instead of leaving a flat pastel sheet, the puffs hold lobe structure at 1:1
+and their bases fade on their own alpha rather than the sea line; their
+shaded side still sits on one flat lavender, which is the next form gain. Within the flat-shaded vertex-colour direction the
 realistic ceiling is ~3.6–3.8; the missing points are global materials,
 contact AO and atmospheric separation, not more tree parameters.
 
@@ -252,7 +260,7 @@ contact AO and atmospheric separation, not more tree parameters.
 
 1. Three reference frames so scoring is against a target rather than the
    previous frame.
-2. The horizon band's underside still ends on a straight line in `03`;
-   feather the bottom edge.
-3. The shaded side of a puff is one flat mid lavender; break it with a second
+2. The shaded side of a puff is one flat mid lavender; break it with a second
    noise-based value term (self-shadow cells) rather than a stronger tint.
+3. The near puffs now show their full underside; it needs a cooler shadow tint
+   so the base separates from the cream horizon haze.
