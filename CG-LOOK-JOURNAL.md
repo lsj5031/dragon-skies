@@ -49,6 +49,7 @@ frame time below the 20 fps floor.
 | 61 | — | stronger membrane transmission (0.24→0.48) and Fresnel rim (0.18→0.32) | rejected: 24 / 0 / 0 / 0 px > 24; the low sun front-lights the sheets, so transmission is ~0 and the rim is silhouette-only |
 | 62 | `d64d710` | forest-floor litter: canopy ramp 0.008–0.042 → 0.006–0.032, darkening 0.50/0.58/0.68 → 0.60/0.70/0.84 | accepted: 77 / 0 / 0 / 5,861 px > 24, but 103 / 0 / 0 / 265,466 px > 8; the wide woodland floor now reads as leaf litter; bench 41.8 ms, 396 calls, 6,317,648 tris |
 | 63 | — | front-lit membrane: chord-wise warm gradient and stronger vascular tint on rewritten parametric UVs | rejected: the magenta test changed 0 / 3 / 0 / 0 px > 8; the visible hero wings are not the membrane material |
+| 64 | `8517ee4` | display clones keep their material shader hooks (`onBeforeCompile` + program cache key) | accepted: 636 / 4,191 / 9,111 / 3 px > 24 and 41,944 / 19,258 / 116,333 / 407 px > 8; the hero wing now shows its vascular pattern and the hide its banding; bench 32.4 ms, 396 calls, 6,317,648 tris |
 
 ## Findings
 
@@ -108,6 +109,11 @@ frame time below the 20 fps floor.
   albedo magenta changed 0 px in `03`/`04` and 3 px in `02`: an authored wing
   surface covers them. Membrane material work cannot move these shots, so
   identify the mesh that actually draws the wing before the next attempt.
+- **The display clone was dropping every CG material hook.** `Material.clone()`
+  does not copy `onBeforeCompile`, so the dragon the player sees had stock
+  parameters only; the vascular membrane, hide banding and eye shading lived
+  on the source meshes. Copying the hook and cache key onto the clone put the
+  pattern back on the wing — passes 61 and 63 could never have shown it.
 - **Sun geometry is fixed and low** (`SUN_DIR` in `main.js` is
   `(-0.78, 0.30, 0.42)`, ~19°; the palette copy is ~14°). A water sun path
   cannot be captured with a downward camera; ocean shots need a horizon
@@ -133,8 +139,9 @@ materials, contact AO and atmospheric separation, not more tree parameters.
 
 ## Next
 
-1. Identify the mesh/material that actually draws the hero wing; the
-   procedural membrane is covered in every look shot.
+1. Tune the restored membrane: the vascular pattern is visible at 1:1 but
+   still faint at 1000 px, so decide how much chord warmth and vein contrast
+   the wing needs.
 2. Height-aware aerial perspective against the frozen camera.
 3. Three reference frames so scoring is against a target rather than the
    previous frame.
