@@ -47,7 +47,7 @@ try {
   // Shadow flags now belong to the product, on the settled buffer; only wait
   // for the coast owner so the capture sees the same world a player would.
   await page.evaluate(async () => { await window.__world.map.coast?.ready; });
-  await new Promise((r) => setTimeout(r, 2000));
+  await new Promise((r) => setTimeout(r, 3500));
 
   const settle = (ms = 450) => new Promise((r) => setTimeout(r, ms));
   // Project the animal into NDC so a shot cannot silently frame empty sea.
@@ -68,6 +68,13 @@ try {
   // Two commits at the arrival pose, so displayState and the rendered group agree.
   await page.evaluate(() => { for (let i = 0; i < 4; i++) window.__advanceFrame(1 / 60); });
   await page.evaluate(() => window.__pause(true));
+  // The flight seed gives every page load a different flap phase, which used to
+  // move tens of thousands of wing pixels between runs of the same build.
+  // Freeze the stroke so a diff measures the look change, not the beat.
+  await page.evaluate(() => window.__pose({
+    flapPhase: 1.9, flapAmp: 0.22, flapOffset: 0,
+    wingSpread: 1, wingSweep: 0.06, wingFold: 0,
+  }));
 
   const shot = async (name, setup, arg) => {
     if (setup) await page.evaluate(setup, arg);
