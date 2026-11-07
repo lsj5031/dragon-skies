@@ -48,6 +48,7 @@ frame time below the 20 fps floor.
 | 60 | — | stand-level conifer tint from 190 m fbm: lightness ±0.10, hue ±0.0225 | rejected: only `04` moved (7,152 px > 24); the wide woodland read the same, and distant crowns are too small to register |
 | 61 | — | stronger membrane transmission (0.24→0.48) and Fresnel rim (0.18→0.32) | rejected: 24 / 0 / 0 / 0 px > 24; the low sun front-lights the sheets, so transmission is ~0 and the rim is silhouette-only |
 | 62 | `d64d710` | forest-floor litter: canopy ramp 0.008–0.042 → 0.006–0.032, darkening 0.50/0.58/0.68 → 0.60/0.70/0.84 | accepted: 77 / 0 / 0 / 5,861 px > 24, but 103 / 0 / 0 / 265,466 px > 8; the wide woodland floor now reads as leaf litter; bench 41.8 ms, 396 calls, 6,317,648 tris |
+| 63 | — | front-lit membrane: chord-wise warm gradient and stronger vascular tint on rewritten parametric UVs | rejected: the magenta test changed 0 / 3 / 0 / 0 px > 8; the visible hero wings are not the membrane material |
 
 ## Findings
 
@@ -102,6 +103,11 @@ frame time below the 20 fps floor.
 - **Litter needed the ramp, not another tint.** Lowering the canopy ramp to
   0.006–0.032 and deepening the darkening to 0.60/0.70/0.84 moved 18% of `04`
   by 8–24 levels — enough to read as forest floor, without touching the coast.
+- **The hero wings are not the procedural membrane.** The membrane meshes are
+  visible, carry the new shader and valid rib/span UVs, yet forcing their
+  albedo magenta changed 0 px in `03`/`04` and 3 px in `02`: an authored wing
+  surface covers them. Membrane material work cannot move these shots, so
+  identify the mesh that actually draws the wing before the next attempt.
 - **Sun geometry is fixed and low** (`SUN_DIR` in `main.js` is
   `(-0.78, 0.30, 0.42)`, ~19°; the palette copy is ~14°). A water sun path
   cannot be captured with a downward camera; ocean shots need a horizon
@@ -127,8 +133,8 @@ materials, contact AO and atmospheric separation, not more tree parameters.
 
 ## Next
 
-1. Wing membrane shading for a front-lit sheet: transmission and rim already
-   exist but only fire when the sun sits behind the wing.
+1. Identify the mesh/material that actually draws the hero wing; the
+   procedural membrane is covered in every look shot.
 2. Height-aware aerial perspective against the frozen camera.
 3. Three reference frames so scoring is against a target rather than the
    previous frame.
