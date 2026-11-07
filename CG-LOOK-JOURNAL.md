@@ -67,6 +67,7 @@ frame time below the 20 fps floor.
 | 79 | `c26db03` | cloud shade: a second value term keyed to the billow field (`smoothstep(0.44, 0.62, micro*0.60 + lobes*0.40)`) darkens the anti-sun side by 15%, fading out on the lit cap | accepted: 7,230 / 4,736 / 16,287 / 618 px > 24 and 11,032 / 6,300 / 24,263 / 2,294 px > 8 against pass 78; the flat lavender shade side gains mottled self-shadow cells at 1:1 while the lit cap stays clean; bench 41.5 ms, 24 fps, 396 calls, 6,317,580 tris |
 | 80 | `42b44dc` | cloud base: widen and deepen the condensation term (`0.30 * smoothstep(0.30, 0.95, -p.y)`) so the near puffs carry cloud, not cream haze, at their underside | accepted: sky rows > 24 = 5,535 / 7,576 / 5,187 px (max 48-52) against pass 79, with `04` at exactly 0; the bases read fuller and the puffs sit on the horizon instead of fading into it; bench 42.6 ms, 23.5 fps, 396 calls, 6,317,580 tris |
 | 81 | `accf566` | cloud shadows: the near bank hands the ocean up to 8 ellipses (strength 0.9, radius 0.95x sprite width) and the water shader cools and dims them before the aerial mix | accepted: the patches read as broad soft teal shadows in `01`/`02`/`03` at 1:1, with `02`'s dragon-free left water stable (max 4); water > 24 counts (7,190 / 4,577 / 12,381) still include dragon motion, so the crops carry the decision; bench 41.7 ms, 24 fps, 396 calls, 6,317,580 tris |
+| 82 | — | cloud-shadow dapple: offset the ellipses along the sun azimuth, then warp the boundary with fbm and grain the inside with a thresholded cell field | rejected: 28 px > 24 and 26,460 px > 16 (max 25) confined to `02`'s right water; at 2x the edge still reads as a smooth gradient and the offset moves the patch without reading; reverted |
 
 ## Findings
 
@@ -267,12 +268,18 @@ frame time below the 20 fps floor.
 
 - **A cloud shadow has to start dark to survive the aerial mix.** At
   strength 0.42 the patches peaked at 12 levels and vanished; at 0.9 they
-  read as soft teal shadow on the water. The ocean mixes 55-95%% haze by
+  read as soft teal shadow on the water. The ocean mixes 55-95% haze by
   1900 m, so a shadow that must read at 1 km starts well above its target.
 - **Pose phase can shift between capture runs.** Some pairs repeat the
   7,230 / 4,736 / 16,287 / 618 pattern (dragon and wake, y 250-650);
   others diff to 0 in `04`. Judge water changes on dragon-free crops, not
   the full-frame total.
+
+- **Water-space dapple cannot survive a kilometre of aerial mix.** A
+  thresholded cell mask (7.5 cells per km) and a 2.2x boundary warp only
+  moved the patch by at most 25 levels over a broad area; no lobe edge
+  survives to 1:1. If the shadow should dapple, the shape has to come from
+  the cloud's own density mask, not from noise sampled on the sea.
 
 ## Current assessment
 
@@ -290,7 +297,8 @@ contact AO and atmospheric separation, not more tree parameters.
 
 1. Three reference frames so scoring is against a target rather than the
    previous frame.
-2. Offset the cloud-shadow ellipses along the sun azimuth and break their
-   edge with the cell field so they read as dappled, not stamped.
-3. The shadow stops at the waterline; carry the near-bank shadow onto the
+2. The shadow stops at the waterline; carry the near-bank shadow onto the
    beach where the cloud sits over land.
+3. If the shadow is to dapple, bake the near bank's alpha into a small mask
+   texture for the ocean to sample; water-space noise is too far from the
+   cloud to carry its lobes.
