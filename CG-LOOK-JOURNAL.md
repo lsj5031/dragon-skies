@@ -69,6 +69,7 @@ frame time below the 20 fps floor.
 | 81 | `accf566` | cloud shadows: the near bank hands the ocean up to 8 ellipses (strength 0.9, radius 0.95x sprite width) and the water shader cools and dims them before the aerial mix | accepted: the patches read as broad soft teal shadows in `01`/`02`/`03` at 1:1, with `02`'s dragon-free left water stable (max 4); water > 24 counts (7,190 / 4,577 / 12,381) still include dragon motion, so the crops carry the decision; bench 41.7 ms, 24 fps, 396 calls, 6,317,580 tris |
 | 82 | — | cloud-shadow dapple: offset the ellipses along the sun azimuth, then warp the boundary with fbm and grain the inside with a thresholded cell field | rejected: 28 px > 24 and 26,460 px > 16 (max 25) confined to `02`'s right water; at 2x the edge still reads as a smooth gradient and the offset moves the patch without reading; reverted |
 | 83 | `23d52f4` | beach material: damp-sand drift above the tide line from the broad/mid fields, with shore-parallel ripple lines, masked to 1.2-10 m and `vShoreContact` | accepted: 2,658 / 6,895 / 13,584 px > 24/16/8 in `04`'s east beach (max 89) and 27 / 232 / 1,086 in the west beach, 0 in water; the ribbon above the tide now reads as sand instead of one flat cream band; bench 24 fps, 396 calls, 6,317,580 tris |
+| 84 | `2bcafe0` | shoreline surf: widen the ocean wash to a 3-22 m band and let a slow tongue field (0.045 fbm, reach +/-5 m) cut into it | accepted: 360 / 657 / 1,262 px > 24/16/8 in `04`'s west shore and 456 / 962 / 1,895 in the east, 0 in the offshore water; the waterline reads as surf instead of a one-pixel cut; bench 23.7 fps, 396 calls, 6,317,580 tris |
 
 ## Findings
 
@@ -290,16 +291,25 @@ frame time below the 20 fps floor.
 - **`04`'s forest region is not a clean control.** It contains the dragon
   silhouette, so judge this material on the beach and water ROIs.
 
+- **The "foam ribbon" in `04` is a one-pixel edge, not a foam band.** A
+  column across the waterline reads sand (201,188,153), one pale pixel
+  (200,206,198), then water. There was nothing to break: the first attempt
+  (reach +/-1.7 m, intensity +/-25%) moved 3 px > 24. Widening `washW` to
+  3-22 m is what creates a surf band at all.
+- **Widening the band beats modulating a hairline.** 816 px > 24 and 3,157
+  px > 8 along the two shore ROIs, with 0 offshore; the edge reads as surf
+  at 2x but stays conservative at 1:1.
+
 ## Current assessment
 
 Rubric (1–5, acceptance ~4.5): terrain silhouette 3.0, vegetation structure
-3.1, ground/coast material 2.9, water 3.3, lighting/atmosphere 3.2, hero
+3.1, ground/coast material 2.9, water 3.4, lighting/atmosphere 3.2, hero
 asset 3.0 — about **3.5 overall**. The cloud layer now carries the horizon
 instead of leaving a flat pastel sheet, the puffs hold lobe structure at 1:1,
 their bases thicken into the haze, and the sea under the near bank takes a
-soft cool shadow, and the beach above the tide carries damp sheets, so the
-sky, shore and sea read as one scene; the shadow edge is still a smooth
-ellipse with no dapple. Within the flat-shaded vertex-colour direction the
+soft cool shadow, the beach above the tide carries damp sheets, and the
+waterline carries a soft surf band instead of a hairline cut; the shadow
+edge is still a smooth ellipse with no dapple. Within the flat-shaded vertex-colour direction the
 realistic ceiling is ~3.6–3.8; the missing points are global materials,
 contact AO and atmospheric separation, not more tree parameters.
 
@@ -307,8 +317,8 @@ contact AO and atmospheric separation, not more tree parameters.
 
 1. Three reference frames so scoring is against a target rather than the
    previous frame.
-2. The waterline foam is still a clean white ribbon in `04`; break it into
-   ragged tongues with a slower, patchier wash field.
-3. If the shadow is to dapple, bake the near bank's alpha into a small mask
+2. If the shadow is to dapple, bake the near bank's alpha into a small mask
    texture for the ocean to sample; water-space noise is too far from the
    cloud to carry its lobes.
+3. The surf band is even in width and brightness along its length; if it
+   stays, modulate its along-shore intensity so the tongues read at 1:1.
