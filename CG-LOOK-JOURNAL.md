@@ -51,6 +51,7 @@ frame time below the 20 fps floor.
 | 63 | — | front-lit membrane: chord-wise warm gradient and stronger vascular tint on rewritten parametric UVs | rejected: the magenta test changed 0 / 3 / 0 / 0 px > 8; the visible hero wings are not the membrane material |
 | 64 | `8517ee4` | display clones keep their material shader hooks (`onBeforeCompile` + program cache key) | accepted: 636 / 4,191 / 9,111 / 3 px > 24 and 41,944 / 19,258 / 116,333 / 407 px > 8; the hero wing now shows its vascular pattern and the hide its banding; bench 32.4 ms, 396 calls, 6,317,648 tris |
 | 65 | — | membrane legibility: widen the branch masks, raise the vein tint to 0.55, add 0.6 chord warmth | rejected: 73 / 0 / 1 / 0 px > 24; at 1:1 the veins strengthen only slightly and the chase frame is unchanged |
+| 66 | — | baked membrane tone: per-web offsets, stronger mottling, wider trailing rim | rejected: 7,319 / 4,749 / 16,308 / 59,334 px > 24, but the 1:1 wing crop gains only faint blotching and the mean wing level is unchanged; the `04` delta is missing foreground trees (capture streaming), not the pass |
 
 ## Findings
 
@@ -120,6 +121,14 @@ frame time below the 20 fps floor.
   sheet is dominated by its vertex-colour wash and emissive term, so the next
   membrane attempt has to change the baked palette in `parts.js`, not the
   shader.
+- **Baked mottling still is not structure.** Per-web tone offsets (±8.5%) and
+  a wider trailing rim changed 16k px >24 in the hero, yet the wing's mean
+  level stayed at 176.7/176.8 and the crop read as faint unevenness. The sheet
+  needs a directional form cue — a cross-web gradient or real secondary veins
+  — not random tone.
+- **`04` is not a stable look frame.** Its 59k px >24 came from foreground
+  conifers vanishing between runs, not from the membrane; treat `04` as a
+  streaming-stability check, not a look measurement.
 - **Sun geometry is fixed and low** (`SUN_DIR` in `main.js` is
   `(-0.78, 0.30, 0.42)`, ~19°; the palette copy is ~14°). A water sun path
   cannot be captured with a downward camera; ocean shots need a horizon
@@ -145,8 +154,9 @@ materials, contact AO and atmospheric separation, not more tree parameters.
 
 ## Next
 
-1. Membrane legibility has to be baked into the vertex colours in
-   `parts.js`; shader micro-contrast is invisible at chase distance.
+1. Give each web a directional cross-chord gradient (light along one rib,
+   dark along the next) instead of random mottling; that is the form cue that
+   survives at chase distance.
 2. Height-aware aerial perspective against the frozen camera.
 3. Three reference frames so scoring is against a target rather than the
    previous frame.
