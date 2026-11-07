@@ -66,6 +66,7 @@ frame time below the 20 fps floor.
 | 78 | `4a5b616` | cloud base: keep each billboard's top and clamp its height to `top - 40` so the base sits above the sea, instead of letting the opaque ocean slice it on the horizon | accepted: 68,697 / 119,268 / 76,897 / 618 px > 24 and 144,765 / 213,658 / 130,466 / 2,294 px > 8 against pass 77; the straight underside in `03` becomes a soft curved base, and `02`'s banks now sit on the horizon haze; bench 33.5 ms, 30 fps, 396 calls, 6,317,580 tris |
 | 79 | `c26db03` | cloud shade: a second value term keyed to the billow field (`smoothstep(0.44, 0.62, micro*0.60 + lobes*0.40)`) darkens the anti-sun side by 15%, fading out on the lit cap | accepted: 7,230 / 4,736 / 16,287 / 618 px > 24 and 11,032 / 6,300 / 24,263 / 2,294 px > 8 against pass 78; the flat lavender shade side gains mottled self-shadow cells at 1:1 while the lit cap stays clean; bench 41.5 ms, 24 fps, 396 calls, 6,317,580 tris |
 | 80 | `42b44dc` | cloud base: widen and deepen the condensation term (`0.30 * smoothstep(0.30, 0.95, -p.y)`) so the near puffs carry cloud, not cream haze, at their underside | accepted: sky rows > 24 = 5,535 / 7,576 / 5,187 px (max 48-52) against pass 79, with `04` at exactly 0; the bases read fuller and the puffs sit on the horizon instead of fading into it; bench 42.6 ms, 23.5 fps, 396 calls, 6,317,580 tris |
+| 81 | `accf566` | cloud shadows: the near bank hands the ocean up to 8 ellipses (strength 0.9, radius 0.95x sprite width) and the water shader cools and dims them before the aerial mix | accepted: the patches read as broad soft teal shadows in `01`/`02`/`03` at 1:1, with `02`'s dragon-free left water stable (max 4); water > 24 counts (7,190 / 4,577 / 12,381) still include dragon motion, so the crops carry the decision; bench 41.7 ms, 24 fps, 396 calls, 6,317,580 tris |
 
 ## Findings
 
@@ -264,15 +265,24 @@ frame time below the 20 fps floor.
   counts (y < 300) are the honest signal and `04` reads 0 when the change
   is sky-only; use them from now on.
 
+- **A cloud shadow has to start dark to survive the aerial mix.** At
+  strength 0.42 the patches peaked at 12 levels and vanished; at 0.9 they
+  read as soft teal shadow on the water. The ocean mixes 55-95%% haze by
+  1900 m, so a shadow that must read at 1 km starts well above its target.
+- **Pose phase can shift between capture runs.** Some pairs repeat the
+  7,230 / 4,736 / 16,287 / 618 pattern (dragon and wake, y 250-650);
+  others diff to 0 in `04`. Judge water changes on dragon-free crops, not
+  the full-frame total.
+
 ## Current assessment
 
 Rubric (1–5, acceptance ~4.5): terrain silhouette 3.0, vegetation structure
 3.1, ground/coast material 2.8, water 3.3, lighting/atmosphere 3.2, hero
-asset 3.0 — about **3.4 overall**. The cloud layer now carries the horizon
+asset 3.0 — about **3.5 overall**. The cloud layer now carries the horizon
 instead of leaving a flat pastel sheet, the puffs hold lobe structure at 1:1,
-their bases fade on their own alpha, the shade side carries mottled
-self-shadow cells, and the near puffs now thicken into the haze at their
-underside; the remaining gap is that they cast no shadow on the water. Within the flat-shaded vertex-colour direction the
+their bases thicken into the haze, and the sea under the near bank takes a
+soft cool shadow, so the sky and water read as one scene; the shadow edge
+is still a smooth ellipse with no dapple. Within the flat-shaded vertex-colour direction the
 realistic ceiling is ~3.6–3.8; the missing points are global materials,
 contact AO and atmospheric separation, not more tree parameters.
 
@@ -280,7 +290,7 @@ contact AO and atmospheric separation, not more tree parameters.
 
 1. Three reference frames so scoring is against a target rather than the
    previous frame.
-2. Near puffs cast no shadow on the water; a soft darkened ellipse under each
-   would seat the cloud layer instead of letting it float.
-3. The brightest crown cream still clips against the pastel sky at 1:1; a
-   gentle shoulder in the highlight would keep lobe detail in the caps.
+2. Offset the cloud-shadow ellipses along the sun azimuth and break their
+   edge with the cell field so they read as dappled, not stamped.
+3. The shadow stops at the waterline; carry the near-bank shadow onto the
+   beach where the cloud sits over land.
