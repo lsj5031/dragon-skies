@@ -61,6 +61,7 @@ frame time below the 20 fps floor.
 | 73 | — | cloud crown: move the highlight from billboard-up to the low-sun face (`smoothstep(0.55, 0.98, l)` at 0.34) | rejected: 7,208 / 4,738 / 16,273 / 619 px > 24, but stacked 1000-px sky crops are indistinguishable; the 16k was baseline drift (the `p72e` capture lost the pass-67 wing hook), and the crown move itself changed nothing — the cream cap is the existing `lit` mix |
 | 74 | `8855514` | cloud coverage: draw 84 puffs instead of 118 (same seed and far-first sort), so the nearest drawn mid billows stop closing the sky | accepted: 38,368 / 91,380 / 3,373 / 0 px > 24 and 148,636 / 186,326 / 35,352 / 0 px > 8 against a fresh HEAD baseline; `02` trades the dark ceiling for two separate puffs, `01` keeps a thinner horizon bank; bench 41.4 ms, 24 fps, 396 calls, 6,317,580 tris |
 | 75 | `3c174c1` | water: feed a 55-90 m swell into the surface normal (slope 0.72 / 0.62) and the tonal bands (0.34), instead of only 6-18 m chop | accepted: 47,086 / 70,138 / 4,388 / 0 px > 24 and 429,375 / 291,659 / 351,749 / 41,782 px > 8 against pass 74; `02`'s sun path widens into a broken glitter trail, `01`/`03` lose the tiled carpet without banding; bench 25.0 ms, 40 fps, 398 calls, 6,318,184 tris |
+| 76 | `e880f0c` | cloud layering: generate exactly `count` puffs instead of sorting 260 candidates and drawing the farthest 84; spend 52% horizon (2400-3800 m), 36% mid (1000-2200 m), 12% low near (520-1040 m, y 90-250) | accepted: 127,611 / 122,471 / 67,652 / 0 px > 24 and 265,876 / 250,393 / 142,525 / 0 px > 8 against pass 75; the sky gains mid-size puffs and a near bank in `01`-`03`, the horizon no longer reads as one distant shell; bench 41.6 ms, 24 fps, 396 calls, 6,317,580 tris |
 
 ## Findings
 
@@ -222,11 +223,17 @@ frame time below the 20 fps floor.
   normal (slope 0.72 / 0.62) and `chop` is what widens the sun path and
   breaks the repeat; a colour-only swell cannot do it.
 
+- **The instance cap hid a one-shell sky.** Building 260 candidates and
+  drawing the farthest N meant every visible puff sat at 2.2–3.8 km: no mid
+  layer, no near layer, one distant wall. Generate exactly `count` and spend
+  it 52/36/12 across horizon, mid and low-near. The near band must stay low
+  (y 90–250 at 520–1040 m); overhead close billboards are the dark ceiling.
+
 ## Current assessment
 
 Rubric (1–5, acceptance ~4.5): terrain silhouette 3.0, vegetation structure
-3.1, ground/coast material 2.8, water 3.3, lighting/atmosphere 2.9, hero
-asset 3.0 — about **3.1 overall**. The cloud layer now carries the horizon
+3.1, ground/coast material 2.8, water 3.3, lighting/atmosphere 3.0, hero
+asset 3.0 — about **3.2 overall**. The cloud layer now carries the horizon
 instead of leaving a flat pastel sheet, though the billboards still soften
 into smoke at 1:1. Within the flat-shaded vertex-colour direction the
 realistic ceiling is ~3.6–3.8; the missing points are global materials,
@@ -236,8 +243,7 @@ contact AO and atmospheric separation, not more tree parameters.
 
 1. Three reference frames so scoring is against a target rather than the
    previous frame.
-2. Cloud depth: only 84 of 260 seeded puffs draw, all of them the far half;
-   raise `instanceCount` and rebalance the bands if the sky needs near depth,
-   not a denser far bank.
+2. The billboards still soften into smoke at 1:1; the next sky gain is sharper
+   lobe definition in the fragment shader, not more coverage.
 3. The horizon band's underside still ends on a straight line in `03`;
    feather the bottom edge.
