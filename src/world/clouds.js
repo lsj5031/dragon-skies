@@ -225,6 +225,11 @@ export function createCloudLayer({ count = 90, sunDir, radius = 2600, seed = 7 }
         // Sunward crown highlight + silver-lining rim
         col = mix(col, uLit * 1.08, smoothstep(0.32, 0.95, billowN.y) * 0.32);
         col += uLit * silverRim;
+        // The shade side otherwise resolves to one flat lavender. A second
+        // value term keyed to the billow field breaks it into self-shadow
+        // cells, fading out toward the sun-lit cap so the highlight stays clean.
+        float cells = smoothstep(0.44, 0.62, micro * 0.60 + lobes * 0.40);
+        col *= 1.0 - 0.15 * cells * (1.0 - smoothstep(0.10, 0.65, lit));
         col = mix(col, vTint * 1.12, 0.14);
 
         gl_FragColor = vec4(col, alpha * vFade * uOpacity);
