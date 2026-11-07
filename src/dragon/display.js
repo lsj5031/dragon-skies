@@ -150,7 +150,14 @@ export function createDragonDisplay({dragon,scene,collision,sources,terrain=null
     const group=d.group.clone(true),geos=new Map(),mats=new Map();
     group.traverse(o=>{if(!o.isMesh)return;
       if(!geos.has(o.geometry))geos.set(o.geometry,o.geometry.clone());o.geometry=geos.get(o.geometry);
-      const copy=m=>{if(!mats.has(m))mats.set(m,m.clone());return mats.get(m);};
+      const copy=m=>{if(!mats.has(m)){
+        const c=m.clone();
+        // Material.clone() does not carry onBeforeCompile or the program cache
+        // key, so the display clone would render the dragon with stock
+        // parameters only: no membrane veins, hide banding or eye shading.
+        c.onBeforeCompile=m.onBeforeCompile;c.customProgramCacheKey=m.customProgramCacheKey;
+        c.needsUpdate=true;mats.set(m,c);
+      }return mats.get(m);};
       o.material=Array.isArray(o.material)?o.material.map(copy):copy(o.material);
     });
     return {group,nodes:collect(group)};
