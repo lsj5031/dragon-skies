@@ -140,6 +140,7 @@ const sky = createSky({ sunDir: SUN_DIR });
 const cloudCount = QUALITY === 'low' ? 60 : 84;
 const clouds = createCloudLayer({ count: cloudCount, sunDir: SUN_DIR, seed: 12 });
 const ocean = createOcean({ sunDir: SUN_DIR, segments: QUALITY === 'low' ? 300 : 460 });
+ocean.setCloudShadows(clouds.shadows);
 const map = createMap({ quality: QUALITY });
 const marks = createLandmarks({ heightAt: map.heightAt, quality: QUALITY });
 const rocks = createRocks({ seed: 4, avoid: (x, z) => map.heightAt(x, z) > 0 });

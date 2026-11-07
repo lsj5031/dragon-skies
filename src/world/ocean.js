@@ -23,6 +23,7 @@ export function createOcean({ size = 5200, segments = 420, sunDir, center = new 
     uWaves: { value: 1.0 },
     uNearFade: { value: 1.0 },
     uGround: { value: null },
+    uCloudShadows: { value: Array.from({ length: 8 }, () => new THREE.Vector4()) },
     uGroundBounds: { value: new THREE.Vector4() },
     uGroundSize: { value: 1 },
     uHasGround: { value: 0 },
@@ -98,6 +99,7 @@ export function createOcean({ size = 5200, segments = 420, sunDir, center = new 
       uniform vec3 uDeep, uMid, uShallow, uFoam, uGlint, uHaze, uSeaHaze, uSunDir;
       uniform float uTime;
       uniform sampler2D uGround;
+      uniform vec4 uCloudShadows[8];
       uniform vec4 uGroundBounds;
       uniform float uGroundSize, uHasGround;
 
@@ -190,6 +192,20 @@ export function createOcean({ size = 5200, segments = 420, sunDir, center = new 
           fbm(vWorld.xz * 0.55 + vec2(uTime * 0.35, -uTime * 0.22)));
         col = mix(col, uFoam, wash * (0.42 + 0.30 * washBreak));
 
+        // ---- cloud shadows: soft ellipses under the near bank. Applied
+        // before the aerial mix so distance haze softens them for free.
+        float shade = 0.0;
+        for (int i = 0; i < 8; i++) {
+          vec4 cs = uCloudShadows[i];
+          if (cs.w <= 0.0) continue;
+          float d = distance(vWorld.xz, cs.xy);
+          shade += cs.w * (1.0 - smoothstep(cs.z * 0.35, cs.z * 1.45, d));
+        }
+        shade = clamp(shade, 0.0, 1.0);
+        // Hold the blue back so the patch reads as sky-shadowed water rather
+        // than a grey hole in the teal.
+        col *= vec3(1.0 - 0.34 * shade, 1.0 - 0.27 * shade, 1.0 - 0.18 * shade);
+
         // ---- aerial perspective into the horizon: the sea loses contrast
         // and takes the sky's colour from mid-distance, not only at the rim.
         col = mix(col, uSeaHaze, smoothstep(450.0, 1900.0, dist) * 0.55);
@@ -237,6 +253,15 @@ export function createOcean({ size = 5200, segments = 420, sunDir, center = new 
     },
     setSunDir(v) {
       uniforms.uSunDir.value.copy(v).normalize();
+    },
+    /** soft water shadows from the near cloud bank (up to 8 ellipses) */
+    setCloudShadows(list = []) {
+      for (let i = 0; i < 8; i++) {
+        const s = list[i];
+        const u = uniforms.uCloudShadows.value[i];
+        if (s) u.set(s.x, s.z, s.r, s.strength);
+        else u.set(0, 0, 1, 0);
+      }
     },
   };
 }

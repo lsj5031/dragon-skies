@@ -86,6 +86,15 @@ export function createCloudLayer({ count = 90, sunDir, radius = 2600, seed = 7 }
     clouds.push({ x, y, z, sx: s, sy, seed: rng() * 40, rot: (rng() - 0.5) * 0.25, band });
   }
 
+  // Only the near puffs sit over water, so hand the ocean a handful of soft
+  // ellipses: the sea under the bank darkens instead of floating free of the
+  // cloud layer. Static x/z is fine; the whole layer drifts only 40 m.
+  const shadows = clouds
+    .filter((c) => c.band >= 0.88)
+    .sort((a, b) => Math.hypot(a.x, a.z) - Math.hypot(b.x, b.z))
+    .slice(0, 8)
+    .map((c) => ({ x: c.x, z: c.z, r: c.sx * 0.95, strength: 0.9 }));
+
   // Far clouds first (they are behind), they also get a lavender haze tint.
   clouds.sort((a, b) => Math.hypot(b.x, b.z) - Math.hypot(a.x, a.z));
 
@@ -247,6 +256,7 @@ export function createCloudLayer({ count = 90, sunDir, radius = 2600, seed = 7 }
   return {
     mesh,
     uniforms,
+    shadows,
     update(dt) {
       // extremely slow drift keeps the sky alive without any CPU cost
       time += dt;
