@@ -57,6 +57,7 @@ frame time below the 20 fps floor.
 | 69 | `464a2e5` | sea haze pulled in: sea 450–1900 m, horizon tint 850–2600 m | accepted: 27,327 / 31,209 / 26,201 / 0 px > 24 and 117,214 / 129,639 / 127,232 / 0 px > 8; the sea recedes into the sky while the near water keeps its turquoise; bench 33.2 ms, 30.1 fps, 396 calls, 6,317,648 tris |
 | 70 | — | scene fog 300–2600 m to carry the sea's aerial perspective onto the land | rejected: 0 / 0 / 0 / 0 px > 8 in `04` against the fog-off baseline; the land does not take scene fog at this range |
 | 71 | `6490405` | land aerial perspective: scene fog 520–5200 m → 180–1800 m | accepted: 47 / 12,429 / 0 / 376,348 px > 8 and 43 / 566 / 0 / 63,392 px > 24; the far rainforest recedes into the cream horizon while the near canopy is untouched; bench 41.7 ms, 24 fps, 396 calls, 6,317,648 tris |
+| 72 | `58b8552` | cloud form: `clouds.js` now served from this worktree; deepen the cumulus base (AO floor 0.74→0.54, shade ramp 0.54–0.94), shrink and push the billboards so each reads as a puff (horizon 650–1350 at 2200–3800 m, mid 320–720 at 900–2200, close 200–420 at 260–560), firm alpha to 0.40–0.62, cut the alpha-edge rim 0.45→0.16 and the haze tint 0.32→0.14 | accepted: 118,077 / 52,456 / 90,973 / 619 px > 24 and 325,700 / 326,221 / 223,553 / 2,295 px > 8; the sky now carries separate mauve cumulus with open sky between them in `01`–`03`; bench 25.0 ms, 40 fps, 399 calls, 6,416,216 tris |
 
 ## Findings
 
@@ -179,18 +180,39 @@ frame time below the 20 fps floor.
   Rocks already carry CC0 diffuse/normal/ARM maps; terrain, trees and props
   are vertex-colour (terrain smooth-normal, foliage/rocks flat-shaded).
   `environmentIntensity` is 0.18.
+- **The look server only serves the files it is told to.** The override list
+  carried `src/world/ocean.js` but not `src/world/clouds.js`, so every cloud
+  shader edit was served from worktree B: the first capture diffed at exactly
+  zero. A zero diff against an edit that should render is a stale-source
+  signal, not a result — add the file to `tools/look-server.mjs` and recapture.
+- **The cloud layer was below the noise floor, not missing.** Deepening the
+  shade alone moved 45k / 15k / 56k px > 8 but 0 px > 24: the puffs sat a few
+  levels from the sky. Clouds need a value change (the base AO floor), not a
+  stronger tint.
+- **A 900–2000-unit billboard is a wall.** Those quads spanned 60–135° of the
+  frame in the horizon bands and merged into one mauve sheet. Cutting the
+  horizon band to 650–1350 and the mid band to 320–720, and pushing the mid
+  band past 900 m, produced discrete puffs and visible open sky between them.
+- **Keep the dep cache warm through a pass.** Restoring `.look-cache/deps`
+  between runs forces Vite to re-optimize and reload the page, which detaches
+  Puppeteer mid-capture; restore it only when the pass is over, at commit time.
 
 ## Current assessment
 
 Rubric (1–5, acceptance ~4.5): terrain silhouette 3.0, vegetation structure
-3.1, ground/coast material 2.8, water 3.2, lighting/atmosphere 2.5, hero
-asset 3.0 — about **2.9 overall**. Within the flat-shaded vertex-colour
-direction the realistic ceiling is ~3.6–3.8; the missing points are global
-materials, contact AO and atmospheric separation, not more tree parameters.
+3.1, ground/coast material 2.8, water 3.2, lighting/atmosphere 2.9, hero
+asset 3.0 — about **3.0 overall**. The cloud layer now carries the horizon
+instead of leaving a flat pastel sheet, though the billboards still soften
+into smoke at 1:1. Within the flat-shaded vertex-colour direction the
+realistic ceiling is ~3.6–3.8; the missing points are global materials,
+contact AO and atmospheric separation, not more tree parameters.
 
 ## Next
 
 1. Three reference frames so scoring is against a target rather than the
    previous frame.
-2. Push the land haze further: the far ridge still ends on a hard canopy line
-   rather than dissolving into the sky.
+2. Cloud crowns: the highlight still tracks billboard-up, so the big mid puff
+   wears a white crescent on its top rather than on its sun side; try a
+   sun-facing crown and judge it at 1:1.
+3. The mid band is still smoky in `02`: fewer, wider puffs with more open sky
+   between them, judged on `02` alone.
