@@ -132,10 +132,14 @@ export function createOcean({ size = 5200, segments = 420, sunDir, center = new 
           float t = uTime;
           float n1 = noise(uv * 0.32 + vec2(t * 0.30, t * 0.18)) - 0.5;
           float n2 = noise(uv * 0.11 - vec2(t * 0.16, t * 0.10)) - 0.5;
+          // The body colour already has a slow swell; let the surface follow it
+          // too, or the near sea reads as one tiled carpet of ripples.
+          float s1 = noise(uv * 0.017 + vec2(t * 0.05, t * 0.02)) - 0.5;
+          float s2 = noise(uv * 0.011 - vec2(t * 0.03, t * 0.04)) - 0.5;
           // Meter-scale ripples tilt water, not sub-meter white static.
-          vec2 slope = vec2(n1 * 0.32, n2 * 0.30) * nearFade;
+          vec2 slope = vec2(n1 * 0.32 + s1 * 0.72, n2 * 0.30 + s2 * 0.62) * nearFade;
           N = normalize(N + vec3(slope.x, 0.0, slope.y));
-          chop = n1 * 0.5 + n2 * 0.3;
+          chop = n1 * 0.5 + n2 * 0.3 + (s1 + s2) * 0.34;
         }
 
         // ---- body colour: swells offshore; actual heightfield depth at shore
