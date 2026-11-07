@@ -56,6 +56,7 @@ frame time below the 20 fps floor.
 | 68 | — | arm sheet: raise its cross-chord gradient from 0.18 to 0.30 | rejected: 53 / 0 / 0 px > 8 and 36 / 0 / 0 px > 24 (the 36 are the FPS counter in `01`); the plagiopatagium already reads with the shared gradient |
 | 69 | `464a2e5` | sea haze pulled in: sea 450–1900 m, horizon tint 850–2600 m | accepted: 27,327 / 31,209 / 26,201 / 0 px > 24 and 117,214 / 129,639 / 127,232 / 0 px > 8; the sea recedes into the sky while the near water keeps its turquoise; bench 33.2 ms, 30.1 fps, 396 calls, 6,317,648 tris |
 | 70 | — | scene fog 300–2600 m to carry the sea's aerial perspective onto the land | rejected: 0 / 0 / 0 / 0 px > 8 in `04` against the fog-off baseline; the land does not take scene fog at this range |
+| 71 | `6490405` | land aerial perspective: scene fog 520–5200 m → 180–1800 m | accepted: 47 / 12,429 / 0 / 376,348 px > 8 and 43 / 566 / 0 / 63,392 px > 24; the far rainforest recedes into the cream horizon while the near canopy is untouched; bench 41.7 ms, 24 fps, 396 calls, 6,317,648 tris |
 
 ## Findings
 
@@ -148,10 +149,14 @@ frame time below the 20 fps floor.
   turquoise to the horizon, so the sky change read as a paper cut-out. Pulling
   the sea haze in to 450 m and the horizon tint to 850 m changed 26–31k px >24
   and made the distance recede without touching the near water.
-- **Scene fog does not reach the land in `04`.** Dropping the fog range from
-  520–5200 m to 300–2600 m changed 0 px >8 in the woodland shot; the terrain
-  and foliage must be shading without scene fog. A land haze has to be built
-  into those shaders, not the scene fog.
+- **Pass 70's fog was out of range, not missing.** Dropping the range to
+  300–2600 m changed nothing because the woodland's visible ground sits
+  150–800 m from the camera, nearly all of it before the fog start. With
+  180–1800 m the same scene fog moves 63k px > 24 in `04` and leaves the near
+  canopy untouched: terrain and foliage do take scene fog.
+- **Land haze has to start inside the shot.** At 180 m the far rainforest
+  crowns sit in a cream veil and the near floor does not change; at 300 m the
+  change was invisible. Fog costs nothing here — same 396 calls, 41.7 ms.
 - **Capture pose is now deterministic.** `__pose` with a fixed stroke collapses
   run-to-run diffs from tens of thousands of pixels to 0–24, so the old pose
   noise floor no longer applies to new captures. `04` still swaps between two
@@ -185,7 +190,7 @@ materials, contact AO and atmospheric separation, not more tree parameters.
 
 ## Next
 
-1. Build the land haze into the terrain and foliage shaders, since scene fog
-   does not reach them.
-2. Three reference frames so scoring is against a target rather than the
+1. Three reference frames so scoring is against a target rather than the
    previous frame.
+2. Push the land haze further: the far ridge still ends on a hard canopy line
+   rather than dissolving into the sky.
