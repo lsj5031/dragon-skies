@@ -75,7 +75,14 @@ export function createCloudLayer({ count = 90, sunDir, radius = 2600, seed = 7 }
     }
     const x = Math.cos(a) * r;
     const z = Math.sin(a) * r;
-    const sy = s * (0.42 + rng() * 0.3);
+    let sy = s * (0.42 + rng() * 0.3);
+    // The sea is opaque and depth-tested, so a billboard that sinks below
+    // y=0 is sliced on the horizon line: that was the straight underside in
+    // shot 03. Keep the sprite's top where it is and lift its base clear of
+    // the water so the alpha fade, not the sea, ends the cloud.
+    const top = y + sy * 0.5;
+    sy = Math.min(sy, top - 40);
+    y = top - sy * 0.5;
     clouds.push({ x, y, z, sx: s, sy, seed: rng() * 40, rot: (rng() - 0.5) * 0.25, band });
   }
 
