@@ -71,6 +71,7 @@ frame time below the 20 fps floor.
 | 83 | `23d52f4` | beach material: damp-sand drift above the tide line from the broad/mid fields, with shore-parallel ripple lines, masked to 1.2-10 m and `vShoreContact` | accepted: 2,658 / 6,895 / 13,584 px > 24/16/8 in `04`'s east beach (max 89) and 27 / 232 / 1,086 in the west beach, 0 in water; the ribbon above the tide now reads as sand instead of one flat cream band; bench 24 fps, 396 calls, 6,317,580 tris |
 | 84 | `2bcafe0` | shoreline surf: widen the ocean wash to a 3-22 m band and let a slow tongue field (0.045 fbm, reach +/-5 m) cut into it | accepted: 360 / 657 / 1,262 px > 24/16/8 in `04`'s west shore and 456 / 962 / 1,895 in the east, 0 in the offshore water; the waterline reads as surf instead of a one-pixel cut; bench 23.7 fps, 396 calls, 6,317,580 tris |
 | 85 | — | along-shore surf: gate the band's width with a 55 m field (0.48-1.03x, then 0.72-1.34x), dim and pull in the gated stretches, then try a 1.3-3.5 m bright lip at 0.62-0.92 mix | rejected: the 0.72-1.34x gate moved 0 px > 24; the 0.48-1.03x gate scored 366 px > 24 (max 43) only by thinning the east band (mean pale width 1.49 to 1.07 px); the lip drained a sampled edge column from (203,212,209) to (155,189,181). All three read as less surf, not as tongues; reverted to pass 84 |
+| 86 | — | cloud-shadow dapple: bake the near bank's footprint into a 512 px mask (14 lobes per puff, three clusters, mean 25/255) and gate the water shade by it (floor 0.45), then raise strength 0.9 to 2.4 and the footprint 0.95x to 1.5x | rejected: the bake works and binds (in-page bounds 2253x1879 m, mean 25, 512 px), but the shadow itself only reaches the framed water at 10-17 levels - 0 px > 24 at every tuning, and 86,711 px > 8 at most. The seven shadow centres sit over the beach and shallows, so the ocean sees the skirt of each ellipse and never its core; reverted |
 
 ## Findings
 
@@ -313,6 +314,17 @@ frame time below the 20 fps floor.
   lip blends into sand, while the accepted 22 m apron at 0.6 mix still reads.
   The band's presence, not its peak brightness, is what survives the range.
 
+- **The near cloud bank casts onto land, not onto the water the shots
+  frame.** The seven shadow centres are the near sprites themselves
+  (-569,267 / 703,395 / -813,492 / ...), which sit over the beach and
+  shallows at z 250-500. Raising strength 0.9 to 2.4 and the footprint
+  0.95x to 1.5x only produced a broad 10-17 level tint over 86,711 px of
+  `02` water, 0 px > 24: the ocean sees the skirt, never the core.
+- **A baked mask is easy; a visible shadow is not.** The canvas bake worked
+  on the first run (three clusters, 14 lobes per puff, mean 25/255, bound and
+  sampled in the page), but modulating a 10-17 level effect cannot cross a
+  24 level bar. Place and strengthen the shadow before giving it structure.
+
 ## Current assessment
 
 Rubric (1–5, acceptance ~4.5): terrain silhouette 3.0, vegetation structure
@@ -333,6 +345,6 @@ contact AO and atmospheric separation, not more tree parameters.
 2. If the shadow is to dapple, bake the near bank's alpha into a small mask
    texture for the ocean to sample; water-space noise is too far from the
    cloud to carry its lobes.
-3. Leave the surf band as it is: it is 1-6 px wide at `04`, so along-shore
-   modulation reads as less surf, not as tongues. Spend the water budget on
-   the shadow path instead.
+3. The near bank's shadows land on terrain, not on the water the shots frame.
+   Give the ocean only the clouds that sit over open water, or drop the water
+   shadow until the clouds are placed where the camera actually looks.
