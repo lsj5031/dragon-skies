@@ -55,6 +55,7 @@ frame time below the 20 fps floor.
 | 67 | `410745f` | directional cross-chord gradient per web, alternating direction | accepted: 7,323 / 4,726 / 16,313 / 728 px > 24 and 11,089 / 6,350 / 24,324 / 2,469 px > 8; the fan reads as curved sheets at 1000 px; bench 33.4 ms, 29.9 fps, 396 calls, 6317648 tris |
 | 68 | — | arm sheet: raise its cross-chord gradient from 0.18 to 0.30 | rejected: 53 / 0 / 0 px > 8 and 36 / 0 / 0 px > 24 (the 36 are the FPS counter in `01`); the plagiopatagium already reads with the shared gradient |
 | 69 | `464a2e5` | sea haze pulled in: sea 450–1900 m, horizon tint 850–2600 m | accepted: 27,327 / 31,209 / 26,201 / 0 px > 24 and 117,214 / 129,639 / 127,232 / 0 px > 8; the sea recedes into the sky while the near water keeps its turquoise; bench 33.2 ms, 30.1 fps, 396 calls, 6,317,648 tris |
+| 70 | — | scene fog 300–2600 m to carry the sea's aerial perspective onto the land | rejected: 0 / 0 / 0 / 0 px > 8 in `04` against the fog-off baseline; the land does not take scene fog at this range |
 
 ## Findings
 
@@ -147,6 +148,15 @@ frame time below the 20 fps floor.
   turquoise to the horizon, so the sky change read as a paper cut-out. Pulling
   the sea haze in to 450 m and the horizon tint to 850 m changed 26–31k px >24
   and made the distance recede without touching the near water.
+- **Scene fog does not reach the land in `04`.** Dropping the fog range from
+  520–5200 m to 300–2600 m changed 0 px >8 in the woodland shot; the terrain
+  and foliage must be shading without scene fog. A land haze has to be built
+  into those shaders, not the scene fog.
+- **Capture pose is now deterministic.** `__pose` with a fixed stroke collapses
+  run-to-run diffs from tens of thousands of pixels to 0–24, so the old pose
+  noise floor no longer applies to new captures. `04` still swaps between two
+  world-load states (a few tree tips, ~728 px >24); keep treating it
+  separately.
 - **Sun geometry is fixed and low** (`SUN_DIR` in `main.js` is
   `(-0.78, 0.30, 0.42)`, ~19°; the palette copy is ~14°). A water sun path
   cannot be captured with a downward camera; ocean shots need a horizon
@@ -172,7 +182,7 @@ materials, contact AO and atmospheric separation, not more tree parameters.
 
 ## Next
 
-1. Carry a matching distance haze onto the distant land in `04`, so the coast
-   recedes like the sea.
+1. Build the land haze into the terrain and foliage shaders, since scene fog
+   does not reach them.
 2. Three reference frames so scoring is against a target rather than the
    previous frame.
