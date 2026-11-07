@@ -49,27 +49,29 @@ export function createCloudLayer({ count = 90, sunDir, radius = 2600, seed = 7 }
   const rot = new Float32Array(MAX_CLOUDS);
 
   const clouds = [];
-  for (let i = 0; i < MAX_CLOUDS; i++) {
-    // stratified placement: a bank of towers near the horizon, big billows
-    // overhead, and a couple of near puffs to give the sky depth
+  // Generate exactly what will be drawn. Sorting 260 candidates far-first and
+  // capping with instanceCount left only the far horizon shell on screen, so
+  // the sky had no mid layer at all. Spend the budget across three real depths.
+  for (let i = 0; i < count; i++) {
     const a = rng() * Math.PI * 2;
     const band = rng();
     let r, y, s;
-    if (band < 0.5) {
+    if (band < 0.52) {
       // horizon bank: far away, low, broad but not a single wall
-      r = 2200 + rng() * 1600;
-      y = 80 + rng() * 260;
-      s = 650 + rng() * 700;
-    } else if (band < 0.86) {
+      r = 2400 + rng() * 1400;
+      y = 90 + rng() * 220;
+      s = 600 + rng() * 650;
+    } else if (band < 0.88) {
       // mid sky billows, far enough to read as separate puffs
-      r = 900 + rng() * 1300;
-      y = 260 + rng() * 420;
-      s = 320 + rng() * 400;
+      r = 1000 + rng() * 1200;
+      y = 240 + rng() * 380;
+      s = 320 + rng() * 380;
     } else {
-      // close overhead, gives the frame depth
-      r = 260 + rng() * 300;
-      y = 380 + rng() * 380;
-      s = 200 + rng() * 220;
+      // Low near puffs sit above the horizon line, never overhead: depth
+      // without the dark ceiling that close overhead billboards made.
+      r = 520 + rng() * 520;
+      y = 90 + rng() * 160;
+      s = 160 + rng() * 180;
     }
     const x = Math.cos(a) * r;
     const z = Math.sin(a) * r;
