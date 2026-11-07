@@ -718,7 +718,12 @@ export class Membrane {
           // the sheet read as a single flat peach silhouette.
           const m = 1 + 0.060 * Math.sin(ribF * 6.3 + v * 4.1)
             + 0.035 * Math.sin(ribF * 17.0 + v * 23.0) + 0.02 * Math.sin(v * 61.0);
-          col[i] = r * m; col[i + 1] = g * m; col[i + 2] = b * m;
+          // Directional cross-chord gradient, alternating web to web: each web
+          // brightens toward one finger and falls into shade toward the next,
+          // so the fan reads as curved sheets instead of an evenly tinted panel.
+          const webDir = Math.floor(c / cols) % 2 === 0 ? 1 : -1;
+          const webShade = 1 + webDir * 0.18 * (0.5 - panelT);
+          col[i] = r * m * webShade; col[i + 1] = g * m * webShade; col[i + 2] = b * m * webShade;
         }
       }
       this.geo.attributes.color.needsUpdate = true;
