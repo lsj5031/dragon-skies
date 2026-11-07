@@ -186,9 +186,10 @@ export function createOcean({ size = 5200, segments = 420, sunDir, center = new 
           fbm(vWorld.xz * 0.55 + vec2(uTime * 0.35, -uTime * 0.22)));
         col = mix(col, uFoam, wash * (0.42 + 0.30 * washBreak));
 
-        // ---- haze into the horizon
-        col = mix(col, uSeaHaze, smoothstep(900.0, 2400.0, dist) * 0.55);
-        col = mix(col, uHaze, smoothstep(1500.0, 3400.0, dist) * 0.95);
+        // ---- aerial perspective into the horizon: the sea loses contrast
+        // and takes the sky's colour from mid-distance, not only at the rim.
+        col = mix(col, uSeaHaze, smoothstep(450.0, 1900.0, dist) * 0.55);
+        col = mix(col, uHaze, smoothstep(850.0, 2600.0, dist) * 0.95);
 
         gl_FragColor = vec4(col, 1.0);
         #include <colorspace_fragment>
