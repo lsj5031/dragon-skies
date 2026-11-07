@@ -157,6 +157,9 @@ frame time below the 20 fps floor.
   noise floor no longer applies to new captures. `04` still swaps between two
   world-load states (a few tree tips, ~728 px >24); keep treating it
   separately.
+- **Pass 67's gradient is real under the pose lock.** Removing it from the
+  accepted build changes 7,264 / 4,757 / 16,265 / 728 px >24, reproducing the
+  accepted row with the wing stroke frozen. The live fan gradient stands.
 - **Sun geometry is fixed and low** (`SUN_DIR` in `main.js` is
   `(-0.78, 0.30, 0.42)`, ~19°; the palette copy is ~14°). A water sun path
   cannot be captured with a downward camera; ocean shots need a horizon
