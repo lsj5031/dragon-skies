@@ -60,6 +60,7 @@ frame time below the 20 fps floor.
 | 72 | `58b8552` | cloud form: `clouds.js` now served from this worktree; deepen the cumulus base (AO floor 0.74→0.54, shade ramp 0.54–0.94), shrink and push the billboards so each reads as a puff (horizon 650–1350 at 2200–3800 m, mid 320–720 at 900–2200, close 200–420 at 260–560), firm alpha to 0.40–0.62, cut the alpha-edge rim 0.45→0.16 and the haze tint 0.32→0.14 | accepted: 118,077 / 52,456 / 90,973 / 619 px > 24 and 325,700 / 326,221 / 223,553 / 2,295 px > 8; the sky now carries separate mauve cumulus with open sky between them in `01`–`03`; bench 25.0 ms, 40 fps, 399 calls, 6,416,216 tris |
 | 73 | — | cloud crown: move the highlight from billboard-up to the low-sun face (`smoothstep(0.55, 0.98, l)` at 0.34) | rejected: 7,208 / 4,738 / 16,273 / 619 px > 24, but stacked 1000-px sky crops are indistinguishable; the 16k was baseline drift (the `p72e` capture lost the pass-67 wing hook), and the crown move itself changed nothing — the cream cap is the existing `lit` mix |
 | 74 | `8855514` | cloud coverage: draw 84 puffs instead of 118 (same seed and far-first sort), so the nearest drawn mid billows stop closing the sky | accepted: 38,368 / 91,380 / 3,373 / 0 px > 24 and 148,636 / 186,326 / 35,352 / 0 px > 8 against a fresh HEAD baseline; `02` trades the dark ceiling for two separate puffs, `01` keeps a thinner horizon bank; bench 41.4 ms, 24 fps, 396 calls, 6,317,580 tris |
+| 75 | `3c174c1` | water: feed a 55-90 m swell into the surface normal (slope 0.72 / 0.62) and the tonal bands (0.34), instead of only 6-18 m chop | accepted: 47,086 / 70,138 / 4,388 / 0 px > 24 and 429,375 / 291,659 / 351,749 / 41,782 px > 8 against pass 74; `02`'s sun path widens into a broken glitter trail, `01`/`03` lose the tiled carpet without banding; bench 25.0 ms, 40 fps, 398 calls, 6,318,184 tris |
 
 ## Findings
 
@@ -215,11 +216,17 @@ frame time below the 20 fps floor.
   drift, not the crown. Recapture HEAD when the harness may have served a stale
   display module; compare only captures from the same source session.
 
+- **Swell was in the colour, not the surface.** The body already mixed a
+  slow `fbm` swell, but the normal and `chop` only sampled 6–18 m noise, so
+  the near sea read as one tiled carpet. Feeding 55–90 m noise into the
+  normal (slope 0.72 / 0.62) and `chop` is what widens the sun path and
+  breaks the repeat; a colour-only swell cannot do it.
+
 ## Current assessment
 
 Rubric (1–5, acceptance ~4.5): terrain silhouette 3.0, vegetation structure
-3.1, ground/coast material 2.8, water 3.2, lighting/atmosphere 2.9, hero
-asset 3.0 — about **3.0 overall**. The cloud layer now carries the horizon
+3.1, ground/coast material 2.8, water 3.3, lighting/atmosphere 2.9, hero
+asset 3.0 — about **3.1 overall**. The cloud layer now carries the horizon
 instead of leaving a flat pastel sheet, though the billboards still soften
 into smoke at 1:1. Within the flat-shaded vertex-colour direction the
 realistic ceiling is ~3.6–3.8; the missing points are global materials,
