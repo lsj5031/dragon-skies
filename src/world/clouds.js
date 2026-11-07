@@ -199,7 +199,7 @@ export function createCloudLayer({ count = 90, sunDir, radius = 2600, seed = 7 }
         float micro = fbm(q * 9.2 - vec3(lobes * 1.1));
         float density = d * 0.54 + lobes * 0.38 + micro * 0.22;
         density = (density - 0.57) * 1.35 + 0.57;
-        density += 0.24 * smoothstep(0.50, 0.98, -p.y);      // condensation base
+        density += 0.30 * smoothstep(0.30, 0.95, -p.y);      // condensation base
         density -= 0.28 * smoothstep(0.18, 0.96, p.y);       // billow crown
 
         // Perturb normal with billow gradient for 3D volumetric lobe relief
