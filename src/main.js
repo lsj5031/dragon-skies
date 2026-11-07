@@ -56,7 +56,7 @@ renderer.setClearColor(new THREE.Color(PAL.sky.mid));
 renderer.info.autoReset = false;
 
 const scene = new THREE.Scene();
-scene.fog = new THREE.Fog(new THREE.Color(PAL.sky.horizon), 520, 5200);
+scene.fog = new THREE.Fog(new THREE.Color(PAL.sky.horizon), 180, 1800);
 
 const camera = new THREE.PerspectiveCamera(35, innerWidth / innerHeight, 0.5, 12000);
 camera.position.set(0, 26, -44);
