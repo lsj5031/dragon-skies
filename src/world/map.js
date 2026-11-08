@@ -524,7 +524,7 @@ export function createMap({ quality = 'high' } = {}) {
   });
   // One world-meter bank material, not more smoothing or uniform grain.
   // Share the settled CC0 rock textures; leave inland lighting untouched.
-  terrainMat.customProgramCacheKey = () => 'terrain-bank-pbr-v8';
+  terrainMat.customProgramCacheKey = () => 'terrain-bank-pbr-v9';
   const bankTextures = getRockPbrTextures();
   terrainMat.onBeforeCompile = (shader) => {
     shader.uniforms.uBankTexture = { value: bankTextures.diffuse };
@@ -542,11 +542,13 @@ export function createMap({ quality = 'high' } = {}) {
       vShoreContact = texture2D(uShoreGround, (shoreUv * (uShoreSize - 1.0) + 0.5) / uShoreSize).b;`
     );
     shader.fragmentShader = /* glsl */ `
-      uniform sampler2D uBankTexture, uBankNormal, uBankArm;
+      uniform sampler2D uBankTexture, uBankNormal, uBankArm, uShoreGround;
+      uniform vec4 uShoreBounds;
+      uniform float uShoreSize;
       varying float vShoreContact;
       varying vec3 vWPos, vWNrm;
       vec2 bankUv;
-      float bank, bankWet, sandWet;
+      float bank, bankWet, sandWet, contactWet;
       // Three's derivative tangent-frame construction, for world projection
       // without UV attributes, vertex tangents or any geometric displacement.
       mat3 bankFrame(vec3 eye, vec3 n, vec2 uv) {
@@ -608,6 +610,19 @@ export function createMap({ quality = 'high' } = {}) {
           + sin(q.x * 0.23 + q.y * 0.19) * sin(q.y * 0.17 - q.x * 0.13) * 0.8;
         sandWet = (1.0 - smoothstep(0.30, 2.10 + tideEdge, vWPos.y))
           * vShoreContact * smoothstep(0.45, 0.80, vWNrm.y);
+        // Where the last wave actually reached. The shore heightfield is too
+        // coarse to carry a 2 m band in world height, so the contact comes
+        // from baked distance-to-water, packed in the free alpha channel.
+        vec2 contactUv = (vWPos.xz - uShoreBounds.xy) / uShoreBounds.zw;
+        float waterline = texture2D(uShoreGround,
+          (contactUv * (uShoreSize - 1.0) + 0.5) / uShoreSize).a;
+        // Alpha packs 40 m of distance linearly, so the band is sized in
+        // meters here instead of in texture thresholds.
+        float waterDist = (1.0 - waterline) * 40.0;
+        contactWet = (1.0 - smoothstep(2.0, 14.0, waterDist)) * vShoreContact;
+        float contactLine = (1.0 - smoothstep(0.0, 3.5, waterDist)) * vShoreContact;
+        diffuseColor.rgb *= mix(vec3(1.0), vec3(0.52, 0.53, 0.51), contactWet * 0.85);
+        diffuseColor.rgb *= mix(vec3(1.0), vec3(0.74, 0.76, 0.74), contactLine * 0.70);
         float inlandDamp = (1.0 - smoothstep(1.1, 5.5, vWPos.y)) * smoothstep(-3.0, 0.6, vWPos.y);
         vec3 oldDamp = mix(vec3(1.0), vec3(0.72, 0.79, 0.80), inlandDamp * 0.65);
         vec3 shoreDamp = mix(vec3(1.0), vec3(0.49, 0.58, 0.61), wetShore * 0.72);
@@ -668,7 +683,10 @@ export function createMap({ quality = 'high' } = {}) {
         roughnessFactor = mix(roughnessFactor, 0.52, bankWet);
       }
       // Wet sand takes a sheen the dry beach above it cannot hold.
-      roughnessFactor = mix(roughnessFactor, 0.34, sandWet * 0.85);`
+      roughnessFactor = mix(roughnessFactor, 0.34, sandWet * 0.85);
+      // Standing film at the waterline: the one part of the beach that
+      // mirrors the sky instead of scattering it.
+      roughnessFactor = mix(roughnessFactor, 0.14, contactWet * 0.90);`
     ).replace(
       '#include <normal_fragment_maps>',
       /* glsl */ `#include <normal_fragment_maps>
@@ -713,7 +731,7 @@ export function createMap({ quality = 'high' } = {}) {
     shorePixels[k * 4] = packed >> 8;
     shorePixels[k * 4 + 1] = packed & 255;
     shorePixels[k * 4 + 2] = Math.round((1 - smoothstep(16, 64, shoreDistance[k])) * 255);
-    shorePixels[k * 4 + 3] = 255;
+    shorePixels[k * 4 + 3] = Math.round((1 - Math.min(shoreDistance[k] / 40, 1)) * 255);
   }
   const shoreHeight = new THREE.DataTexture(shorePixels, N, N);
   shoreHeight.minFilter = shoreHeight.magFilter = THREE.LinearFilter;
