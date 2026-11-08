@@ -205,6 +205,11 @@ frame. At 1:1 the band has soft top and bottom edges and reads as distance haze,
 against the sea, so this pass appends a warm Fresnel edge to the skin's existing `onBeforeCompile` and leaves the membrane alone | accepted: ladder against off. 0.5 / 1.0 / 1.6 / canary 4.0 moved
 3,140 / 4,032 / 4,498 / 5,202 px > 24 in `01`, 1,235 / 1,665 / 1,946 / 2,546 in `02`, 7,871 / 9,867 / 11,030 / 13,621 in `03`, 141 / 171 / 191 / 216 in `04`; restore 0-63 px (artifact).
 At 1:1 the neck ridge, back and legs carry a cream edge that parts the body from the teal; 1.6 bleaches the dorsal ridge, so 1.0 ships. Bench 41.7 ms median, 24 fps, 58.3 p95, 398 calls, 6317773 tris. Deployed `decd5239`, `index-DCodVr6F.js` + `dragon-Dm7god96.js` |
+| 138 | `src/dragon/cg-materials.js` head skin rim (`uRim` 1.0 on `dragon-cg-head-skin-v4`) | 137 left the rim stopping at the neck, so the skull stayed flat; this pass appends
+the same Fresnel term to the head material | accepted: ladder against off. 0.5 / 1.0 / 1.6 / canary 4.0 moved 1,007 / 1,197 / 1,248 / 1,368 px > 24 in `01`, 651 / 864 / 997 / 1,309 in `02`,
+1,725 / 2,214 / 2,522 / 3,232 in `03`, 2 / 4 / 5 / 6 in `04`; restore 0 in `02`-`04` and 348 px drift in `01`. At 1:1 the snout's top edge and the jaw carry the same cream line as the
+neck, so the hero's lit silhouette is continuous and the mouth line stays an edge, not a glow. Bench 49.9 ms median, 20 fps, 58.3 p95, 398 calls, 6317773 tris.
+Deployed `28591dad`, `index-WkoNqaC0.js` + `dragon-o1Mifnbk.js` |
 world-projected frame, masked to dry flat ground and gated by `uGrain` | rejected: at 0.87 m tiles full strength moved 5 px > 24 in
 shot 04's ground box (1,291 > 8); at 4.5 m tiles 252 > 24 / 6,087 > 8, and the 3.0 canary only 3,632 > 24 / 57,240 > 8. `01` is exactly 0
 and `02` moves 0-12, so the term lives only on the woodland floor and never crosses the bar. Restore exact; reverted, no code commit |
@@ -882,11 +887,14 @@ placement, not shading. Reverted. |
   ~10k px > 24 in `03` and ~4k in `01` without touching any colour, and 1.6 is the bleach point at the dorsal ridge. The rim lives in the `dragon` chunk, not the entry chunk:
   verify both files on a deploy, not just the index bundle.
 
+- **The hero's lit edge has to be continuous.** A 1.0 rim on the head adds ~2.2k px > 24 in `03` and closes the seam 137 left. The head's area is small, but the eye follows the
+  edge across the neck, so it is decisive at 1:1 - the same test pass 110 failed because no edge was visible at all.
+
 ## Current assessment
 
 Rubric (1–5, acceptance ~4.5): terrain silhouette 3.1, vegetation structure
 3.2, ground/coast material 3.1, water 3.9, lighting/atmosphere 3.8, hero
-asset 4.0 — about **4.0 overall** (pass 111 deepened the mid-tones, so the
+asset 4.1 — about **4.0 overall** (pass 111 deepened the mid-tones, so the
 lighting read moved; the rest is unchanged). The cloud layer now carries the horizon
 instead of leaving a flat pastel sheet, the puffs hold lobe structure at 1:1 and split into a lit crown
 over a shadowed base,
