@@ -102,6 +102,11 @@ frame time below the 20 fps floor.
 | 114 | - | sun shadow coverage: widen the follow box from +/-170 m to 240/300/380 m (it already follows the animal
 | 115 | - | foliage transmission: a view-space backlight term (pow(dot(viewDir, sunDir), 3) x uLeafGlow x diffuseColor)
 | 116 | `25200e3` | wing membrane: remove the constant emissive span lift (up to 4.0 at the tip) that ignored the light rig, so the
+| 117 | `0eb1e2c` | sea chop: stretch the surface chop field across the dominant swell axis only (`uSeaStretch`; 1.0 leaves the
+isotropic field) so the near water breaks into wind streaks instead of round blobs | accepted: 2.0 moved 114,357 px > 8 / 32,142 > 24 in shot
+02's sea box and 133,758 / 30,403 in 01, restore exact; 3.5 (25,975 > 24) and 6.0 turned the streaks into brushed silk at 1:1, so the ladder
+peaks at the gentlest rung that still reads. At 1:1 the water gains a wind direction and a broken sheen; the shoreline wash and cloud shadows stay
+coherent. bench 50.1 ms median, 20 fps headed, 399 calls, 6319165 tris; deployed `b617cf9a-fbdc-4816-8068-1a3a535f1a1a`, live chunk byte-identical |
 sheet is lit by the rig plus the existing transmission term | accepted: an in-scene A/B on one compiled program moved 98,497 px > 8 /
 67,826 > 24 in shot 03 and 37,322 > 8 / 26,404 > 24 in 01, with restore exact; the 0.25 rung (tip lift 1.0) still crossed at
 40,914 > 24 but read flat at 1:1, and the 3.0 canary was brighter and flatter. The source capture matches the accepted probe
@@ -678,16 +683,21 @@ placement, not shading. Reverted. |
   whether a constant fill is masking it: the wing's flat cream read was never missing transmission, and the 0.25 rung that still
   crossed the bar was the least visible of the ladder at 1:1.
 
+- **An isotropic detail field reads as cloth, not water.** The sea's chop was sampled at one scale on both world axes, so from 121 m at 700 m
+  range the surface resolved into round soft blobs. Stretching only the across-wind axis to 2.0 turned them into streaks and moved 32,142 px > 24
+  in shot 02's sea box; 3.5 and 6.0 keep moving pixels but read as brushed silk, so the ladder does not reward more. Check the anisotropy of any
+  detail field before adding another octave: direction was the missing cue, not amplitude.
+
 ## Current assessment
 
 Rubric (1–5, acceptance ~4.5): terrain silhouette 3.1, vegetation structure
-3.1, ground/coast material 3.0, water 3.6, lighting/atmosphere 3.6, hero
+3.1, ground/coast material 3.0, water 3.7, lighting/atmosphere 3.6, hero
 asset 3.9 — about **4.0 overall** (pass 111 deepened the mid-tones, so the
 lighting read moved; the rest is unchanged). The cloud layer now carries the horizon
 instead of leaving a flat pastel sheet, the puffs hold lobe structure at 1:1 and split into a lit crown
 over a shadowed base,
 their bases thicken into the haze, and the sea under the near bank takes a
-soft cool shadow, the beach above the tide carries damp sheets, and the
+soft cool shadow, its chop now stretches across the wind into streaks instead of round blobs, the beach above the tide carries damp sheets, and the
 waterline carries a soft surf band instead of a hairline cut, and the wing
 membrane is now lit by the rig with a shaded root and a cream tip instead of
 one self-lit sheet; the shadow
