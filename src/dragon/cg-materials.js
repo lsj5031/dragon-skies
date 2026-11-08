@@ -190,7 +190,7 @@ export function createCgMembraneMaterial(sunUniform, rootTissue = false, panels 
     emissive: C('#fff1dc'),
     emissiveIntensity: 0.02,
   });
-  m.customProgramCacheKey = () => `dragon-cg-membrane-v6-${rootTissue}-${panels}`;
+  m.customProgramCacheKey = () => `dragon-cg-membrane-v7-${rootTissue}-${panels}`;
   m.onBeforeCompile = (sh) => {
     sh.uniforms.uSunDir = sunUniform;
     sh.vertexShader = 'varying vec2 vMemUv;\nvarying vec3 vMemPos;\n' + sh.vertexShader.replace(
@@ -279,11 +279,12 @@ export function createCgMembraneMaterial(sunUniform, rootTissue = false, panels 
         }
         {
           // The sheet thins toward the tip and thickens around the vessel walls at the root,
-          // so let its glow follow that instead of washing every panel to one value.
-          float spanT = smoothstep(0.04, 0.92, vMemUv.y);
+          // so let its glow follow that: vMemUv.x runs root -> tip (vMemUv.y is the chord,
+          // where the same ramp only lit one edge of every panel).
+          float spanT = smoothstep(0.04, 0.92, vMemUv.x);
           float veinAO = 1.0 - 0.70 * vVeinHalo;
           vec3 lift = gl_FrontFacing ? vec3(0.085, 0.062, 0.040) : vec3(0.130, 0.094, 0.058);
-          totalEmissiveRadiance += lift * mix(0.30, 1.60, spanT) * veinAO;
+          totalEmissiveRadiance += lift * mix(0.06, 4.00, spanT) * veinAO;
         }
         {
           vec3 Vv = normalize(vViewPosition);
