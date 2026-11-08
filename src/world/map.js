@@ -524,7 +524,7 @@ export function createMap({ quality = 'high' } = {}) {
   });
   // One world-meter bank material, not more smoothing or uniform grain.
   // Share the settled CC0 rock textures; leave inland lighting untouched.
-  terrainMat.customProgramCacheKey = () => 'terrain-bank-pbr-v7';
+  terrainMat.customProgramCacheKey = () => 'terrain-bank-pbr-v8';
   const bankTextures = getRockPbrTextures();
   terrainMat.onBeforeCompile = (shader) => {
     shader.uniforms.uBankTexture = { value: bankTextures.diffuse };
@@ -647,6 +647,14 @@ export function createMap({ quality = 'high' } = {}) {
           diffuseColor.rgb = mix(diffuseColor.rgb, patchGround, dry * inland * 0.55);
           diffuseColor.rgb *= 1.0 + (soil - 0.5) * 0.24 * inland;
         }
+        // At this altitude every 10-30 m patch averages into one green plane; only
+        // landform-scale value structure survives the framing. Let broad faces sit
+        // darker than flats, and let the low ground read as holding moisture.
+        float basinField = sin(q.x * 0.031 + sin(q.y * 0.024) * 2.1)
+                         * sin(q.y * 0.027 + sin(q.x * 0.021) * 1.7);
+        float formAmp = 0.45;
+        diffuseColor.rgb *= 1.0 + basinField * formAmp;
+        diffuseColor.rgb *= mix(1.0, 0.90, smoothstep(0.20, 0.55, steep) * 0.85);
         // Warm golden sunlight grazing on upper slopes, cooler ambient shadow in deep valleys
         float alt = smoothstep(-8.0, 155.0, vWPos.y);
         diffuseColor.rgb *= vec3(0.945 + alt * 0.075, 0.950 + alt * 0.055, 0.965 + alt * 0.030);

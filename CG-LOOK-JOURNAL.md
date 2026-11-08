@@ -83,6 +83,7 @@ frame time below the 20 fps floor.
 | 96 | - | vessel-wall relief raised 0.0024 -> 0.0060 (`hideHeight`) | rejected: 16 px > 24 in the hero wing, and 5x (0.0120) reaches only 110 px. The trough each vessel sits in carries the read; the wall's own shading does not |
 | 97 | - | ground value floor lowered to 0.86 (and 0.74) to pull the meadow off the tone-map shoulder | rejected: 0 px > 24 at 0.86 (max 11); 0.74 still 0 px > 24 (max 22, 109,781 px > 16). At shot `04`'s camera this reads as a slightly darker meadow, not a CG change |
 | 98 | + | exposure 1.12 -> 0.80: the whole frame sat at the top of the ACES shoulder | accepted: 812,592 px > 24 at shot `04` (1,195,609 at 0.68); the meadow reads deep green, the sand warm rather than cream, and the sea and membrane gain separation. A 10% cut (1.12 -> 0.95) had moved 0 px > 24, so this needed a large step, not a nudge |
+| 99 | + | landform value structure: a warped 200 m basin field (+/-45%) and a slope value split on the meadow | accepted: 10,874 px > 24 in shot `04`'s ground (max 42) at exposure 0.80; the floor reads as uneven wet/dry ground instead of one green plane. At +/-30% it moved 185 px, so this field needs real amplitude |
 | 88 | — | horizon separation: give the far sea its own cooler colour (PAL.sky.seaFar #bcd5cc) and add a cool aerosol rim to the bottom of the sky dome (uSea * 0.72 over 0.095 rad) | rejected: the ocean half moved the seam by at most 24 levels (0 px > 24, 13,352 > 16 in `01`'s dragon-free seam), and the sky rim is a no-op - p88d, with the rim pushed from 0.85/0.075 to 0.95/0.095 rad, is pixel-identical to p88c. That band is the ocean's far field, so no sky is drawn there; reverted |
 
 ## Findings
@@ -436,6 +437,16 @@ frame time below the 20 fps floor.
   `asset-trial-env1/coast_rocks_02.bin` at 35 MB. The archive now lives in
   `archive/`, and `tools/prune-deploy-assets.mjs` drops anything over the cap
   before `cf deploy --prebuilt`, printing what it removed.
+- **The landform field needed landform scale and real amplitude.** At ~550 m
+  wavelength, +/-10-18% moved at most 9 levels even at 0.80; at ~200 m and
+  +/-45% it moved 10,874 px > 24. A smooth field's rendered contrast scales with
+  amplitude times gradient, so "subtle" ground structure is invisible at this
+  framing.
+- **The exposure fix did not resurrect the rejected passes by itself.** The same
+  field still moved 0 px at 0.80 until its frequency and amplitude changed, so
+  the compression finding holds for smooth low-amplitude fields rather than for
+  all albedo work.
+
 
 
 
@@ -454,9 +465,9 @@ frame time below the 20 fps floor.
 
 ## Current assessment
 
-Rubric (1–5, acceptance ~4.5): terrain silhouette 3.0, vegetation structure
+Rubric (1–5, acceptance ~4.5): terrain silhouette 3.1, vegetation structure
 3.1, ground/coast material 2.9, water 3.4, lighting/atmosphere 3.4, hero
-asset 3.5 — about **3.7 overall**. The cloud layer now carries the horizon
+asset 3.5 — about **3.8 overall**. The cloud layer now carries the horizon
 instead of leaving a flat pastel sheet, the puffs hold lobe structure at 1:1 and split into a lit crown
 over a shadowed base,
 their bases thicken into the haze, and the sea under the near bank takes a
@@ -470,15 +481,15 @@ contact AO and atmospheric separation, not more tree parameters.
 
 ## Next
 
-1. Re-measure passes 96/97 on the corrected curve: the terrain albedo floor and
-   the landform field were rejected at 1.12 and deserve one A/B at 0.80, where
-   the top of the range is no longer flattened.
+1. Terrain now has one working ground lever (200 m basin field at +/-45%). What
+   is left of its 3.1 is silhouette and shore contact, not the meadow.
 2. The near bank's shadows land on terrain, not on the water the shots frame
    (pass 86). Give the ocean only the clouds over open water, or place the
    bank where the cameras actually look.
 3. Three reference frames so scoring is against a target rather than the
    previous frame.
-4. With the grade corrected, re-check the membrane's dead levers - albedo, sheen
-   and relief were all measured on the old shoulder and may not be dead.
-5. Judge every material edit with an in-scene A/B swap; it is exact, and it
-   found the compression that four rejected passes had been circling.
+4. Re-check the membrane's albedo, sheen and relief once at 0.80. The terrain
+   field only worked after changing scale and amplitude, so "dead" claims made
+   on the old curve are not settled.
+5. Judge every material edit with an in-scene A/B swap, and vary scale as well
+   as amplitude before calling a lever dead.
