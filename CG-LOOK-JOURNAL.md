@@ -169,6 +169,11 @@ with +/-3% channel factors and read as invisible | rejected: two ladders. Shippe
 Widened factors (shadows 0.930/0.980/1.070, highlights 1.070/1.000/0.940) at 1.0 / 1.5 / 2.5 moved max 3 / 5 / 10-11 levels: at 2.5, 11,350 px > 8 in `01`, 32,147
 in `03`, 0 px > 24 anywhere. Turning the split fully off moves only 357 / 28 / 0 / 0 px > 24, so the shipped split owns a few hundred pixels. The grade multiplies
 linear light before ACES, and the tone curve compresses a 17% linear darkening to ~10 display levels |
+| 130 | `src/main.js` (post-ACES look pass, `uLookSplit`, shipped 1.8) | pass 129 showed a pre-ACES multiply caps at 11 levels, so the split was moved after
+the tone map, where it acts on display values | accepted: ladder against off. 0.8 moved 542k / 680k / 561k / 7k px > 8 but max 15; 1.2 moved 807k / 934k / 923k / 45k > 8
+and still 0 > 24 (max 22); 1.8 moved 375k / 500k / 287k px > 24 (max 186 / 89 / 31) and 2,368 in `04`. At 1:1 the warm light/cool shadow split separates the
+membrane from the sea and forest crowns from their shadows without losing the teal or the greens; the 1.2 rung was invisible at the 24-level bar. Restore 0-355 px
+(HUD/drift). Bench 50 ms median, 20 fps, 400 calls, 6319166 tris. Deployed `f832a4d6` |
 world-projected frame, masked to dry flat ground and gated by `uGrain` | rejected: at 0.87 m tiles full strength moved 5 px > 24 in
 shot 04's ground box (1,291 > 8); at 4.5 m tiles 252 > 24 / 6,087 > 8, and the 3.0 canary only 3,632 > 24 / 57,240 > 8. `01` is exactly 0
 and `02` moves 0-12, so the term lives only on the woodland floor and never crosses the bar. Restore exact; reverted, no code commit |
@@ -814,10 +819,14 @@ placement, not shading. Reverted. |
   move at most 11 display levels, and 0 px > 24 in any look. Colour separation that is supposed to read at preview scale has to happen after the tone map (or in the
   scene's albedos), not as a multiply in the linear grade. The grade's gamma pass worked because it is a power curve, not a channel gain.
 
+- **Colour separation lives after the tone map.** The same +/-10% channel factors reached at most 11 levels before ACES and 24-186 levels after `OutputPass`.
+  The grade's linear stage is for power curves (pass 111's gamma), not channel gains; display-space grade belongs in a pass after `OutputPass`. The bar also
+  matters: 1.2 (max 22) was invisible, 1.8 (max 186) reads at preview scale.
+
 ## Current assessment
 
 Rubric (1–5, acceptance ~4.5): terrain silhouette 3.1, vegetation structure
-3.1, ground/coast material 3.1, water 3.9, lighting/atmosphere 3.6, hero
+3.1, ground/coast material 3.1, water 3.9, lighting/atmosphere 3.7, hero
 asset 3.9 — about **4.0 overall** (pass 111 deepened the mid-tones, so the
 lighting read moved; the rest is unchanged). The cloud layer now carries the horizon
 instead of leaving a flat pastel sheet, the puffs hold lobe structure at 1:1 and split into a lit crown
