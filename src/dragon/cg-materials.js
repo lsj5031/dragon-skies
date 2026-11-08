@@ -132,8 +132,16 @@ export function createCgSkinHeadMaterial() {
     sheenColor: C('#ff9a56'),
     sheenRoughness: 0.55,
   });
-  m.customProgramCacheKey = () => 'dragon-cg-head-skin-v4';
+  m.customProgramCacheKey = () => 'dragon-cg-head-skin-v5-rim';
   m.onBeforeCompile = (shader) => {
+    // Rim: the same Fresnel edge as the body, so the lit line runs across the
+    // neck seam instead of stopping at it (accept pass 138 at 1.0).
+    shader.uniforms.uRim = { value: 1.0 };
+    shader.uniforms.uRimCol = { value: new THREE.Vector3(1.0, 0.86, 0.66) };
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', '#include <common>\nuniform float uRim;\nuniform vec3 uRimCol;')
+      .replace('#include <dithering_fragment>',
+        '#include <dithering_fragment>\n{ vec3 rn = normalize(normal); vec3 rv = normalize(vViewPosition); float rf = pow(1.0 - clamp(dot(rn, rv), 0.0, 1.0), 3.0); gl_FragColor.rgb += uRimCol * rf * uRim; }');
     shader.vertexShader = 'varying vec3 vHeadPos;\n' + shader.vertexShader.replace(
       '#include <begin_vertex>',
       '#include <begin_vertex>\n  vHeadPos = position;'
