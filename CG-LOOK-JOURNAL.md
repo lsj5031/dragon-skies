@@ -95,6 +95,7 @@ frame time below the 20 fps floor.
 | 107 | `f4011ba` | sea body colour carries the vertex swell height: `col *= 1.0 + clamp(vCrest, -3.5, 3.5) * 0.26 * nearFade` | accepted: in-scene A/B 131,219 px > 24 (max 84), 378,711 > 16; ladder x0.06 max 14, x0.10 4 px, x0.16 11,136, x0.20 22,602, x0.26 131,219, x0.32 263,296. The 1:1 crop reads as swell bands, not stains; restore 0 px; bench 9.7 ms, 16.7 ms median |
 | 108 | — | sun glitter road: a corridor about the flat-sea mirror point along the sun azimuth (`exp(-(across/spread)^2)`, spread 20 + 0.12*dist), broken by a scrolling noise twinkle, laddered 0.10-0.90 | rejected: the mirror point projects to NDC x 1.51 - the sun is 42 deg off the hero camera axis (fov 35.2 deg) - so only the corridor's tail enters at the right edge. 0.10 = 0 px > 24 (max 6), 0.18 = 0 (17), 0.28 = 7,107 (36), 0.45 = 9,294 (37), 0.65 = 22,236 (48), 0.90 = 37,280 (60); at 1:1 it is a flat brightening, not a path. A tighter corridor at 0.65 (spread 10 + 0.06*dist) moved 0 px (max 14). Canary 1,052,243 (max 221), restore 0 |
 | 109 | — | baked ground-contact field: a 2048 px world-space mask (0.86 m per texel) splatted from every placed conifer, broadleaf and outcrop, sampled per fragment in the terrain colour; laddered at trunk footprint (1.6-4.4 m) and at crown footprint (2.2-7.4 m) | rejected: trunk footprint 0.20/0.35/0.50/0.65 moved 0 px > 24 (max 7/12/17/22; 1,677 px > 8 at 0.65), crown footprint + outcrops 0.30/0.45/0.60/0.75 moved 0/0/0/101 px > 24 (max 12/18/24/31; 11,430 px > 8 at 0.75) inside shot 04's ground box. Canary at 6.0 paints 44,421 px > 24 of the same box and restore is 0, so the field binds and the shader is live. The anchor trees project on-camera (NDC 0.245/-0.108, 0.152/-0.024, -0.035/0.009), and at 1:1 the base and 0.60 crops are indistinguishable |
+| 110 | — | outcrop foot AO: the lower half of every crag (object Y below 0.42) multiplied into `outgoingLight`, laddered 0.25-0.85 | rejected: 0 / 81 / 205 / 296 px > 24 (max 16 / 31 / 47 / 66) inside shot 04's rock box, 222-514 px > 8. The canary at 4.0 - a saturated version of the same term - paints only 507 px > 24, so every crag's visible foot in frame is under 600 px and no strength can make it a real area. At 1:1 the 0.85 crop darkens the boulder bases a few levels; the read is unchanged, because both rock families already bake a base ramp (outcrops `darkCol` 0.62 with a `u` ramp, spires `(1 - hN) * 0.35` plus the waterline `wet` lerp) |
 
 ## Findings
 
@@ -586,6 +587,18 @@ frame time below the 20 fps floor.
   vertices. The per-fragment field in pass 109 is the right resolution but the
   wrong place; a retry belongs on the prop's own lower surface.
 
+- **Contact AO is closed at the four look cameras, on both channels.** The
+  ground field covers 44k px of shot 04, but the props occlude their own
+  footprint, so only a cuff at each base survives (max 31 levels, pass 109);
+  the prop-side term is bounded by the 507 px the saturated canary moves,
+  which is every crag foot in frame (pass 110). Contact needs a camera low
+  enough to see the ground where things meet it, not another strength or
+  another channel.
+- **Both rock families had already spent the foot.** Outcrops bake `darkCol`
+  0.62 into their lower vertices and the spires bake `(1 - hN) * 0.35` plus a
+  waterline `wet` lerp, so AO on top lands on the darkest pixels in the frame.
+  Read a prop material's own ramps before adding contact to it.
+
 ## Current assessment
 
 Rubric (1–5, acceptance ~4.5): terrain silhouette 3.1, vegetation structure
@@ -599,8 +612,9 @@ waterline carries a soft surf band instead of a hairline cut, and the wing
 membrane now ramps from a pale root to an amber tip instead of one white
 sheet; the shadow
 edge is still a smooth ellipse with no dapple. Within the flat-shaded vertex-colour direction the
-realistic ceiling is ~3.6–3.8; the missing points are global materials,
-contact AO and atmospheric separation, not more tree parameters.
+realistic ceiling is ~3.6–3.8; the missing points are global materials and atmospheric
+separation, plus a low enough camera for contact AO (measured closed at the four
+look cameras, passes 109-110), not more tree parameters.
 
 ## Next
 
@@ -609,10 +623,10 @@ contact AO and atmospheric separation, not more tree parameters.
    reframe one look toward the sun or drop the glitter road.
 2. Terrain silhouette is set by the heightfield: the land is a narrow strip
    within 40 m of the sea, so only geometry or a crest at its own edge moves it.
-3. Contact AO at ground level is measured dead (pass 109): the prop hides its
-   own footprint and the tone map flattens what is left. A retry has to darken
-   the lower rock foot and trunk skirt in the object material, probed with the
-   paused-scene canary before any capture.
+3. Contact AO cannot be put in frame at the four look cameras (passes 109-110:
+   the prop occludes its own ground footprint, and only ~500 px of crag foot is
+   visible). Either add a low beach-level look that shows contact, or drop the
+   check; do not spend another strength ladder on it.
 4. Three reference frames so scoring is against a target rather than the
    previous frame.
 5. Every shader A/B carries an unconditional canary, a unique program key per
