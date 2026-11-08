@@ -73,6 +73,7 @@ frame time below the 20 fps floor.
 | 85 | — | along-shore surf: gate the band's width with a 55 m field (0.48-1.03x, then 0.72-1.34x), dim and pull in the gated stretches, then try a 1.3-3.5 m bright lip at 0.62-0.92 mix | rejected: the 0.72-1.34x gate moved 0 px > 24; the 0.48-1.03x gate scored 366 px > 24 (max 43) only by thinning the east band (mean pale width 1.49 to 1.07 px); the lip drained a sampled edge column from (203,212,209) to (155,189,181). All three read as less surf, not as tongues; reverted to pass 84 |
 | 86 | — | cloud-shadow dapple: bake the near bank's footprint into a 512 px mask (14 lobes per puff, three clusters, mean 25/255) and gate the water shade by it (floor 0.45), then raise strength 0.9 to 2.4 and the footprint 0.95x to 1.5x | rejected: the bake works and binds (in-page bounds 2253x1879 m, mean 25, 512 px), but the shadow itself only reaches the framed water at 10-17 levels - 0 px > 24 at every tuning, and 86,711 px > 8 at most. The seven shadow centres sit over the beach and shallows, so the ocean sees the skirt of each ellipse and never its core; reverted |
 | 87 | `9666d3b` | cloud form: deepen the cloud shade (#c4a3bc to #997691) and widen the base AO ramp (0.54-0.94 to 0.40-0.92) so each puff separates into a lit crown and a shadowed base | accepted: 62,745 / 131,261 / 60,112 px > 24 (max 35-36) in the cloud band of `01`/`02`/`03`, `04` at 608 px (dragon pose noise only). The puffs now carry crown highlights and shadow cells instead of one mauve smear; the heavier #8d6a84 tuning (138,695 px, max 44) was rejected on look as a storm mass against the pastel sky. Bench 24.1 fps, 41.5 ms median, 55.8 ms p95, 396 calls, 6,317,580 tris |
+| 88 | — | horizon separation: give the far sea its own cooler colour (PAL.sky.seaFar #bcd5cc) and add a cool aerosol rim to the bottom of the sky dome (uSea * 0.72 over 0.095 rad) | rejected: the ocean half moved the seam by at most 24 levels (0 px > 24, 13,352 > 16 in `01`'s dragon-free seam), and the sky rim is a no-op - p88d, with the rim pushed from 0.85/0.075 to 0.95/0.095 rad, is pixel-identical to p88c. That band is the ocean's far field, so no sky is drawn there; reverted |
 | 89 | — | horizon separation, second try: serve `src/world/sky.js` from this tree (it was silently coming from B) and give the dome's lowest 0.095 rad an aerosol rim into `uSea * 0.72`, with the far water's `uHaze` moved to a cooler `PAL.sky.seaFar #bcd5cc` | rejected: with the sky finally served the rim is real (21,007 px > 16 in `01`'s dragon-free seam, max 23; graded at 1:1) but the zone caps at 24 levels, and matching the far water to the rim merges both into one flat blue-grey slab under the cloud bank (`p89b`: 34,695 px > 16, max 24, a visible band edge in `02`). Kept the override fix, reverted the look |
 | 90 | — | wing membrane: a spanwise gradient from a cool, occluded root to a warm tip, multiplied into `diffuseColor` and the constant emissive term in `createCgMembraneMaterial` | rejected: against a clean capture on the same tooling it is 0 px > 24 in the hero wing and 49 px > 16 (max 22), with panel means moving 2-5 levels (221,191,168 -> 219,187,163). The sheet's value is emissive and sheen, not albedo. Reverted |
 | 91 | + | wing membrane: stop the glow being a flat wash - `emissiveIntensity` 0.18 -> 0.02, and scale the constant and fresnel lifts by a span ramp (thin tip hot, root cool) and by vessel occlusion (0.70) in `createCgMembraneMaterial` | accepted: 15,270 px > 24 (max 76) in the hero wing and 1,536 in `02`; `04` with no dragon moves 52 px, waves only. At 1:1 the near wing ramps from a pale root to a deep amber tip instead of reading as one white sheet |
@@ -92,7 +93,7 @@ frame time below the 20 fps floor.
 | 105 | `208a9a0` | membrane lift on the span axis, 0.06-4.00 | accepted: in-scene A/B 42,487 px > 24 (max 175), 65,424 > 16; axis alone moved 53 px and 0.14-2.80 only 2,783, so the lift needed strength before the axis could show. Tips read as a thin lit sheet, restore 0 px |
 | 106 | — | cloud shadows: feather the discs, tear the plateau, kill glitter inside; follow-ups on the shallow wash, aerial ramp, broad sheen, chop, fresnel, sky veil and cloud base/cells | rejected: the shadow field is 0 px in all four looks. Seven discs sit at strength 0.9 over the island near z=250, while the looks frame water past z=700; a shade-mapped capture from directly above a disc saturates, so the shader is fine and the lever is simply off-camera. Every follow-up on the pale water stayed under the bar: shallow wash x0.10 max 17, aerial ramp 0.55 to 0.40 max 11, broad sheen 0.05 to 0.015 max 10, chop 0.55 to 0.30 max 15, fresnel x0.5 = 2 px > 24 (max 29) |
 | 107 | `f4011ba` | sea body colour carries the vertex swell height: `col *= 1.0 + clamp(vCrest, -3.5, 3.5) * 0.26 * nearFade` | accepted: in-scene A/B 131,219 px > 24 (max 84), 378,711 > 16; ladder x0.06 max 14, x0.10 4 px, x0.16 11,136, x0.20 22,602, x0.26 131,219, x0.32 263,296. The 1:1 crop reads as swell bands, not stains; restore 0 px; bench 9.7 ms, 16.7 ms median |
-| 88 | — | horizon separation: give the far sea its own cooler colour (PAL.sky.seaFar #bcd5cc) and add a cool aerosol rim to the bottom of the sky dome (uSea * 0.72 over 0.095 rad) | rejected: the ocean half moved the seam by at most 24 levels (0 px > 24, 13,352 > 16 in `01`'s dragon-free seam), and the sky rim is a no-op - p88d, with the rim pushed from 0.85/0.075 to 0.95/0.095 rad, is pixel-identical to p88c. That band is the ocean's far field, so no sky is drawn there; reverted |
+| 108 | — | sun glitter road: a corridor about the flat-sea mirror point along the sun azimuth (`exp(-(across/spread)^2)`, spread 20 + 0.12*dist), broken by a scrolling noise twinkle, laddered 0.10-0.90 | rejected: the mirror point projects to NDC x 1.51 - the sun is 42 deg off the hero camera axis (fov 35.2 deg) - so only the corridor's tail enters at the right edge. 0.10 = 0 px > 24 (max 6), 0.18 = 0 (17), 0.28 = 7,107 (36), 0.45 = 9,294 (37), 0.65 = 22,236 (48), 0.90 = 37,280 (60); at 1:1 it is a flat brightening, not a path. A tighter corridor at 0.65 (spread 10 + 0.06*dist) moved 0 px (max 14). Canary 1,052,243 (max 221), restore 0 |
 
 ## Findings
 
@@ -551,6 +552,23 @@ frame time below the 20 fps floor.
 
 - **Swell height is the sea's strongest shading signal.** A wind-row noise term at +/-27% peaked at 21 levels because fbm clusters near 0.5, while the same nominal amplitude on `vCrest` reached 43 at x0.16 and 84 at x0.26. The sea's palette is narrow, so only terms coherent with the displaced geometry clear the bar.
 
+- **The look never frames the sun.** In the hero pose the camera sits at
+  (31.4, 99.7, 683.4) looking along (-0.32, -0.25, 0.91) with a 35.2 deg lens,
+  while the measured sun is (-0.834, 0.321, 0.449): 42 deg off-axis, with the
+  flat-sea mirror point at NDC (1.51, -0.49). Shots `01` and `03` face the
+  sun's side but never its azimuth; `02` looks +x and `04` looks -z, both away.
+  Any sun-anchored water cue lives off the right edge, so the next water work
+  needs a cue that does not require the sun in frame, or a look reframed toward
+  it.
+
+- **An int literal silently kills the ocean program.** Inserting
+  `float spread = 12 + dist * 0.08;` into the fragment shader is a GLSL ES 1.00
+  type error; three then draws nothing for that material, so the sea disappears
+  and every variant shot is identical to the background - the first ladder
+  showed 920,728 "changed" px that were only the missing water. Patch floats
+  (`12.0`), gate each variant on a runnable program and two identical frames,
+  and keep the canary unconditional, or a compile failure reads as a huge win.
+
 ## Current assessment
 
 Rubric (1–5, acceptance ~4.5): terrain silhouette 3.1, vegetation structure
@@ -569,11 +587,15 @@ contact AO and atmospheric separation, not more tree parameters.
 
 ## Next
 
-1. A sun glitter road aligned to the sun azimuth is the next water cue; the
-   sea has form now, but no highlight path that says where the light is.
+1. Sun-anchored water cues are off-camera: the forward look is 42 deg from the
+   sun with a 35 deg lens, so the mirror point lands at NDC x 1.5. Either
+   reframe one look toward the sun or drop the glitter road.
 2. Terrain silhouette is set by the heightfield: the land is a narrow strip
    within 40 m of the sea, so only geometry or a crest at its own edge moves it.
-3. Three reference frames so scoring is against a target rather than the
+3. Contact AO under trees and rocks is the largest missing cue still inside
+   the frames.
+4. Three reference frames so scoring is against a target rather than the
    previous frame.
-4. Every shader A/B carries an unconditional canary, a unique program key per
-   variant, and prints the swapped line.
+5. Every shader A/B carries an unconditional canary, a unique program key per
+   variant, a stable-frame gate, float literals in the patched GLSL, and prints
+   the swapped line.
