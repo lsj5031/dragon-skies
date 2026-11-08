@@ -74,6 +74,7 @@ frame time below the 20 fps floor.
 | 86 | — | cloud-shadow dapple: bake the near bank's footprint into a 512 px mask (14 lobes per puff, three clusters, mean 25/255) and gate the water shade by it (floor 0.45), then raise strength 0.9 to 2.4 and the footprint 0.95x to 1.5x | rejected: the bake works and binds (in-page bounds 2253x1879 m, mean 25, 512 px), but the shadow itself only reaches the framed water at 10-17 levels - 0 px > 24 at every tuning, and 86,711 px > 8 at most. The seven shadow centres sit over the beach and shallows, so the ocean sees the skirt of each ellipse and never its core; reverted |
 | 87 | `9666d3b` | cloud form: deepen the cloud shade (#c4a3bc to #997691) and widen the base AO ramp (0.54-0.94 to 0.40-0.92) so each puff separates into a lit crown and a shadowed base | accepted: 62,745 / 131,261 / 60,112 px > 24 (max 35-36) in the cloud band of `01`/`02`/`03`, `04` at 608 px (dragon pose noise only). The puffs now carry crown highlights and shadow cells instead of one mauve smear; the heavier #8d6a84 tuning (138,695 px, max 44) was rejected on look as a storm mass against the pastel sky. Bench 24.1 fps, 41.5 ms median, 55.8 ms p95, 396 calls, 6,317,580 tris |
 | 89 | — | horizon separation, second try: serve `src/world/sky.js` from this tree (it was silently coming from B) and give the dome's lowest 0.095 rad an aerosol rim into `uSea * 0.72`, with the far water's `uHaze` moved to a cooler `PAL.sky.seaFar #bcd5cc` | rejected: with the sky finally served the rim is real (21,007 px > 16 in `01`'s dragon-free seam, max 23; graded at 1:1) but the zone caps at 24 levels, and matching the far water to the rim merges both into one flat blue-grey slab under the cloud bank (`p89b`: 34,695 px > 16, max 24, a visible band edge in `02`). Kept the override fix, reverted the look |
+| 90 | — | wing membrane: a spanwise gradient from a cool, occluded root to a warm tip, multiplied into `diffuseColor` and the constant emissive term in `createCgMembraneMaterial` | rejected: against a clean capture on the same tooling it is 0 px > 24 in the hero wing and 49 px > 16 (max 22), with panel means moving 2-5 levels (221,191,168 -> 219,187,163). The sheet's value is emissive and sheen, not albedo. Reverted |
 | 88 | — | horizon separation: give the far sea its own cooler colour (PAL.sky.seaFar #bcd5cc) and add a cool aerosol rim to the bottom of the sky dome (uSea * 0.72 over 0.095 rad) | rejected: the ocean half moved the seam by at most 24 levels (0 px > 24, 13,352 > 16 in `01`'s dragon-free seam), and the sky rim is a no-op - p88d, with the rim pushed from 0.85/0.075 to 0.95/0.095 rad, is pixel-identical to p88c. That band is the ocean's far field, so no sky is drawn there; reverted |
 
 ## Findings
@@ -352,6 +353,16 @@ frame time below the 20 fps floor.
   sea inverts the seam; cooling the far water to meet it merges both into one
   flat blue-grey slab from the cloud base to the water. At ~2.5:1 compression
   every gradient tried in this zone flattens.
+- **The wing is made of emissive and sheen, not albedo.** A 26% albedo
+  gradient across the membrane moved 49 px by >16 and none by >24. Its value
+  comes from `emissive #fff1dc * 0.18`, `sheen 0.46`, `clearcoat 0.22` and a
+  fresnel add; any wing work has to move those, not `diffuseColor`.
+- **Captures since pass 89 render a different environment.** Serving
+  `sky.js` from A also brought A's palette into `attachEnvironmentToSky`, so
+  `p87e` -> `p90base` shifts 7,258 px in `01` and 5,968 px in the hero wing
+  with no look change at all. The shipped game always used A's palette, so
+  the new capture is the honest one: `p90base` replaces `p87e` as the
+  reference for later passes.
 - **The horizon sits in the tone-map shoulder.** A 42-level palette move
   (#f9ecd2 to #bcd5cc) renders as 24 levels, so this zone cannot be pushed
   past the bar by colour alone. It needs a distance ramp or a bright rim line
@@ -382,3 +393,7 @@ contact AO and atmospheric separation, not more tree parameters.
    rubric scores.
 3. Three reference frames so scoring is against a target rather than the
    previous frame.
+4. The wing's flatness is an emissive problem: a constant `0.18` glow plus a
+   fixed fresnel add sits on top of every lighting term, so the panel cannot
+   shade. Make that glow follow the sheet's own occlusion and backlight
+   instead of being added flat.
