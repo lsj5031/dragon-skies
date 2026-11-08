@@ -21,6 +21,9 @@ export function createSky({ sunDir = new THREE.Vector3(-0.45, 0.16, -0.85) } = {
     uSunDir: { value: sunDir.clone().normalize() },
     uSkyEnvMap: { value: skyEnvTex },
     uTime: { value: 0 },
+    uMist: { value: 0.6 },
+    uMistCol: { value: new THREE.Vector3(0.62, 0.73, 0.80) },
+    uMistTime: { value: 0 },
   };
 
   const mat = new THREE.ShaderMaterial({
@@ -121,8 +124,67 @@ export function createSky({ sunDir = new THREE.Vector3(-0.45, 0.16, -0.85) } = {
   mesh.name = 'sky';
   attachEnvironmentToSky(mesh);
 
+  // Distant mist bank: a 2.6 km camera-following cylinder, so the far sea and
+  // the sky part at the horizon instead of meeting cream on cream (passes 134
+  // and 135 both bound but had no visible band to paint). A soft vertical band
+  // with two noise octaves; inert at uMist 0 so the A/B baseline is clean.
+  const mistMat = new THREE.ShaderMaterial({
+    uniforms: {
+      uMist: uniforms.uMist,
+      uMistCol: uniforms.uMistCol,
+      uMistTime: uniforms.uMistTime,
+    },
+    side: THREE.BackSide,
+    transparent: true,
+    depthWrite: false,
+    fog: false,
+    vertexShader: /* glsl */ `
+      varying float vH;
+      varying float vAng;
+      void main() {
+        vH = position.y / 340.0 + 0.5;
+        vAng = atan(position.z, position.x);
+        gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+      }
+    `,
+    fragmentShader: /* glsl */ `
+      precision highp float;
+      varying float vH;
+      varying float vAng;
+      uniform vec3 uMistCol;
+      uniform float uMist;
+      uniform float uMistTime;
+      float hash21(vec2 p) {
+        p = fract(p * vec2(123.34, 456.21));
+        p += dot(p, p + 45.32);
+        return fract(p.x * p.y);
+      }
+      float vnoise(vec2 p) {
+        vec2 i = floor(p);
+        vec2 f = fract(p);
+        f = f * f * (3.0 - 2.0 * f);
+        float a = hash21(i);
+        float b = hash21(i + vec2(1.0, 0.0));
+        float c = hash21(i + vec2(0.0, 1.0));
+        float d = hash21(i + vec2(1.0, 1.0));
+        return mix(mix(a, b, f.x), mix(c, d, f.x), f.y);
+      }
+      void main() {
+        float band = smoothstep(0.0, 0.22, vH) * (1.0 - smoothstep(0.45, 1.0, vH));
+        float n = vnoise(vec2(vAng * 7.0 + uMistTime, vH * 3.0)) * 0.65
+                + vnoise(vec2(vAng * 17.0 - uMistTime * 1.7, vH * 7.0)) * 0.35;
+        gl_FragColor = vec4(uMistCol, band * (0.55 + 0.45 * n) * uMist);
+        #include <colorspace_fragment>
+      }
+    `,
+  });
+  const mist = new THREE.Mesh(new THREE.CylinderGeometry(2600, 2600, 340, 96, 1, true), mistMat);
+  mist.name = 'mist';
+  mist.frustumCulled = false;
+
   return {
     mesh,
+    mist,
     uniforms,
     update(dt, camera) {
       // Swap in the settled CC0 HDRI sky sample once async loading resolves
@@ -133,6 +195,8 @@ export function createSky({ sunDir = new THREE.Vector3(-0.45, 0.16, -0.85) } = {
       }
       uniforms.uTime.value += dt;
       mesh.position.copy(camera.position);
+      mist.position.set(camera.position.x, 0, camera.position.z);
+      uniforms.uMistTime.value += dt * 0.015;
     },
     setSunDir(v) {
       uniforms.uSunDir.value.copy(v).normalize();

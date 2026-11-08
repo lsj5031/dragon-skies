@@ -176,7 +176,7 @@ const map = createMap({ quality: QUALITY });
 const marks = createLandmarks({ heightAt: map.heightAt, quality: QUALITY });
 const rocks = createRocks({ seed: 4, avoid: (x, z) => map.heightAt(x, z) > 0 });
 const surf = createSurf({ rocks: rocks.mesh });
-scene.add(sky.mesh, clouds.mesh, ocean.mesh, rocks.mesh, surf.mesh, map.group, marks.group);
+scene.add(sky.mesh, sky.mist, clouds.mesh, ocean.mesh, rocks.mesh, surf.mesh, map.group, marks.group);
 // Terrain and vegetation ground each other; the sea stays unshadowed.
 map.group.traverse(o => { if (o.isMesh) { o.receiveShadow = true; o.castShadow = true; } });
 // the solid world the height field does not know: landmark batches and rock
