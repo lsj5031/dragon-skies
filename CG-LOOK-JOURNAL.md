@@ -98,6 +98,11 @@ frame time below the 20 fps floor.
 | 110 | — | outcrop foot AO: the lower half of every crag (object Y below 0.42) multiplied into `outgoingLight`, laddered 0.25-0.85 | rejected: 0 / 81 / 205 / 296 px > 24 (max 16 / 31 / 47 / 66) inside shot 04's rock box, 222-514 px > 8. The canary at 4.0 - a saturated version of the same term - paints only 507 px > 24, so every crag's visible foot in frame is under 600 px and no strength can make it a real area. At 1:1 the 0.85 crop darkens the boulder bases a few levels; the read is unchanged, because both rock families already bake a base ramp (outcrops `darkCol` 0.62 with a `u` ramp, spires `(1 - hN) * 0.35` plus the waterline `wet` lerp) |
 | 111 | `ff36afc` | grade mid-tone contrast: `uGamma` in the linear grade pass, gamma 1.20 (1.0 leaves the look untouched) | accepted: in-scene A/B on shot 04 moved 1,386,015 px > 8, 1,363,239 > 16, 419,437 > 24 and restore 0; shot 01 at 1.20 moved 1,003,998 > 8, 704,880 > 16, 174,754 > 24. The ladder is not linear: 1.06 = 155k > 8 but 329 > 24 (HUD floor), 1.12 = 1.37M > 8 and still 337 > 24, 1.20 = 419k > 24, 1.30 = 1.35M > 24. At 1:1 the sea loses its milk, canopy greens separate and the sand keeps its warmth while the cloud caps stay clean; bench 49.0 ms median, 20.4 fps headed, 396 calls, 6,317,580 tris |
 | 112 | - | cloud shadows on land: the near bank's eight discs (the sea's own field) multiplied into the terrain
+| 113 | - | aerial perspective: live `scene.fog` range ladder on the land frame - 130/1500, 100/1300,
+75/1100 against the authored 180/1800 | rejected: 130/1500 moved only 1,428 px > 24; 100/1300 crossed the bar at
+393,217 px > 24 (far band 251,468, mid 121,313, beach 20,364) but at 1:1 the cream veil flattens the canopy greens
+into a low-contrast wash, and 75/1100 (635,032 px) turns the forest pale. Scene fog never reaches the ocean shader,
+so shots 01-03 measured exactly 0 px at every setting - the lever cannot unify the four frames. Restored 180/1800. |
 and both instanced tree materials' `outgoingLight`, laddered 0.35-2.5 | rejected: the discs sit at x -813..844,
 z -797..492 and project to NDC y 1.15-1.86 or x 2.7-4.4 at shot 04 - every one is outside the frame, so the field
 is 0 px > 8 at every strength. The unconditional full-land canary moved 250,925 px > 24 (106,181 forest, 65,836
@@ -623,6 +628,16 @@ placement, not shading. Reverted. |
   cloud-shadow work at the four looks for both land and water - the bank is north of the island and the cameras face
   south. A negative-strength canary that paints the whole land moved 250,925 px > 24, so the land patch itself was
   live; do not rebuild it, and do not expect a strength ladder to help.
+
+- **Scene fog is land-only and washes rather than separates.** A 100/1300 range crosses the bar (393,217 px > 24
+  in `04`) but the cream mix lifts the mid-ground canopy into a flat veil; the canary at 0/60 moved 817,901 px, so the
+  fog object is live. The ocean carries its own haze uniforms, which is why `01`-`03` measured exactly 0 px at every
+  setting: one atmospheric lever can never move the sea and the land together at these cameras. Do not retune the
+  scene fog; the far band already sits at its authored aerial and the only ranges that cross the bar read as fog.
+- **The hero casts no shadow at the look altitude.** `dragonShadow.visible` is false in all three dragon shots: the
+  animal sits at y 94.6 with ~121 m of air under it, past the 85 m cutoff that fades the contact shadow out, and
+  `uOpacity` stays at its 0.35 fallback. The soft dark patch under the animal in `01`-`03` is the sea's own swell
+  tone, not a cast shadow, so there is nothing to sharpen there and no wing silhouette to recover at this altitude.
 
 ## Current assessment
 
