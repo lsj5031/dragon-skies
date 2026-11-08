@@ -73,6 +73,7 @@ frame time below the 20 fps floor.
 | 85 | — | along-shore surf: gate the band's width with a 55 m field (0.48-1.03x, then 0.72-1.34x), dim and pull in the gated stretches, then try a 1.3-3.5 m bright lip at 0.62-0.92 mix | rejected: the 0.72-1.34x gate moved 0 px > 24; the 0.48-1.03x gate scored 366 px > 24 (max 43) only by thinning the east band (mean pale width 1.49 to 1.07 px); the lip drained a sampled edge column from (203,212,209) to (155,189,181). All three read as less surf, not as tongues; reverted to pass 84 |
 | 86 | — | cloud-shadow dapple: bake the near bank's footprint into a 512 px mask (14 lobes per puff, three clusters, mean 25/255) and gate the water shade by it (floor 0.45), then raise strength 0.9 to 2.4 and the footprint 0.95x to 1.5x | rejected: the bake works and binds (in-page bounds 2253x1879 m, mean 25, 512 px), but the shadow itself only reaches the framed water at 10-17 levels - 0 px > 24 at every tuning, and 86,711 px > 8 at most. The seven shadow centres sit over the beach and shallows, so the ocean sees the skirt of each ellipse and never its core; reverted |
 | 87 | `9666d3b` | cloud form: deepen the cloud shade (#c4a3bc to #997691) and widen the base AO ramp (0.54-0.94 to 0.40-0.92) so each puff separates into a lit crown and a shadowed base | accepted: 62,745 / 131,261 / 60,112 px > 24 (max 35-36) in the cloud band of `01`/`02`/`03`, `04` at 608 px (dragon pose noise only). The puffs now carry crown highlights and shadow cells instead of one mauve smear; the heavier #8d6a84 tuning (138,695 px, max 44) was rejected on look as a storm mass against the pastel sky. Bench 24.1 fps, 41.5 ms median, 55.8 ms p95, 396 calls, 6,317,580 tris |
+| 89 | — | horizon separation, second try: serve `src/world/sky.js` from this tree (it was silently coming from B) and give the dome's lowest 0.095 rad an aerosol rim into `uSea * 0.72`, with the far water's `uHaze` moved to a cooler `PAL.sky.seaFar #bcd5cc` | rejected: with the sky finally served the rim is real (21,007 px > 16 in `01`'s dragon-free seam, max 23; graded at 1:1) but the zone caps at 24 levels, and matching the far water to the rim merges both into one flat blue-grey slab under the cloud bank (`p89b`: 34,695 px > 16, max 24, a visible band edge in `02`). Kept the override fix, reverted the look |
 | 88 | — | horizon separation: give the far sea its own cooler colour (PAL.sky.seaFar #bcd5cc) and add a cool aerosol rim to the bottom of the sky dome (uSea * 0.72 over 0.095 rad) | rejected: the ocean half moved the seam by at most 24 levels (0 px > 24, 13,352 > 16 in `01`'s dragon-free seam), and the sky rim is a no-op - p88d, with the rim pushed from 0.85/0.075 to 0.95/0.095 rad, is pixel-identical to p88c. That band is the ocean's far field, so no sky is drawn there; reverted |
 
 ## Findings
@@ -336,11 +337,21 @@ frame time below the 20 fps floor.
   The last crosses the bar hardest but turns pastel cumulus into storm mass,
   so the accepted point is the one that keeps the key, not the biggest delta.
 
-- **The cream band at the horizon is water, not sky.** Pushing the sky dome's
-  aerosol rim from 0.72/0.075 to 0.95/0.095 rad left the seam byte-identical
-  (`p88c` vs `p88d`), while the ocean's far colour did move it: every row
-  there comes from the water shader's `mix(col, uHaze, smoothstep(850, 2600,
-  dist) * 0.95)`, which saturates long before the plane's edge.
+- **Sky edits were never reaching the renderer.** `tools/look-server.mjs`
+  overrode `main.js`, the dragon, `map.js`, ocean and clouds from this tree,
+  but not `sky.js`, which was served from B. Pass 88's rim was byte-identical
+  across two tunings because the file was never loaded. `src/world/sky.js` is
+  in the override set now, and the rim moved 21,007 px in `01` the moment it
+  was.
+- **The cream band splits at y 250: sky above, water below.** Per-row means
+  in `01` (x 0-440) show the dome ending at y 246 and the water shader's
+  saturated `uHaze` fill taking over to y 285. Both halves are the same
+  colour, which is why the seam has no line.
+- **A horizon rim reads as a bar, not depth.** Served, the rim grades rows
+  186-246 by 13-22 levels and is decisive at 1:1, but pairing it with a cream
+  sea inverts the seam; cooling the far water to meet it merges both into one
+  flat blue-grey slab from the cloud base to the water. At ~2.5:1 compression
+  every gradient tried in this zone flattens.
 - **The horizon sits in the tone-map shoulder.** A 42-level palette move
   (#f9ecd2 to #bcd5cc) renders as 24 levels, so this zone cannot be pushed
   past the bar by colour alone. It needs a distance ramp or a bright rim line
@@ -365,8 +376,9 @@ contact AO and atmospheric separation, not more tree parameters.
 1. The near bank's shadows land on terrain, not on the water the shots frame
    (pass 86). Give the ocean only the clouds over open water, or place the
    bank where the cameras actually look.
-2. The flat cream strip at the horizon is the ocean's far field, not sky: the
-   aerial mix saturates at 0.95 by 2.6 km. Break it with a distance ramp in the
-   water shader - the zone is tone-mapped, so a 42-level palette move lands at 24.
+2. The horizon is a dead end for colour: that strip is ~2.5:1 tone-mapped and
+   every gradient tried there flattens into a band. Leave it pastel and spend
+   the passes on materials - terrain 3.0 and vegetation 3.1 are the lowest
+   rubric scores.
 3. Three reference frames so scoring is against a target rather than the
    previous frame.

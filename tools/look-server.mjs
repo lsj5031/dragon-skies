@@ -18,6 +18,9 @@ const overrides = new Set([
   // Ocean and clouds are shaders we iterate visually; without this they are
   // served from B and edits to this worktree never reach the renderer.
   'src/world/ocean.js', 'src/world/clouds.js',
+  // Sky was never in this list. Edits to this worktree's sky.js were served
+  // from B, so pass 88's rim never reached the renderer and read as a no-op.
+  'src/world/sky.js',
 ]);
 
 const server = await createServer({
