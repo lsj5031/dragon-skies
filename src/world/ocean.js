@@ -21,6 +21,10 @@ export function createOcean({ size = 5200, segments = 420, sunDir, center = new 
     uSeaHaze: { value: new THREE.Vector3(...toLinearVec3(PAL.sky.sea)) },
     uSunDir: { value: sunDir.clone().normalize() },
     uWaves: { value: 1.0 },
+    // 1.0 would leave the isotropic chop: at 700 m the sea then resolves into
+    // round soft blobs. 2.0 stretches the field across the wind only, so the
+    // surface reads as streaks (3.5 and up read as brushed silk).
+    uSeaStretch: { value: 2.0 },
     uNearFade: { value: 1.0 },
     uGround: { value: null },
     uCloudShadows: { value: Array.from({ length: 8 }, () => new THREE.Vector4()) },
@@ -98,6 +102,7 @@ export function createOcean({ size = 5200, segments = 420, sunDir, center = new 
       varying float vDist;
       uniform vec3 uDeep, uMid, uShallow, uFoam, uGlint, uHaze, uSeaHaze, uSunDir;
       uniform float uTime;
+      uniform float uSeaStretch;
       uniform sampler2D uGround;
       uniform vec4 uCloudShadows[8];
       uniform vec4 uGroundBounds;
@@ -132,12 +137,18 @@ export function createOcean({ size = 5200, segments = 420, sunDir, center = new 
         if (nearFade > 0.001) {
           vec2 uv = vWorld.xz;
           float t = uTime;
-          float n1 = noise(uv * 0.32 + vec2(t * 0.30, t * 0.18)) - 0.5;
-          float n2 = noise(uv * 0.11 - vec2(t * 0.16, t * 0.10)) - 0.5;
+          // The dominant swell travels along (0.92, 0.38); stretch the chop
+          // across that axis (and only across it) so the cells elongate into
+          // wind streaks. uSeaStretch 1.0 keeps the old isotropic field.
+          vec2 windDir = vec2(0.9245, 0.3818);
+          vec2 chopUv = vec2(dot(uv, windDir),
+            dot(uv, vec2(-windDir.y, windDir.x)) * uSeaStretch);
+          float n1 = noise(chopUv * 0.32 + vec2(t * 0.30, t * 0.18)) - 0.5;
+          float n2 = noise(chopUv * 0.11 - vec2(t * 0.16, t * 0.10)) - 0.5;
           // The body colour already has a slow swell; let the surface follow it
           // too, or the near sea reads as one tiled carpet of ripples.
-          float s1 = noise(uv * 0.017 + vec2(t * 0.05, t * 0.02)) - 0.5;
-          float s2 = noise(uv * 0.011 - vec2(t * 0.03, t * 0.04)) - 0.5;
+          float s1 = noise(chopUv * 0.017 + vec2(t * 0.05, t * 0.02)) - 0.5;
+          float s2 = noise(chopUv * 0.011 - vec2(t * 0.03, t * 0.04)) - 0.5;
           // Meter-scale ripples tilt water, not sub-meter white static.
           vec2 slope = vec2(n1 * 0.32 + s1 * 0.72, n2 * 0.30 + s2 * 0.62) * nearFade;
           N = normalize(N + vec3(slope.x, 0.0, slope.y));
