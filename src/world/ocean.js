@@ -28,6 +28,11 @@ export function createOcean({ size = 5200, segments = 420, sunDir, center = new 
     // Pass 123: live handle on the crest-foam threshold input. Shipped at 2.0
     // because the swell at the look area never reaches the old 2.35 threshold.
     uCrestGain: { value: 2.0 },
+    // Pass 125: gate the crest foam on the wave gradient. A crest top is the
+    // flat spot where the summed swell slope vanishes, so this keeps foam on
+    // individual crest lines instead of every high patch. 0 disables the gate
+    // and restores the pass-123 foam exactly.
+    uFoamRidge: { value: 0.015 },
     uNearFade: { value: 1.0 },
     uGround: { value: null },
     uCloudShadows: { value: Array.from({ length: 8 }, () => new THREE.Vector4()) },
@@ -47,6 +52,7 @@ export function createOcean({ size = 5200, segments = 420, sunDir, center = new 
       varying vec3 vNormal;
       varying float vCrest;
       varying float vDist;
+      varying vec2 vGrad;
 
       const int NW = 6;
 
@@ -94,6 +100,7 @@ export function createOcean({ size = 5200, segments = 420, sunDir, center = new 
         vNormal = normalize(vec3(-grad.x, 1.0, -grad.y));
         vCrest = h;
         vDist = dcam;
+        vGrad = grad;
         gl_Position = projectionMatrix * viewMatrix * vec4(pos, 1.0);
       }
     `,
@@ -103,10 +110,12 @@ export function createOcean({ size = 5200, segments = 420, sunDir, center = new 
       varying vec3 vNormal;
       varying float vCrest;
       varying float vDist;
+      varying vec2 vGrad;
       uniform vec3 uDeep, uMid, uShallow, uFoam, uGlint, uHaze, uSeaHaze, uSunDir;
       uniform float uTime;
       uniform float uSeaStretch;
       uniform float uCrestGain;
+      uniform float uFoamRidge;
       uniform sampler2D uGround;
       uniform vec4 uCloudShadows[8];
       uniform vec4 uGroundBounds;
@@ -204,6 +213,14 @@ export function createOcean({ size = 5200, segments = 420, sunDir, center = new 
         float fn = fbm(vWorld.xz * 0.16 + vec2(uTime * 0.16, -uTime * 0.11));
         float crest = smoothstep(2.35, 3.6, (vCrest + fn * 1.15 - 0.5) * uCrestGain);
         crest *= smoothstep(0.25, 0.6, fn + 0.2);
+        // Pass 125: keep foam only near the flat top of a crest. The summed
+        // swell gradient is zero at a peak and grows through the wave face, so
+        // length(vGrad) marks the crest line the same way for every swell
+        // without introducing another noise field. uFoamRidge 0 is a no-op.
+        float flatTop = uFoamRidge > 0.0
+          ? 1.0 - smoothstep(0.0, uFoamRidge, length(vGrad))
+          : 1.0;
+        crest = max(crest * flatTop, 0.0);
         // White belongs to coherent elevated wave crests, not every ripple.
         col = mix(col, uFoam, crest * 0.55 * (1.0 - coast * 0.85));
 
