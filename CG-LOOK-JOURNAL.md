@@ -75,6 +75,7 @@ frame time below the 20 fps floor.
 | 87 | `9666d3b` | cloud form: deepen the cloud shade (#c4a3bc to #997691) and widen the base AO ramp (0.54-0.94 to 0.40-0.92) so each puff separates into a lit crown and a shadowed base | accepted: 62,745 / 131,261 / 60,112 px > 24 (max 35-36) in the cloud band of `01`/`02`/`03`, `04` at 608 px (dragon pose noise only). The puffs now carry crown highlights and shadow cells instead of one mauve smear; the heavier #8d6a84 tuning (138,695 px, max 44) was rejected on look as a storm mass against the pastel sky. Bench 24.1 fps, 41.5 ms median, 55.8 ms p95, 396 calls, 6,317,580 tris |
 | 89 | — | horizon separation, second try: serve `src/world/sky.js` from this tree (it was silently coming from B) and give the dome's lowest 0.095 rad an aerosol rim into `uSea * 0.72`, with the far water's `uHaze` moved to a cooler `PAL.sky.seaFar #bcd5cc` | rejected: with the sky finally served the rim is real (21,007 px > 16 in `01`'s dragon-free seam, max 23; graded at 1:1) but the zone caps at 24 levels, and matching the far water to the rim merges both into one flat blue-grey slab under the cloud bank (`p89b`: 34,695 px > 16, max 24, a visible band edge in `02`). Kept the override fix, reverted the look |
 | 90 | — | wing membrane: a spanwise gradient from a cool, occluded root to a warm tip, multiplied into `diffuseColor` and the constant emissive term in `createCgMembraneMaterial` | rejected: against a clean capture on the same tooling it is 0 px > 24 in the hero wing and 49 px > 16 (max 22), with panel means moving 2-5 levels (221,191,168 -> 219,187,163). The sheet's value is emissive and sheen, not albedo. Reverted |
+| 91 | + | wing membrane: stop the glow being a flat wash - `emissiveIntensity` 0.18 -> 0.02, and scale the constant and fresnel lifts by a span ramp (thin tip hot, root cool) and by vessel occlusion (0.70) in `createCgMembraneMaterial` | accepted: 15,270 px > 24 (max 76) in the hero wing and 1,536 in `02`; `04` with no dragon moves 52 px, waves only. At 1:1 the near wing ramps from a pale root to a deep amber tip instead of reading as one white sheet |
 | 88 | — | horizon separation: give the far sea its own cooler colour (PAL.sky.seaFar #bcd5cc) and add a cool aerosol rim to the bottom of the sky dome (uSea * 0.72 over 0.095 rad) | rejected: the ocean half moved the seam by at most 24 levels (0 px > 24, 13,352 > 16 in `01`'s dragon-free seam), and the sky rim is a no-op - p88d, with the rim pushed from 0.85/0.075 to 0.95/0.095 rad, is pixel-identical to p88c. That band is the ocean's far field, so no sky is drawn there; reverted |
 
 ## Findings
@@ -357,6 +358,11 @@ frame time below the 20 fps floor.
   gradient across the membrane moved 49 px by >16 and none by >24. Its value
   comes from `emissive #fff1dc * 0.18`, `sheen 0.46`, `clearcoat 0.22` and a
   fresnel add; any wing work has to move those, not `diffuseColor`.
+- **The wing sits in the tone-map shoulder, so half-measures read as
+  nothing.** Cutting the glow 0.18 -> 0.10 moved 1,019 px by >16; cutting it
+  to 0.02 moved 15,270 px by >24. The first step only walked the sheet down
+  the shoulder, the second dropped it out of clipping and the span/vessel
+  ramp appeared.
 - **Captures since pass 89 render a different environment.** Serving
   `sky.js` from A also brought A's palette into `attachEnvironmentToSky`, so
   `p87e` -> `p90base` shifts 7,258 px in `01` and 5,968 px in the hero wing
@@ -372,12 +378,14 @@ frame time below the 20 fps floor.
 
 Rubric (1–5, acceptance ~4.5): terrain silhouette 3.0, vegetation structure
 3.1, ground/coast material 2.9, water 3.4, lighting/atmosphere 3.4, hero
-asset 3.0 — about **3.5 overall**. The cloud layer now carries the horizon
+asset 3.1 — about **3.5 overall**. The cloud layer now carries the horizon
 instead of leaving a flat pastel sheet, the puffs hold lobe structure at 1:1 and split into a lit crown
 over a shadowed base,
 their bases thicken into the haze, and the sea under the near bank takes a
 soft cool shadow, the beach above the tide carries damp sheets, and the
-waterline carries a soft surf band instead of a hairline cut; the shadow
+waterline carries a soft surf band instead of a hairline cut, and the wing
+membrane now ramps from a pale root to an amber tip instead of one white
+sheet; the shadow
 edge is still a smooth ellipse with no dapple. Within the flat-shaded vertex-colour direction the
 realistic ceiling is ~3.6–3.8; the missing points are global materials,
 contact AO and atmospheric separation, not more tree parameters.
@@ -393,7 +401,9 @@ contact AO and atmospheric separation, not more tree parameters.
    rubric scores.
 3. Three reference frames so scoring is against a target rather than the
    previous frame.
-4. The wing's flatness is an emissive problem: a constant `0.18` glow plus a
-   fixed fresnel add sits on top of every lighting term, so the panel cannot
-   shade. Make that glow follow the sheet's own occlusion and backlight
-   instead of being added flat.
+4. The wing still has no shading of its own: each bay is a planar triangle
+   under one directional light, so its value is whatever the light says. Give
+   the membrane relief - billow the normals between the digits or dome the bay
+   - so the sheet can shade.
+5. The vein lines read as ink at 1:1: even width, hard edge, no falloff. Give
+   them a soft halo and a width falloff before adding more branches.
