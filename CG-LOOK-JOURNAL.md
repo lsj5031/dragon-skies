@@ -135,6 +135,12 @@ ladder against the shipped term on the four look cameras. `g1` (old) = 0 px in e
 (max 40) in `02`; `g2.5` = 42,589 / 38,751; `g3` = 67,503 / 72,257, where the foam starts reading as one milk sheet; `g6` was a white field. `04` moved
 420 px at g3 (far hazed water), `03` 0. Shipped 2.0: thin surf lines along the swell in `01`, whitecap patches around the hero in `02`, edges still
 smooth at 1:1 - breakup is the next lever. Restore exact (0 px). Bench 20 fps, 399 calls, 6.32M tris. Deployed `d1b03d4b` |
+| 124 | `src/world/ocean.js` (crest-foam lace via `uFoamLace`) | pass 123 left the foam as smooth sheets at 1:1, so the obvious next step was
+to break each sheet into caps | rejected: two frequencies on the same contrast handle. 2 m cells (0.46): `f16` moved 22,133 px > 24 in `01` and 66,978 > 8 / 3,026 > 24 in
+`02`, but the 700 m water in `01` sampled the field below a pixel and turned into static while `02` kept one continuous white mass. 5 m cells (0.20): `f1`
+was 11,482 > 8 / 54 > 24 (`01`) and 21,777 > 8 / 0 > 24 (`02`) - mottling only; `f16` reached 3,477 / 4,178 > 24 and 7,071 in `03`, reading as a lacy
+sheet near the hero and grain on the mid sea. `04` has no measurable foam (its residual diff is a fixed first-capture artifact). Restore was water-exact at
+both frequencies; the only residual was the changing HUD line at (14,873). Canary `f22` moved 4.6k-9.6k px, so the handle was live |
 world-projected frame, masked to dry flat ground and gated by `uGrain` | rejected: at 0.87 m tiles full strength moved 5 px > 24 in
 shot 04's ground box (1,291 > 8); at 4.5 m tiles 252 > 24 / 6,087 > 8, and the 3.0 canary only 3,632 > 24 / 57,240 > 8. `01` is exactly 0
 and `02` moves 0-12, so the term lives only on the woodland floor and never crosses the bar. Restore exact; reverted, no code commit |
@@ -751,6 +757,14 @@ placement, not shading. Reverted. |
   threshold was set against open-ocean swell (2.35 m) and the island water never gets there. Any term keyed to `vCrest`, wave height or slope needs its
   actual range measured at the look cameras, not assumed from the shader's home sea. A uniform gain is the cheapest way to find out whether a dormant term
   is dormant or merely wrong.
+
+- **Breakup multiplies a broad mask, so it can only make mottling.** The foam's coverage comes from `vCrest`, a smooth sum of six swells, so any lace
+  inside it inherits that breadth: at 2 m the fields alias below a pixel at 700 m, at 5 m they read as lace over one continuous sheet. Separated caps need
+  per-crest localization - the ridge itself (slope across the wind crossing zero at height), not another noise field. Carry `grad` out of the vertex shader
+  as a varying and gate foam on the ridge, rather than lacing the height mask again.
+
+- **Capture order can fake a restore failure.** The first screenshot of a session differs from every later one by the HUD fps line (62-556 px, fixed after
+  the first frame). Pass 123's restore read 0 only because the baseline was not the first capture; mask the HUD box in diffs or recapture the baseline last.
 
 ## Current assessment
 
