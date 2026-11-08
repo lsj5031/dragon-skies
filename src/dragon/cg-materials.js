@@ -70,7 +70,7 @@ export function createCgSkinMaterial() {
     sheenColor: C('#ff9a56'),
     sheenRoughness: 0.55,
   });
-  m.customProgramCacheKey = () => 'dragon-cg-skin-v7';
+  m.customProgramCacheKey = () => 'dragon-cg-skin-v8-rim';
   m.onBeforeCompile = (shader) => {
     shader.vertexShader = 'attribute vec3 aSkin;\nvarying vec2 vBodyUv;\nvarying vec3 vSkin;\nvarying vec3 vSkinPos;\n' + shader.vertexShader.replace(
       '#include <begin_vertex>',
@@ -103,6 +103,14 @@ export function createCgSkinMaterial() {
           diffuseColor.rgb *= 1.0 + blotch * 0.03 * joinFade;
         }`
       );
+    // Rim: a warm Fresnel edge on the body and legs so the hero reads as a lit
+    // volume against the sea (accept pass 137 at 1.0; 1.6 blows the dorsal ridge).
+    shader.uniforms.uRim = { value: 1.0 };
+    shader.uniforms.uRimCol = { value: new THREE.Vector3(1.0, 0.86, 0.66) };
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', '#include <common>\nuniform float uRim;\nuniform vec3 uRimCol;')
+      .replace('#include <dithering_fragment>',
+        '#include <dithering_fragment>\n{ vec3 rn = normalize(normal); vec3 rv = normalize(vViewPosition); float rf = pow(1.0 - clamp(dot(rn, rv), 0.0, 1.0), 3.0); gl_FragColor.rgb += uRimCol * rf * uRim; }');
   };
   return m;
 }
