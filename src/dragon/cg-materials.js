@@ -190,7 +190,7 @@ export function createCgMembraneMaterial(sunUniform, rootTissue = false, panels 
     emissive: C('#fff1dc'),
     emissiveIntensity: 0.02,
   });
-  m.customProgramCacheKey = () => `dragon-cg-membrane-v4-${rootTissue}-${panels}`;
+  m.customProgramCacheKey = () => `dragon-cg-membrane-v5-${rootTissue}-${panels}`;
   m.onBeforeCompile = (sh) => {
     sh.uniforms.uSunDir = sunUniform;
     sh.vertexShader = 'varying vec2 vMemUv;\nvarying vec3 vMemPos;\n' + sh.vertexShader.replace(
@@ -244,7 +244,7 @@ export function createCgMembraneMaterial(sunUniform, rootTissue = false, panels 
           // of being drawn on top of one flat colour.
           float panelU = fract(uvM.x * ${panels.toFixed(1)});
           float ribDist = min(panelU, 1.0 - panelU);
-          vRibAO = mix(0.70, 1.0, smoothstep(0.0, 0.20, ribDist));
+          vRibAO = mix(0.46, 1.0, smoothstep(0.0, 0.32, ribDist));
         }`
       )
       .replace(

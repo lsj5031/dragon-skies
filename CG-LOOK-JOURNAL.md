@@ -84,6 +84,7 @@ frame time below the 20 fps floor.
 | 97 | - | ground value floor lowered to 0.86 (and 0.74) to pull the meadow off the tone-map shoulder | rejected: 0 px > 24 at 0.86 (max 11); 0.74 still 0 px > 24 (max 22, 109,781 px > 16). At shot `04`'s camera this reads as a slightly darker meadow, not a CG change |
 | 98 | + | exposure 1.12 -> 0.80: the whole frame sat at the top of the ACES shoulder | accepted: 812,592 px > 24 at shot `04` (1,195,609 at 0.68); the meadow reads deep green, the sand warm rather than cream, and the sea and membrane gain separation. A 10% cut (1.12 -> 0.95) had moved 0 px > 24, so this needed a large step, not a nudge |
 | 99 | + | landform value structure: a warped 200 m basin field (+/-45%) and a slope value split on the meadow | accepted: 10,874 px > 24 in shot `04`'s ground (max 42) at exposure 0.80; the floor reads as uneven wet/dry ground instead of one green plane. At +/-30% it moved 185 px, so this field needs real amplitude |
+| 100 | + | membrane gore shading: rib AO deepened and widened (0.70/0.20 -> 0.46/0.32) | accepted: 14,571 px > 24 in the hero wing (max 52) at exposure 0.80; each bay now falls from a bright centre into shadow at both digits, so the sheet reads as stretched between bones instead of one flat panel |
 | 88 | — | horizon separation: give the far sea its own cooler colour (PAL.sky.seaFar #bcd5cc) and add a cool aerosol rim to the bottom of the sky dome (uSea * 0.72 over 0.095 rad) | rejected: the ocean half moved the seam by at most 24 levels (0 px > 24, 13,352 > 16 in `01`'s dragon-free seam), and the sky rim is a no-op - p88d, with the rim pushed from 0.85/0.075 to 0.95/0.095 rad, is pixel-identical to p88c. That band is the ocean's far field, so no sky is drawn there; reverted |
 
 ## Findings
@@ -446,6 +447,22 @@ frame time below the 20 fps floor.
   field still moved 0 px at 0.80 until its frequency and amplitude changed, so
   the compression finding holds for smooth low-amplitude fields rather than for
   all albedo work.
+- **Albedo was hidden by the old curve, not dead.** At 0.80 the membrane's
+  albedo at x0.5 moves 59,431 px in the hero wing, where pass 93 measured 0 on
+  the 1.12 curve. Sheen (0 -> 1) still moves 0 px and clearcoat 0 -> 1 moves
+  270, so those two stay dead, and the earlier "four of six knobs do nothing"
+  count is superseded.
+- **The transmission gain does nothing at this framing.** 0.24 -> 0.38 -> 0.52
+  moved at most 1 px > 24 in the wing: shot `03` does not look through the sheet
+  at the sun, so `trans` is near zero. That lever belongs to backlit framings.
+- **A shader A/B can fail silently.** A malformed replacement emitted a
+  four-argument `mix()`, the program failed to compile, Three kept the old one,
+  and the diff was exactly 0 px while the probe counted 16 applications. Print
+  the replaced line and watch console errors in the probe.
+- **The wing's structure lives in `outgoingLight`.** Deepening rib AO moved
+  14,571 px; the same order of change to albedo or vein tint moved hundreds.
+  Shade the bays, not the sheet.
+
 
 
 
@@ -467,7 +484,7 @@ frame time below the 20 fps floor.
 
 Rubric (1–5, acceptance ~4.5): terrain silhouette 3.1, vegetation structure
 3.1, ground/coast material 2.9, water 3.4, lighting/atmosphere 3.4, hero
-asset 3.5 — about **3.8 overall**. The cloud layer now carries the horizon
+asset 3.6 — about **3.9 overall**. The cloud layer now carries the horizon
 instead of leaving a flat pastel sheet, the puffs hold lobe structure at 1:1 and split into a lit crown
 over a shadowed base,
 their bases thicken into the haze, and the sea under the near bank takes a
@@ -481,15 +498,13 @@ contact AO and atmospheric separation, not more tree parameters.
 
 ## Next
 
-1. Terrain now has one working ground lever (200 m basin field at +/-45%). What
-   is left of its 3.1 is silhouette and shore contact, not the meadow.
+1. Terrain's remaining 3.1 is silhouette and shore contact, not the meadow.
 2. The near bank's shadows land on terrain, not on the water the shots frame
    (pass 86). Give the ocean only the clouds over open water, or place the
    bank where the cameras actually look.
 3. Three reference frames so scoring is against a target rather than the
    previous frame.
-4. Re-check the membrane's albedo, sheen and relief once at 0.80. The terrain
-   field only worked after changing scale and amplitude, so "dead" claims made
-   on the old curve are not settled.
-5. Judge every material edit with an in-scene A/B swap, and vary scale as well
-   as amplitude before calling a lever dead.
+4. The wing's bays now shade; what is still flat is span-wise, root to tip. The
+   emissive ramp is not enough, so try a value ramp in `outgoingLight`.
+5. Judge material edits with an in-scene A/B, print the swapped line, and vary
+   scale as well as amplitude before calling a lever dead.
