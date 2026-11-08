@@ -608,7 +608,8 @@ contact AO and atmospheric separation, not more tree parameters.
    sun with a 35 deg lens, so the mirror point lands at NDC x 1.5. Either
    reframe one look toward the sun or drop the glitter road.
 2. Terrain silhouette is set by the heightfield: the land is a narrow strip
-   within 40 m of the sea, so only geometry or a crest at its own edge moves it.3. Contact AO at ground level is measured dead (pass 109): the prop hides its
+   within 40 m of the sea, so only geometry or a crest at its own edge moves it.
+3. Contact AO at ground level is measured dead (pass 109): the prop hides its
    own footprint and the tone map flattens what is left. A retry has to darken
    the lower rock foot and trunk skirt in the object material, probed with the
    paused-scene canary before any capture.
