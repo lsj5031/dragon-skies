@@ -99,6 +99,10 @@ frame time below the 20 fps floor.
 | 111 | `ff36afc` | grade mid-tone contrast: `uGamma` in the linear grade pass, gamma 1.20 (1.0 leaves the look untouched) | accepted: in-scene A/B on shot 04 moved 1,386,015 px > 8, 1,363,239 > 16, 419,437 > 24 and restore 0; shot 01 at 1.20 moved 1,003,998 > 8, 704,880 > 16, 174,754 > 24. The ladder is not linear: 1.06 = 155k > 8 but 329 > 24 (HUD floor), 1.12 = 1.37M > 8 and still 337 > 24, 1.20 = 419k > 24, 1.30 = 1.35M > 24. At 1:1 the sea loses its milk, canopy greens separate and the sand keeps its warmth while the cloud caps stay clean; bench 49.0 ms median, 20.4 fps headed, 396 calls, 6,317,580 tris |
 | 112 | - | cloud shadows on land: the near bank's eight discs (the sea's own field) multiplied into the terrain
 | 113 | - | aerial perspective: live `scene.fog` range ladder on the land frame - 130/1500, 100/1300,
+| 114 | - | sun shadow coverage: widen the follow box from +/-170 m to 240/300/380 m (it already follows the animal
+at z 698) | rejected: 240 = 8,029 px > 24, 300 = 8,865, 380 = 9,347 in shot `04`, all confined to the far tree band,
+and 16-96 px in `01`; at 1:1 the extra streaks are visible but the same 2048 map spread over 760 m doubles the shadow
+texel size and softens the near shadows the earlier passes tuned. Restore 37-55 px (noise floor). Reverted. |
 75/1100 against the authored 180/1800 | rejected: 130/1500 moved only 1,428 px > 24; 100/1300 crossed the bar at
 393,217 px > 24 (far band 251,468, mid 121,313, beach 20,364) but at 1:1 the cream veil flattens the canopy greens
 into a low-contrast wash, and 75/1100 (635,032 px) turns the forest pale. Scene fog never reaches the ocean shader,
@@ -638,6 +642,13 @@ placement, not shading. Reverted. |
   animal sits at y 94.6 with ~121 m of air under it, past the 85 m cutoff that fades the contact shadow out, and
   `uOpacity` stays at its 0.35 fallback. The soft dark patch under the animal in `01`-`03` is the sea's own swell
   tone, not a cast shadow, so there is nothing to sharpen there and no wing silhouette to recover at this altitude.
+
+- **The shadow box already follows the animal, and `shadowMap.enabled` is not a usable toggle.** The sun's rig sits
+  at target (26, 55, 698) with +/-170 m, a 2048 map and 20-900 depth; turning `renderer.shadowMap.enabled` off moved
+  exactly 0 px because the programs were compiled with the shadow defines, so that probe is a false negative. The
+  honest gate is collapsing the shadow camera to +/-1 m, which moved 108,379 px > 24 in `04` - shadows are present
+  and doing real work. Widening the box to +/-380 m moved only 9,347 px > 24 and halves texel density, so the far-band
+  gain is not worth the near softening: do not retune the shadow box for coverage.
 
 ## Current assessment
 
