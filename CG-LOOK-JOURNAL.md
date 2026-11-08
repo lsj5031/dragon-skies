@@ -431,6 +431,11 @@ frame time below the 20 fps floor.
 - **Lighting multipliers compress with it.** Sun x0.6 moved 1,477 px > 24
   (max 29) and hemisphere x0.6 moved 80, so neither substitutes for correcting
   exposure.
+- **Workers rejects any asset over 25 MiB.** Two dev artifacts in `public/`
+  blocked the deploy: `courtyard35/source.zip` at 76 MB (provenance only) and
+  `asset-trial-env1/coast_rocks_02.bin` at 35 MB. The archive now lives in
+  `archive/`, and `tools/prune-deploy-assets.mjs` drops anything over the cap
+  before `cf deploy --prebuilt`, printing what it removed.
 
 
 

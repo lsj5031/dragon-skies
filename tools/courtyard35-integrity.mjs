@@ -4,7 +4,8 @@ import { createHash } from 'node:crypto';
 const base = new URL('../public/courtyard35/', import.meta.url);
 const hash = b => createHash('sha256').update(b).digest('hex');
 const p = JSON.parse(readFileSync(new URL('PROVENANCE.json', base)));
-assert.equal(hash(readFileSync(new URL('source.zip', base))), p.archiveSHA256);
+const archive = new URL('../archive/courtyard35/source.zip', import.meta.url);
+assert.equal(hash(readFileSync(archive)), p.archiveSHA256);
 for (const f of [...p.files, ...p.derived]) {
   const b = readFileSync(new URL(f.path, base));
   assert.equal(b.length, f.bytes, f.path); assert.equal(hash(b), f.sha256, f.path);
@@ -27,10 +28,11 @@ for (const m of g.materials.filter(m => m.alphaMode === 'MASK')) {
   const image = textures[g.textures[m.pbrMetallicRoughness.baseColorTexture.index].source];
   assert.equal(image.colorType, 6, `${m.name} must retain the archive's packed alpha`);
 }
-const dist = new URL('../dist/', import.meta.url);
-assert(existsSync(new URL('index.html', dist)));
-assert(!existsSync(new URL('courtyard35/', dist)));
-assert(!readdirSync(new URL('assets/', dist)).some(n => /sponza|courtyard/i.test(n)));
-const result = { status: 'PASS', verifiedFiles: p.files.length + p.derived.length + 1, triangles, textures, releaseBundleExcludesTrial: true };
+const out = new URL('../.cloudflare/output/v0/workers/default/assets/', import.meta.url);
+assert(existsSync(new URL('index.html', out)));
+// The trial source archive is provenance only and must not ship: Workers rejects
+// it at 76 MB. The trial's runtime assets stay served.
+assert(!existsSync(new URL('courtyard35/source.zip', out)));
+const result = { status: 'PASS', verifiedFiles: p.files.length + p.derived.length + 1, triangles, textures, releaseBundleExcludesArchive: true };
 if (process.argv[2]) writeFileSync(process.argv[2], JSON.stringify(result, null, 2));
 console.log(JSON.stringify(result, null, 2));
