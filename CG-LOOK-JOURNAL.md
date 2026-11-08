@@ -148,6 +148,12 @@ mottle a sheet; the foam needed per-crest localization | accepted: the wave grad
 field is bimodal, so every width below 0.008 saturates and only the coarser rungs differ. Shipped 0.015: `02`'s white sheet resolves into bands separated by teal
 troughs, `01` stays free of the 2 m static that killed pass 124, and `03` keeps more foam than the tighter rungs. `04` no measurable foam. Restore water-exact
 (HUD line only). Canary `n004` moved 10.9k-23.5k px. Bench 20 fps / 50 ms median / 399 calls / 6.32M tris in two consecutive runs. Deployed `196fc76f` |
+| 126 | `src/world/ocean.js` (shallow-water caustic net via `uCaustic`) | the shallows are painted as depth bands but carry no refracted light - the one coast
+cue never tried | rejected: two crossed scrolling fbm fields sharpened into a web, masked to depth < 3.4 m. Against the term off, shot `02` moved 0 / 0 / 3 / 11 px
+> 24 at gains 0.5 / 1.0 / 1.6 / 3.0 (max 11 / 20 / 28 / 40); `01` moved nothing beyond its HUD line; `03` was exactly 0 at every rung; `04` shows only its
+constant first-capture artifact. The 3.0 canary adds 0.9 to the shallow water and still cannot paint an area, so the mask is empty where the cameras look: at
+`02`'s shoreline the < 3.4 m band is a few metres wide, and the turquoise the frame actually shows is 4-17 m deep (`coast` spans 1.5-17 m). Same thin-strip
+limit as passes 103 and 110 |
 world-projected frame, masked to dry flat ground and gated by `uGrain` | rejected: at 0.87 m tiles full strength moved 5 px > 24 in
 shot 04's ground box (1,291 > 8); at 4.5 m tiles 252 > 24 / 6,087 > 8, and the 3.0 canary only 3,632 > 24 / 57,240 > 8. `01` is exactly 0
 and `02` moves 0-12, so the term lives only on the woodland floor and never crosses the bar. Restore exact; reverted, no code commit |
@@ -776,6 +782,10 @@ placement, not shading. Reverted. |
 - **A crest is a zero of the wave gradient.** Foam localization did not need a new field: `length(vGrad)` is bimodal - near zero on a crest top, above 0.06
   through every wave face - so one smoothstep width selects crest lines for all six swells at once. Because it narrows an existing mask instead of adding texture,
   it cannot alias at distance, which is exactly what pass 124's added lace did. Gate masks shrink; they do not decorate.
+
+- **Depth-keyed seabed cues live in a strip.** The ocean's coast tint spans 1.5-17 m, but the look cameras see that whole range compressed into a narrow band
+  at the shoreline: a term keyed to the first 3.4 m owns a few pixels even at 3x gain. Caustics, seabed texture and shallow scatter need a camera low over the
+  beach (a look change), not another shader lever inside the same four frames.
 
 ## Current assessment
 
