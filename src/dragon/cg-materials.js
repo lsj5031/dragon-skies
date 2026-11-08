@@ -190,7 +190,7 @@ export function createCgMembraneMaterial(sunUniform, rootTissue = false, panels 
     emissive: C('#fff1dc'),
     emissiveIntensity: 0.02,
   });
-  m.customProgramCacheKey = () => `dragon-cg-membrane-v5-${rootTissue}-${panels}`;
+  m.customProgramCacheKey = () => `dragon-cg-membrane-v6-${rootTissue}-${panels}`;
   m.onBeforeCompile = (sh) => {
     sh.uniforms.uSunDir = sunUniform;
     sh.vertexShader = 'varying vec2 vMemUv;\nvarying vec3 vMemPos;\n' + sh.vertexShader.replace(
@@ -259,9 +259,11 @@ export function createCgMembraneMaterial(sunUniform, rootTissue = false, panels 
         '#include <clearcoat_normal_fragment_maps>',
         '#include <clearcoat_normal_fragment_maps>\n' + CLEARCOAT_NORMAL_COUPLE
       )
+      // vMemUv.x runs root -> tip (uv.y is the chord): the sheet is thick and
+      // body-shaded at the root, thin and sunlit at the tip.
       .replace(
         '#include <opaque_fragment>',
-        'outgoingLight *= vRibAO * mix(1.0, 0.80, vVeinHalo);\n#include <opaque_fragment>'
+        'outgoingLight *= vRibAO * mix(1.0, 0.80, vVeinHalo) * mix(0.58, 1.0, smoothstep(0.0, 0.85, vMemUv.x));\n#include <opaque_fragment>'
       )
       .replace(
         '#include <emissivemap_fragment>',

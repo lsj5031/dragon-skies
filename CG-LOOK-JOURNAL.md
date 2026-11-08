@@ -85,6 +85,7 @@ frame time below the 20 fps floor.
 | 98 | + | exposure 1.12 -> 0.80: the whole frame sat at the top of the ACES shoulder | accepted: 812,592 px > 24 at shot `04` (1,195,609 at 0.68); the meadow reads deep green, the sand warm rather than cream, and the sea and membrane gain separation. A 10% cut (1.12 -> 0.95) had moved 0 px > 24, so this needed a large step, not a nudge |
 | 99 | + | landform value structure: a warped 200 m basin field (+/-45%) and a slope value split on the meadow | accepted: 10,874 px > 24 in shot `04`'s ground (max 42) at exposure 0.80; the floor reads as uneven wet/dry ground instead of one green plane. At +/-30% it moved 185 px, so this field needs real amplitude |
 | 100 | + | membrane gore shading: rib AO deepened and widened (0.70/0.20 -> 0.46/0.32) | accepted: 14,571 px > 24 in the hero wing (max 52) at exposure 0.80; each bay now falls from a bright centre into shadow at both digits, so the sheet reads as stretched between bones instead of one flat panel |
+| 101 | + | membrane span ramp: `outgoingLight` x mix(0.58, 1.0, smoothstep(0.0, 0.85, vMemUv.x)) | accepted: 11,511 px > 24 (max 40) in the hero wing; the inner third now sits in the body's shadow and the tip stays luminous, so the sheet reads thick at the root and thin at the tip. 0.44 measured 20,953 px but muddied the inner bay to a dull brown |
 | 88 | — | horizon separation: give the far sea its own cooler colour (PAL.sky.seaFar #bcd5cc) and add a cool aerosol rim to the bottom of the sky dome (uSea * 0.72 over 0.095 rad) | rejected: the ocean half moved the seam by at most 24 levels (0 px > 24, 13,352 > 16 in `01`'s dragon-free seam), and the sky rim is a no-op - p88d, with the rim pushed from 0.85/0.075 to 0.95/0.095 rad, is pixel-identical to p88c. That band is the ocean's far field, so no sky is drawn there; reverted |
 
 ## Findings
@@ -462,6 +463,15 @@ frame time below the 20 fps floor.
 - **The wing's structure lives in `outgoingLight`.** Deepening rib AO moved
   14,571 px; the same order of change to albedo or vein tint moved hundreds.
   Shade the bays, not the sheet.
+- **`vMemUv.x` is the span; `vMemUv.y` is the chord.** Step probes at 0.5 (0.30 on one
+  side, 1.0 on the other) put the uv.x boundary along the span and the uv.y boundary
+  along the chord. So the emissive "span" lift has always ramped leading edge ->
+  trailing edge, not root -> tip, which is why the wing stayed flat along its length
+  through a 5x lift ramp.
+- **0.58 is the ceiling for the root shadow.** Root values 0.74 / 0.58 / 0.44 moved
+  0 / 11,511 / 20,953 px > 24. 0.44 wins on pixels and loses the look: the inner bay
+  goes dull brown and the translucent read dies.
+
 
 
 
@@ -484,7 +494,7 @@ frame time below the 20 fps floor.
 
 Rubric (1–5, acceptance ~4.5): terrain silhouette 3.1, vegetation structure
 3.1, ground/coast material 2.9, water 3.4, lighting/atmosphere 3.4, hero
-asset 3.6 — about **3.9 overall**. The cloud layer now carries the horizon
+asset 3.7 — about **3.9 overall**. The cloud layer now carries the horizon
 instead of leaving a flat pastel sheet, the puffs hold lobe structure at 1:1 and split into a lit crown
 over a shadowed base,
 their bases thicken into the haze, and the sea under the near bank takes a
@@ -504,7 +514,7 @@ contact AO and atmospheric separation, not more tree parameters.
    bank where the cameras actually look.
 3. Three reference frames so scoring is against a target rather than the
    previous frame.
-4. The wing's bays now shade; what is still flat is span-wise, root to tip. The
-   emissive ramp is not enough, so try a value ramp in `outgoingLight`.
-5. Judge material edits with an in-scene A/B, print the swapped line, and vary
-   scale as well as amplitude before calling a lever dead.
+4. The emissive lift ramp still runs on the chord axis. Move it to `vMemUv.x`
+   and see whether the tip gains glow or the trailing edge simply loses it.
+5. Judge material edits with an in-scene A/B, print the swapped line, vary scale
+   as well as amplitude, and check the axis before trusting a dead lever.
