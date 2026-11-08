@@ -25,6 +25,9 @@ export function createOcean({ size = 5200, segments = 420, sunDir, center = new 
     // round soft blobs. 2.0 stretches the field across the wind only, so the
     // surface reads as streaks (3.5 and up read as brushed silk).
     uSeaStretch: { value: 2.0 },
+    // Pass 123: live handle on the crest-foam threshold input. Shipped at 2.0
+    // because the swell at the look area never reaches the old 2.35 threshold.
+    uCrestGain: { value: 2.0 },
     uNearFade: { value: 1.0 },
     uGround: { value: null },
     uCloudShadows: { value: Array.from({ length: 8 }, () => new THREE.Vector4()) },
@@ -103,6 +106,7 @@ export function createOcean({ size = 5200, segments = 420, sunDir, center = new 
       uniform vec3 uDeep, uMid, uShallow, uFoam, uGlint, uHaze, uSeaHaze, uSunDir;
       uniform float uTime;
       uniform float uSeaStretch;
+      uniform float uCrestGain;
       uniform sampler2D uGround;
       uniform vec4 uCloudShadows[8];
       uniform vec4 uGroundBounds;
@@ -198,7 +202,7 @@ export function createOcean({ size = 5200, segments = 420, sunDir, center = new 
 
         // ---- foam: only on real crests, thin and streaky
         float fn = fbm(vWorld.xz * 0.16 + vec2(uTime * 0.16, -uTime * 0.11));
-        float crest = smoothstep(2.35, 3.6, vCrest + fn * 1.15 - 0.5);
+        float crest = smoothstep(2.35, 3.6, (vCrest + fn * 1.15 - 0.5) * uCrestGain);
         crest *= smoothstep(0.25, 0.6, fn + 0.2);
         // White belongs to coherent elevated wave crests, not every ripple.
         col = mix(col, uFoam, crest * 0.55 * (1.0 - coast * 0.85));
