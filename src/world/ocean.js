@@ -166,8 +166,11 @@ export function createOcean({ size = 5200, segments = 420, sunDir, center = new 
         col *= 1.0 + chop * 0.55;
         float contact = (1.0 - smoothstep(0.25, 2.4, depth)) * inMap;
         col *= 1.0 - contact * 0.22;
+        // Fresnel at this eye height and look-down angle is a few percent, not
+        // a third. At 0.34 the near sea read as one flat milk sheet and the
+        // swell structure disappeared under a uniform pale veil.
         float fres = pow(1.0 - clamp(dot(N, V), 0.0, 1.0), 3.2);
-        col = mix(col, uSeaHaze, fres * 0.34);
+        col = mix(col, uSeaHaze, fres * 0.12);
 
         // ---- sun glitter: tight specular, broken up by the chop
         vec3 H = normalize(normalize(uSunDir) + V);
