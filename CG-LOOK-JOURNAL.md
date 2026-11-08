@@ -122,6 +122,13 @@ multiplied the ground colour by the same falloff, behind a live `uCloudShade` | 
 extend. The seven active ellipses sit at (-569, 267), (-48, -629), (-56, -764), (703, 395), (231, -797), (844, 253), (-813, 492) with radius 163-269 m,
 while the woodland framing covers z 620-800. Shot 04's ground box moved 0 px > 8 / 0 > 24 at every rung including the 2.5 canary; `01` also 0. The
 only response was 6,903 px > 8 (max 24) in `02` - the far headland at x ~ -813 that happens to sit inside the last ellipse. Restored exact. No deploy |
+| 122 | reverted | make the cloud-shadow field follow the bank nearest the camera instead of the origin: kept the origin list as a
+pre-122 reference and reselected the eight nearest near-band puffs each frame, re-uploading `uCloudShadows` per step | rejected: selection was
+never the limit. This seed has only 7 near-band puffs (`band >= 0.88`), so both lists contain all seven - origin distances from the look camera
+749/1343/1479/742/1522/932/874 m - and follow-mode just permutes them. Shot 04's 89 px > 8 / 53 > 24 is the same as the restore run, i.e. the known
+~63-px noise floor on that framing; `01` and `03` moved 0; even the 1.6x canary moved `02` by only 3,976 px > 8 with max 10, because aerial
+perspective (55% by 450-1900 m) has already mixed that water toward the haze. A per-frame 7-slot upload also threw inside `step()` until the array was
+padded to eight, which is why the first run never booted. Restored exact. No deploy |
 world-projected frame, masked to dry flat ground and gated by `uGrain` | rejected: at 0.87 m tiles full strength moved 5 px > 24 in
 shot 04's ground box (1,291 > 8); at 4.5 m tiles 252 > 24 / 6,087 > 8, and the 3.0 canary only 3,632 > 24 / 57,240 > 8. `01` is exactly 0
 and `02` moves 0-12, so the term lives only on the woodland floor and never crosses the bar. Restore exact; reverted, no code commit |
@@ -728,6 +735,11 @@ placement, not shading. Reverted. |
   looks never showed one: all seven ellipses sit around the map origin, 1.2-1.4 km from the z 620-800 look area. So the fix is not to extend the field
   to the land (pass 121's 0-px result) but to make the shadow field follow the cloud bank the camera is actually under, or the looks will keep their
   flat, uniformly lit water no matter how many shading terms the shader gains.
+
+- **Cloud shade is capped by bank placement, not by selection.** All seven shadow-casting puffs sit 740-1520 m from the look camera and their
+  34% multiply lands on water that is already 55% haze, so the ceiling is single-digit levels even at a 1.6x canary. The looks cannot get cloud shading
+  without putting clouds nearer the camera, and `clouds.js` deliberately keeps near puffs above the horizon rather than overhead. That is an art-direction
+  choice, not a shader miss, so the cloud-shadow thread is closed. Fixed-length uniform arrays also need padding: an undefined slot throws on write.
 
 ## Current assessment
 
