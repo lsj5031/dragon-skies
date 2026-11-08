@@ -69,17 +69,20 @@ scene.add(camera);
 // split of cool shadows against warm highlights, so the frame reads as one
 // image instead of a set of evenly-lit flat surfaces.
 const gradePass = new ShaderPass({
-  uniforms: { tDiffuse: { value: null }, uVignette: { value: 0.22 }, uSplit: { value: 0.55 } },
+  uniforms: { tDiffuse: { value: null }, uVignette: { value: 0.22 }, uSplit: { value: 0.55 },
+    uGamma: { value: 1.20 } },
   vertexShader: /* glsl */ `
     varying vec2 vUv;
     void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }
   `,
   fragmentShader: /* glsl */ `
     uniform sampler2D tDiffuse;
-    uniform float uVignette, uSplit;
+    uniform float uVignette, uSplit, uGamma;
     varying vec2 vUv;
     void main() {
       vec3 c = texture2D(tDiffuse, vUv).rgb;
+      // Mid-tone contrast in linear light, before ACES. 1.0 is the accepted look.
+      c = pow(max(c, vec3(0.0)), vec3(1.0 / max(uGamma, 0.1)));
       float l = dot(c, vec3(0.2126, 0.7152, 0.0722));
       vec3 split = mix(vec3(0.970, 0.995, 1.030), vec3(1.020, 1.000, 0.975),
         smoothstep(0.02, 0.60, l));
@@ -686,6 +689,7 @@ if (import.meta.env.DEV) {
   window.__dragon = dragon;
 window.__ready = true;
 window.__three = { scene, camera, renderer, dragon, camRig, THREE };
+window.__grade = gradePass;
 window.__coastShadows = coastShadows;
 window.__world = { map, marks, eggs, hud, actions, places: PLACES, regions: REGIONS, ocean, rocks, tour, input, audio, collision };
 window.__advanceFrame = dt => { advance(dt); render(); return simTime; };
