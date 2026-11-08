@@ -47,7 +47,10 @@ renderer.setPixelRatio(Math.min(devicePixelRatio, QUALITY === 'low' ? 1 : 2));
 renderer.setSize(innerWidth, innerHeight, false);
 renderer.outputColorSpace = THREE.SRGBColorSpace;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
-renderer.toneMappingExposure = 1.12;
+// ACES at 1.12 put the sea, sand and hide at the top of the shoulder, where a
+// 10% change moves 0 px > 24 and every ground pass drowns. 1.12 -> 0.80 moved
+// 812,592 px at shot 04 and the frames read deeper on all three cameras.
+renderer.toneMappingExposure = 0.80;
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 renderer.setClearColor(new THREE.Color(PAL.sky.mid));

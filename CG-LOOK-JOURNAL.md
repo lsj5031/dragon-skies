@@ -82,6 +82,7 @@ frame time below the 20 fps floor.
 | 95 | - | sheen and clearcoat scaled per pixel along the rib, wet at the bone and dry at the free margin | rejected: 0 px in the hero wing. Pushing the lobes to their extremes in one paused scene moves 1 px (sheen 0 -> 1) and 62 px (clearcoat 0 -> 1), so the glaze never reaches these pixels; the waxed-paper read is the emissive sheet, not a specular lobe |
 | 96 | - | vessel-wall relief raised 0.0024 -> 0.0060 (`hideHeight`) | rejected: 16 px > 24 in the hero wing, and 5x (0.0120) reaches only 110 px. The trough each vessel sits in carries the read; the wall's own shading does not |
 | 97 | - | ground value floor lowered to 0.86 (and 0.74) to pull the meadow off the tone-map shoulder | rejected: 0 px > 24 at 0.86 (max 11); 0.74 still 0 px > 24 (max 22, 109,781 px > 16). At shot `04`'s camera this reads as a slightly darker meadow, not a CG change |
+| 98 | + | exposure 1.12 -> 0.80: the whole frame sat at the top of the ACES shoulder | accepted: 812,592 px > 24 at shot `04` (1,195,609 at 0.68); the meadow reads deep green, the sand warm rather than cream, and the sea and membrane gain separation. A 10% cut (1.12 -> 0.95) had moved 0 px > 24, so this needed a large step, not a nudge |
 | 88 | — | horizon separation: give the far sea its own cooler colour (PAL.sky.seaFar #bcd5cc) and add a cool aerosol rim to the bottom of the sky dome (uSea * 0.72 over 0.095 rad) | rejected: the ocean half moved the seam by at most 24 levels (0 px > 24, 13,352 > 16 in `01`'s dragon-free seam), and the sky rim is a no-op - p88d, with the rim pushed from 0.85/0.075 to 0.95/0.095 rad, is pixel-identical to p88c. That band is the ocean's far field, so no sky is drawn there; reverted |
 
 ## Findings
@@ -422,6 +423,15 @@ frame time below the 20 fps floor.
 - **Measure at the camera that will judge the shot.** The floor test ran on
   shot `04`'s exact camera, so a change that only read in a crop would have
   shown there; it did not.
+- **The pastel wash was the tone-map shoulder, not the palette.** A 10% exposure
+  cut moved 0 px > 24; 1.12 -> 0.80 moved 812,592 at the same camera, and mean
+  R/G/B fell from 104/136/111 to 83/115/92. Terrain looked compressed because it
+  was: every ground pass was fighting a curve that had already flattened the top
+  of the range.
+- **Lighting multipliers compress with it.** Sun x0.6 moved 1,477 px > 24
+  (max 29) and hemisphere x0.6 moved 80, so neither substitutes for correcting
+  exposure.
+
 
 
 
@@ -441,7 +451,7 @@ frame time below the 20 fps floor.
 
 Rubric (1–5, acceptance ~4.5): terrain silhouette 3.0, vegetation structure
 3.1, ground/coast material 2.9, water 3.4, lighting/atmosphere 3.4, hero
-asset 3.4 — about **3.6 overall**. The cloud layer now carries the horizon
+asset 3.5 — about **3.7 overall**. The cloud layer now carries the horizon
 instead of leaving a flat pastel sheet, the puffs hold lobe structure at 1:1 and split into a lit crown
 over a shadowed base,
 their bases thicken into the haze, and the sea under the near bank takes a
@@ -455,18 +465,15 @@ contact AO and atmospheric separation, not more tree parameters.
 
 ## Next
 
-1. The near bank's shadows land on terrain, not on the water the shots frame
+1. Re-measure passes 96/97 on the corrected curve: the terrain albedo floor and
+   the landform field were rejected at 1.12 and deserve one A/B at 0.80, where
+   the top of the range is no longer flattened.
+2. The near bank's shadows land on terrain, not on the water the shots frame
    (pass 86). Give the ocean only the clouds over open water, or place the
    bank where the cameras actually look.
-2. The horizon is a dead end for colour: that strip is ~2.5:1 tone-mapped and
-   every gradient tried there flattens into a band. Leave it pastel and spend
-   the passes on materials - terrain 3.0 and vegetation 3.1 are the lowest
-   rubric scores.
 3. Three reference frames so scoring is against a target rather than the
    previous frame.
-4. Terrain is compressed, so albedo work cannot lift it. The levers left are
-   what lights the ground (sun/ambient balance, shadow coverage) and where its
-   value boundaries fall; test any of them in-scene at shot `04`'s camera
-   before spending a capture.
+4. With the grade corrected, re-check the membrane's dead levers - albedo, sheen
+   and relief were all measured on the old shoulder and may not be dead.
 5. Judge every material edit with an in-scene A/B swap; it is exact, and it
-   surfaced two dead levers in one session.
+   found the compression that four rejected passes had been circling.
