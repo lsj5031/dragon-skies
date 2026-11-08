@@ -179,6 +179,11 @@ toward the water instead of paper-white | rejected: multiplying the shipped foam
 and 0 px > 24 anywhere (`03` max 3 / 6 / 9, `04` 5 / 9 / 13; `01` and `02` show only their fixed capture artifact at an identical 66 / 36 px). The canary that sets
 foam to black removes the term entirely (5,608 / 16,879 / 17,040 / 7,181 px > 24), so the uniform is live - the colour just cannot move a mix that tops out at 0.55
 alpha over water. The white the eye reads as milk is the shallow band and aerial haze behind the foam, not the foam colour |
+| 132 | `src/world/map.js` canopy per-instance tint spread | vegetation is the lowest rubric item (3.1) and the forest reads as one flat green, so the pass
+amplified the baked per-tree tint around each stand mean (`forest` 1,667 + `broadleaf` 380) | rejected: k=2 moves 36,870 px > 24 in `04` (max 119), k=3 111,501 (max 159), k=5 162,340 (max 171), but the
+crops are confetti - k=2 already has pink and navy crowns, k=3 is paint, not foliage. `01` shows only its fixed artifact (84 px, identical at every rung), `02` and `03`
+0 px because the canopy is out of frame at those cameras. The canary at k=0 (all crowns the stand mean) moves 17,405 px > 24 in `04`, so the handle is live; the baked
+spread is simply small (canary max 50 levels) because species tint and HSL jitter are amplified together |
 world-projected frame, masked to dry flat ground and gated by `uGrain` | rejected: at 0.87 m tiles full strength moved 5 px > 24 in
 shot 04's ground box (1,291 > 8); at 4.5 m tiles 252 > 24 / 6,087 > 8, and the 3.0 canary only 3,632 > 24 / 57,240 > 8. `01` is exactly 0
 and `02` moves 0-12, so the term lives only on the woodland floor and never crosses the bar. Restore exact; reverted, no code commit |
@@ -831,6 +836,10 @@ placement, not shading. Reverted. |
 - **The milk is not the foam colour.** Tinting the foam to 0.78 of its value moves at most 13 levels at its own pixels: the term is mixed at 0.55 alpha over
   water, and the bright field the eye reads around it is the shallow colour plus aerial haze, which the foam never touches. Fixing the milk means moving the
   water's shallow/haze palette or the wash alpha, not the foam tint. The canary at black is the proof the handle reaches the frame.
+
+- **Per-tree hue is not canopy depth.** Amplifying the baked instance tint turns a flat green roof into confetti before it turns it into a canopy: the same scale
+  multiplies species tint and per-tree HSL jitter, so k=2 already shows pink and navy crowns. The flatness is intra-crown shading, so the next vegetation lever needs
+  per-vertex normal/occlusion variation inside each crown, not per-tree colour. Also: at the four looks only `04` has canopy in frame.
 
 ## Current assessment
 
