@@ -164,6 +164,11 @@ export function createOcean({ size = 5200, segments = 420, sunDir, center = new 
         // Chop has shaped the highlight only; at this camera angle its slope
         // is shallow, so it needs real amplitude to register in the body colour.
         col *= 1.0 + chop * 0.55;
+        // ---- swell form: a crest faces the sky while the trough behind it
+        // keeps its own shade, so carry the vertex height into the body colour.
+        // This is the one sea signal coherent with the geometry rather than
+        // another noise layer, and it survives the palette's narrow tonal band.
+        col *= 1.0 + clamp(vCrest, -3.5, 3.5) * 0.26 * nearFade;
         float contact = (1.0 - smoothstep(0.25, 2.4, depth)) * inMap;
         col *= 1.0 - contact * 0.22;
         // Fresnel at this eye height and look-down angle is a few percent, not
