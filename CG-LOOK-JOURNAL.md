@@ -94,6 +94,7 @@ frame time below the 20 fps floor.
 | 106 | — | cloud shadows: feather the discs, tear the plateau, kill glitter inside; follow-ups on the shallow wash, aerial ramp, broad sheen, chop, fresnel, sky veil and cloud base/cells | rejected: the shadow field is 0 px in all four looks. Seven discs sit at strength 0.9 over the island near z=250, while the looks frame water past z=700; a shade-mapped capture from directly above a disc saturates, so the shader is fine and the lever is simply off-camera. Every follow-up on the pale water stayed under the bar: shallow wash x0.10 max 17, aerial ramp 0.55 to 0.40 max 11, broad sheen 0.05 to 0.015 max 10, chop 0.55 to 0.30 max 15, fresnel x0.5 = 2 px > 24 (max 29) |
 | 107 | `f4011ba` | sea body colour carries the vertex swell height: `col *= 1.0 + clamp(vCrest, -3.5, 3.5) * 0.26 * nearFade` | accepted: in-scene A/B 131,219 px > 24 (max 84), 378,711 > 16; ladder x0.06 max 14, x0.10 4 px, x0.16 11,136, x0.20 22,602, x0.26 131,219, x0.32 263,296. The 1:1 crop reads as swell bands, not stains; restore 0 px; bench 9.7 ms, 16.7 ms median |
 | 108 | — | sun glitter road: a corridor about the flat-sea mirror point along the sun azimuth (`exp(-(across/spread)^2)`, spread 20 + 0.12*dist), broken by a scrolling noise twinkle, laddered 0.10-0.90 | rejected: the mirror point projects to NDC x 1.51 - the sun is 42 deg off the hero camera axis (fov 35.2 deg) - so only the corridor's tail enters at the right edge. 0.10 = 0 px > 24 (max 6), 0.18 = 0 (17), 0.28 = 7,107 (36), 0.45 = 9,294 (37), 0.65 = 22,236 (48), 0.90 = 37,280 (60); at 1:1 it is a flat brightening, not a path. A tighter corridor at 0.65 (spread 10 + 0.06*dist) moved 0 px (max 14). Canary 1,052,243 (max 221), restore 0 |
+| 109 | — | baked ground-contact field: a 2048 px world-space mask (0.86 m per texel) splatted from every placed conifer, broadleaf and outcrop, sampled per fragment in the terrain colour; laddered at trunk footprint (1.6-4.4 m) and at crown footprint (2.2-7.4 m) | rejected: trunk footprint 0.20/0.35/0.50/0.65 moved 0 px > 24 (max 7/12/17/22; 1,677 px > 8 at 0.65), crown footprint + outcrops 0.30/0.45/0.60/0.75 moved 0/0/0/101 px > 24 (max 12/18/24/31; 11,430 px > 8 at 0.75) inside shot 04's ground box. Canary at 6.0 paints 44,421 px > 24 of the same box and restore is 0, so the field binds and the shader is live. The anchor trees project on-camera (NDC 0.245/-0.108, 0.152/-0.024, -0.035/0.009), and at 1:1 the base and 0.60 crops are indistinguishable |
 
 ## Findings
 
@@ -569,6 +570,22 @@ frame time below the 20 fps floor.
   (`12.0`), gate each variant on a runnable program and two identical frames,
   and keep the canary unconditional, or a compile failure reads as a huge win.
 
+- **A prop hides its own ground contact at these cameras.** The contact field
+  lights 5.5% of the island and 44,421 px of shot 04's ground box, yet the
+  visible part of each disc is a crescent at the trunk or boulder base: the
+  crown and the rock occlude the ground they stand on at a 35 deg overhead
+  view. Only 101 px crossed 24 levels at 0.75. Contact AO under trees and
+  rocks is not in frame at ground level, so that item retires for the terrain
+  channel.
+- **Ground contact also fights the tone map.** At 0.75 the field halves the
+  floor colour at each core, and the rendered ground still moves at most 31
+  levels; the same compression that defeated pass 97 leaves a soft multiply
+  on the terrain under the bar unless it covers a landform-scale area.
+- **7.6 m terrain vertices cannot carry contact.** The mesh is 232 segments
+  over 1,760 x 1,840 m, so pass 52's baked aprons can only move whole
+  vertices. The per-fragment field in pass 109 is the right resolution but the
+  wrong place; a retry belongs on the prop's own lower surface.
+
 ## Current assessment
 
 Rubric (1–5, acceptance ~4.5): terrain silhouette 3.1, vegetation structure
@@ -591,9 +608,10 @@ contact AO and atmospheric separation, not more tree parameters.
    sun with a 35 deg lens, so the mirror point lands at NDC x 1.5. Either
    reframe one look toward the sun or drop the glitter road.
 2. Terrain silhouette is set by the heightfield: the land is a narrow strip
-   within 40 m of the sea, so only geometry or a crest at its own edge moves it.
-3. Contact AO under trees and rocks is the largest missing cue still inside
-   the frames.
+   within 40 m of the sea, so only geometry or a crest at its own edge moves it.3. Contact AO at ground level is measured dead (pass 109): the prop hides its
+   own footprint and the tone map flattens what is left. A retry has to darken
+   the lower rock foot and trunk skirt in the object material, probed with the
+   paused-scene canary before any capture.
 4. Three reference frames so scoring is against a target rather than the
    previous frame.
 5. Every shader A/B carries an unconditional canary, a unique program key per
