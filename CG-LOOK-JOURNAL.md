@@ -110,6 +110,13 @@ normal, but the first amplitude was too weak - 0.5 and 1.0 moved 0 px > 24 (22,8
 12,308 > 24 (max 33) in shot 04's ground box and read as soil/grass mottling at 1:1 and full frame, so that rung is now the 1.0 default
 (0.42 -> 1.05). `01` stays exactly 0 and `02` moves 8,762 > 8 / 2 > 24. Restore exact. bench 50 ms median, 20 fps headed, 399 calls, 6319165 tris;
 deployed `7b3150d3-0984-48b6-b604-57750b9392c1`, live chunk byte-identical |
+| 120 | none (framing probe) | reframe the cinematic toward the sun: swept camera azimuth 80-190° x aim height 4-20 m around the
+frozen animal and projected both the light and the animal to NDC with a depth check | rejected: the first sweep scored cameras with the sun
+behind them (an NDC test without a depth sign), and the corrected search - sun at NDC (-0.56, 0.66) / (0.51, 0.65) / (0.68, 0.69), animal in the
+lower third - exposed worse problems than it fixed. Looking sunward the sky is a blank pink field, the cloud layer's billboards read as detached
+purple discs with no volume, the sea is a bottom sliver, and `sky.js` has no sun disc at all (only `pow(sd, 8)` / `pow(sd, 36)` scatter lobes), so
+there is no sun to frame. Measured light dir (-0.78, 0.30, 0.42), az -61.7°, elev 18.7°, matching `SUN_DIR`; the older journal note of
+(-0.56, 0.24, -0.79) is stale. No code change, no deploy |
 world-projected frame, masked to dry flat ground and gated by `uGrain` | rejected: at 0.87 m tiles full strength moved 5 px > 24 in
 shot 04's ground box (1,291 > 8); at 4.5 m tiles 252 > 24 / 6,087 > 8, and the 3.0 canary only 3,632 > 24 / 57,240 > 8. `01` is exactly 0
 and `02` moves 0-12, so the term lives only on the woodland floor and never crosses the bar. Restore exact; reverted, no code commit |
@@ -706,6 +713,11 @@ placement, not shading. Reverted. |
 - **Albedo survives the mip; normals do not.** Pass 118's normal grain died at 150 m because a 1k map mips to flat, and pass 119's albedo
   grain at the same 4.5 m tiles lived - but only at ±52%, because diffuse colour is multiplied before lighting and tone mapping, so ±21% linear
   shifted the final pixel by at most 11 levels. Match the amplitude to the linear-to-display curve, not to the texture contrast you expect to see.
+
+- **The backlit key hides the sky's real state.** All four looks point away from the sun, which is why the set never shows the blank sky, the
+  disc-less `sky.js`, or the pancake clouds. A sun-facing frame is only worth adding once the sky has a disc and the cloud layer has volume; framing
+  alone makes those three problems the subject of the shot. Also: an NDC in-frame test must include the projected depth sign, or it happily selects
+  cameras pointing away from the thing being framed.
 
 ## Current assessment
 
