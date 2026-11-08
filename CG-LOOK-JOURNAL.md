@@ -197,6 +197,10 @@ far haze cooler, leaving the sky's cream untouched | rejected: multipliers 0.92/
 (the `smoothstep(-0.12, 0.012, h)` band) | rejected: multipliers 0.94/0.96/0.99, 0.86/0.91/0.96 and 0.75/0.84/0.92 moved max 2 / 4 / 10 levels and 0 px > 24 in `01`-`03`
 (the 66 / 36 px in `01`/`02` are the fixed capture artifact, identical at restore; `04` sees no sky). The black canary moves 162,245 / 115,324 / 115,604 px > 24, so the uniform
 binds - but the dome above the horizon is cloud, and the haze band is a thin strip, so the visible sky has almost no horizon colour on screen |
+| 136 | `src/world/sky.js` + `src/main.js` distant mist bank (camera-following 2.6 km cylinder, `uMist` 0.6) | 134/135 proved neither existing plane can part the horizon, so this pass adds
+the missing element: a soft two-octave haze band drawn at the horizon | accepted: ladder against inert. 0.35 moved 2,205 / 2,087 / 3,457 px > 24; 0.6 moved 9,561 / 17,752 / 12,949 (max 50);
+0.85 moved 15,497 / 27,602 / 19,349; canary 2.0 moved 34,047 / 73,524 / 49,404; restore back to the 63 px capture artifact. `04` is 0 px at every rung - the bank sits behind that
+frame. At 1:1 the band has soft top and bottom edges and reads as distance haze, not a wall; the far sea now parts from the cream sky in `01`-`03`. Bench 50 ms median, 20 fps, 58.4 p95, 401 calls, 6319358 tris. Deployed `9079074c`, chunk `index-DTjxH7uQ.js` |
 world-projected frame, masked to dry flat ground and gated by `uGrain` | rejected: at 0.87 m tiles full strength moved 5 px > 24 in
 shot 04's ground box (1,291 > 8); at 4.5 m tiles 252 > 24 / 6,087 > 8, and the 3.0 canary only 3,632 > 24 / 57,240 > 8. `01` is exactly 0
 and `02` moves 0-12, so the term lives only on the woodland floor and never crosses the bar. Restore exact; reverted, no code commit |
@@ -866,10 +870,14 @@ placement, not shading. Reverted. |
   at a 0.75 tint. From 700 m the far sea is a strip and the dome above it is cloud, so the horizon line is not a paintable band at these cameras. Separation needs a new element
   (a drawn mist layer or a post effect), not another colour on the existing planes.
 
+- **The horizon needed a drawn element.** After 134 and 135 both bound and moved under 24 levels, a 2.6 km camera-following cylinder at 0.6 clears the bar on three looks
+  (9.5k-17.7k px > 24) and reads as haze at 1:1: the band's soft top and bottom keep it from looking like a wall. The existing planes had no visible band to paint; the new
+  geometry did, and `04` confirms it is a world element (0 px there because it sits behind that frame).
+
 ## Current assessment
 
 Rubric (1–5, acceptance ~4.5): terrain silhouette 3.1, vegetation structure
-3.2, ground/coast material 3.1, water 3.9, lighting/atmosphere 3.7, hero
+3.2, ground/coast material 3.1, water 3.9, lighting/atmosphere 3.8, hero
 asset 3.9 — about **4.0 overall** (pass 111 deepened the mid-tones, so the
 lighting read moved; the rest is unchanged). The cloud layer now carries the horizon
 instead of leaving a flat pastel sheet, the puffs hold lobe structure at 1:1 and split into a lit crown
