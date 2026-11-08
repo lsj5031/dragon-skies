@@ -96,6 +96,7 @@ frame time below the 20 fps floor.
 | 108 | — | sun glitter road: a corridor about the flat-sea mirror point along the sun azimuth (`exp(-(across/spread)^2)`, spread 20 + 0.12*dist), broken by a scrolling noise twinkle, laddered 0.10-0.90 | rejected: the mirror point projects to NDC x 1.51 - the sun is 42 deg off the hero camera axis (fov 35.2 deg) - so only the corridor's tail enters at the right edge. 0.10 = 0 px > 24 (max 6), 0.18 = 0 (17), 0.28 = 7,107 (36), 0.45 = 9,294 (37), 0.65 = 22,236 (48), 0.90 = 37,280 (60); at 1:1 it is a flat brightening, not a path. A tighter corridor at 0.65 (spread 10 + 0.06*dist) moved 0 px (max 14). Canary 1,052,243 (max 221), restore 0 |
 | 109 | — | baked ground-contact field: a 2048 px world-space mask (0.86 m per texel) splatted from every placed conifer, broadleaf and outcrop, sampled per fragment in the terrain colour; laddered at trunk footprint (1.6-4.4 m) and at crown footprint (2.2-7.4 m) | rejected: trunk footprint 0.20/0.35/0.50/0.65 moved 0 px > 24 (max 7/12/17/22; 1,677 px > 8 at 0.65), crown footprint + outcrops 0.30/0.45/0.60/0.75 moved 0/0/0/101 px > 24 (max 12/18/24/31; 11,430 px > 8 at 0.75) inside shot 04's ground box. Canary at 6.0 paints 44,421 px > 24 of the same box and restore is 0, so the field binds and the shader is live. The anchor trees project on-camera (NDC 0.245/-0.108, 0.152/-0.024, -0.035/0.009), and at 1:1 the base and 0.60 crops are indistinguishable |
 | 110 | — | outcrop foot AO: the lower half of every crag (object Y below 0.42) multiplied into `outgoingLight`, laddered 0.25-0.85 | rejected: 0 / 81 / 205 / 296 px > 24 (max 16 / 31 / 47 / 66) inside shot 04's rock box, 222-514 px > 8. The canary at 4.0 - a saturated version of the same term - paints only 507 px > 24, so every crag's visible foot in frame is under 600 px and no strength can make it a real area. At 1:1 the 0.85 crop darkens the boulder bases a few levels; the read is unchanged, because both rock families already bake a base ramp (outcrops `darkCol` 0.62 with a `u` ramp, spires `(1 - hN) * 0.35` plus the waterline `wet` lerp) |
+| 111 | `ff36afc` | grade mid-tone contrast: `uGamma` in the linear grade pass, gamma 1.20 (1.0 leaves the look untouched) | accepted: in-scene A/B on shot 04 moved 1,386,015 px > 8, 1,363,239 > 16, 419,437 > 24 and restore 0; shot 01 at 1.20 moved 1,003,998 > 8, 704,880 > 16, 174,754 > 24. The ladder is not linear: 1.06 = 155k > 8 but 329 > 24 (HUD floor), 1.12 = 1.37M > 8 and still 337 > 24, 1.20 = 419k > 24, 1.30 = 1.35M > 24. At 1:1 the sea loses its milk, canopy greens separate and the sand keeps its warmth while the cloud caps stay clean; bench 49.0 ms median, 20.4 fps headed, 396 calls, 6,317,580 tris |
 
 ## Findings
 
@@ -598,12 +599,18 @@ frame time below the 20 fps floor.
   0.62 into their lower vertices and the spires bake `(1 - hN) * 0.35` plus a
   waterline `wet` lerp, so AO on top lands on the darkest pixels in the frame.
   Read a prop material's own ramps before adding contact to it.
+- **The grade needs a shader-sized ladder.** A 6% gamma moved 155k px > 8 and 329 > 24; 12% moved 1.37M > 8 and still
+  337 > 24; only 20% crossed the bar (419k > 24). ACES flattens small mid-tone moves, so grade steps have to jump in ~8%
+  increments, and the first sub-bar step is indistinguishable from the HUD floor.
+- **A gamma uniform is the cheapest frame-wide lever left.** One `pow` per pixel, same 396 calls and 6,317,580 tris, and the
+  in-scene A/B restores to exactly 0 - which neither the ground channel nor the prop foot could offer at these cameras.
 
 ## Current assessment
 
 Rubric (1–5, acceptance ~4.5): terrain silhouette 3.1, vegetation structure
-3.1, ground/coast material 3.0, water 3.6, lighting/atmosphere 3.4, hero
-asset 3.8 — about **3.9 overall**. The cloud layer now carries the horizon
+3.1, ground/coast material 3.0, water 3.6, lighting/atmosphere 3.6, hero
+asset 3.8 — about **4.0 overall** (pass 111 deepened the mid-tones, so the
+lighting read moved; the rest is unchanged). The cloud layer now carries the horizon
 instead of leaving a flat pastel sheet, the puffs hold lobe structure at 1:1 and split into a lit crown
 over a shadowed base,
 their bases thicken into the haze, and the sea under the near bank takes a
@@ -632,3 +639,6 @@ look cameras, passes 109-110), not more tree parameters.
 5. Every shader A/B carries an unconditional canary, a unique program key per
    variant, a stable-frame gate, float literals in the patched GLSL, and prints
    the swapped line.
+6. Re-run one ground probe under the new grade: the floor now sits lower on the
+   curve, so the pass-109 multiply that moved at most 31 levels is worth one
+   more A/B before committing to a camera reframe.
