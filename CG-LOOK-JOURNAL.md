@@ -103,6 +103,10 @@ frame time below the 20 fps floor.
 | 115 | - | foliage transmission: a view-space backlight term (pow(dot(viewDir, sunDir), 3) x uLeafGlow x diffuseColor)
 | 116 | `25200e3` | wing membrane: remove the constant emissive span lift (up to 4.0 at the tip) that ignored the light rig, so the
 | 117 | `0eb1e2c` | sea chop: stretch the surface chop field across the dominant swell axis only (`uSeaStretch`; 1.0 leaves the
+| 118 | — | ground grain: a metre-scale sample of the CC0 normal map already bound to the terrain, in its own
+world-projected frame, masked to dry flat ground and gated by `uGrain` | rejected: at 0.87 m tiles full strength moved 5 px > 24 in
+shot 04's ground box (1,291 > 8); at 4.5 m tiles 252 > 24 / 6,087 > 8, and the 3.0 canary only 3,632 > 24 / 57,240 > 8. `01` is exactly 0
+and `02` moves 0-12, so the term lives only on the woodland floor and never crosses the bar. Restore exact; reverted, no code commit |
 isotropic field) so the near water breaks into wind streaks instead of round blobs | accepted: 2.0 moved 114,357 px > 8 / 32,142 > 24 in shot
 02's sea box and 133,758 / 30,403 in 01, restore exact; 3.5 (25,975 > 24) and 6.0 turned the streaks into brushed silk at 1:1, so the ladder
 peaks at the gentlest rung that still reads. At 1:1 the water gains a wind direction and a broken sheen; the shoreline wash and cloud shadows stay
@@ -687,6 +691,11 @@ placement, not shading. Reverted. |
   range the surface resolved into round soft blobs. Stretching only the across-wind axis to 2.0 turned them into streaks and moved 32,142 px > 24
   in shot 02's sea box; 3.5 and 6.0 keep moving pixels but read as brushed silk, so the ladder does not reward more. Check the anisotropy of any
   detail field before adding another octave: direction was the missing cue, not amplitude.
+
+- **1k CC0 normals are mip-flat at the look range.** At 150 m the woodland floor resolves about 3.6 px/m, so a 0.87 m tile is
+  three pixels and the GPU picks a mip where the normal map averages to flat; a 3x canary produced almost no pixel change. Even 4.5 m
+  tiles at full strength moved only 252 px > 24. Ground micro-relief is the wrong lever for these frames: if the floor needs 1:1 texture
+  it must come from albedo (colour survives mips better than normals) or from props/geometry, not another normal sample.
 
 ## Current assessment
 
