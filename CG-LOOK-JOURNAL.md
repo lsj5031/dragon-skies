@@ -164,6 +164,11 @@ one at a 0.22 mix | rejected: the shipped mask asks the weighted field for a val
 the mask edge instead (bias 0.12 / 0.20 / 0.28 / 0.36) still moved at most 1 level in every frame. A diagnostic repaint of `uZenith` red proved the dome renders
 (73 px > 24, 101 > 8, max 181) but is almost entirely behind the cloud billboards; the visible gaps sit at h 0.04-0.26 where the cirrus mask fades in and
 `cirrusCol` is `uHorizon * 1.06` - cream on cream. Threshold, gain and colour all sit downstream of a surface the looks barely see |
+| 129 | `src/main.js` grade split-tone (`uSplit`) | the grade had only been changed by gamma; its cool-shadow/warm-highlight split sat at 0.55
+with +/-3% channel factors and read as invisible | rejected: two ladders. Shipped factors at 1.2 / 2.0 / 3.0 moved 0 px > 8 (max 2 / 4 / 6) and 0 px > 24.
+Widened factors (shadows 0.930/0.980/1.070, highlights 1.070/1.000/0.940) at 1.0 / 1.5 / 2.5 moved max 3 / 5 / 10-11 levels: at 2.5, 11,350 px > 8 in `01`, 32,147
+in `03`, 0 px > 24 anywhere. Turning the split fully off moves only 357 / 28 / 0 / 0 px > 24, so the shipped split owns a few hundred pixels. The grade multiplies
+linear light before ACES, and the tone curve compresses a 17% linear darkening to ~10 display levels |
 world-projected frame, masked to dry flat ground and gated by `uGrain` | rejected: at 0.87 m tiles full strength moved 5 px > 24 in
 shot 04's ground box (1,291 > 8); at 4.5 m tiles 252 > 24 / 6,087 > 8, and the 3.0 canary only 3,632 > 24 / 57,240 > 8. `01` is exactly 0
 and `02` moves 0-12, so the term lives only on the woodland floor and never crosses the bar. Restore exact; reverted, no code commit |
@@ -804,6 +809,10 @@ placement, not shading. Reverted. |
 - **The sky dome is real but mostly behind the clouds.** Repainting `uZenith` red moves only 73 px > 24 in shot `01`: the cloud layer owns nearly all of the
   upper frame, and the gaps that do show sky are near the horizon. Any sky shader term - cirrus, sun disc, gradient, rim - has to be judged against that occlusion
   first, or it reads as a no-op. Repaint a palette uniform to test dome visibility before tuning the term.
+
+- **A pre-ACES multiply is a weak colour lever.** The grade's split-tone acts on linear light before the ACES curve: channel factors of +/-7% at 2.5x strength
+  move at most 11 display levels, and 0 px > 24 in any look. Colour separation that is supposed to read at preview scale has to happen after the tone map (or in the
+  scene's albedos), not as a multiply in the linear grade. The grade's gamma pass worked because it is a power curve, not a channel gain.
 
 ## Current assessment
 
