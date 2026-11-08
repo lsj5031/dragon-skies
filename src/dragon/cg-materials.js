@@ -175,7 +175,7 @@ export function attachMembraneUv(mem) {
  * - Perturbs surface normal (`HIDE_NORMAL_CG`) along raised veins and collagen ripples
  * - Directional solar subsurface scattering (`uSunDir`) with warm ruby-amber capillary glow
  */
-export function createCgMembraneMaterial(sunUniform, rootTissue = false) {
+export function createCgMembraneMaterial(sunUniform, rootTissue = false, panels = 4) {
   const m = new THREE.MeshPhysicalMaterial({
     vertexColors: true,
     roughness: 0.54,
@@ -190,14 +190,14 @@ export function createCgMembraneMaterial(sunUniform, rootTissue = false) {
     emissive: C('#fff1dc'),
     emissiveIntensity: 0.02,
   });
-  m.customProgramCacheKey = () => `dragon-cg-membrane-v3-${rootTissue}`;
+  m.customProgramCacheKey = () => `dragon-cg-membrane-v4-${rootTissue}-${panels}`;
   m.onBeforeCompile = (sh) => {
     sh.uniforms.uSunDir = sunUniform;
     sh.vertexShader = 'varying vec2 vMemUv;\nvarying vec3 vMemPos;\n' + sh.vertexShader.replace(
       '#include <begin_vertex>',
       '#include <begin_vertex>\n  vMemUv = uv;\n  vMemPos = position;'
     );
-    sh.fragmentShader = 'uniform vec3 uSunDir;\nfloat hideHeight = 0.0;\nfloat hideRoughnessMod = 1.0;\nfloat vVeinMask = 0.0;\nfloat vVeinHalo = 0.0;\nvarying vec2 vMemUv;\nvarying vec3 vMemPos;\n' + sh.fragmentShader
+    sh.fragmentShader = 'uniform vec3 uSunDir;\nfloat hideHeight = 0.0;\nfloat hideRoughnessMod = 1.0;\nfloat vVeinMask = 0.0;\nfloat vVeinHalo = 0.0;\nfloat vRibAO = 1.0;\nvarying vec2 vMemUv;\nvarying vec3 vMemPos;\n' + sh.fragmentShader
       .replace(
         '#include <color_fragment>',
         /* glsl */ `#include <color_fragment>
@@ -238,6 +238,13 @@ export function createCgMembraneMaterial(sunUniform, rootTissue = false) {
           // Subtle warm crimson-rust vascular tint in reflected light
           diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(0.76, 0.38, 0.26), vVeinMask * 0.38);
           diffuseColor.rgb *= 1.0 + fiber * 0.028 * fiberAA;
+
+          // Every web meets two ribs, and the sheet thickens into the bone:
+          // darken toward each rib so the digits sit *in* the membrane instead
+          // of being drawn on top of one flat colour.
+          float panelU = fract(uvM.x * ${panels.toFixed(1)});
+          float ribDist = min(panelU, 1.0 - panelU);
+          vRibAO = mix(0.70, 1.0, smoothstep(0.0, 0.20, ribDist));
         }`
       )
       .replace(
@@ -251,6 +258,10 @@ export function createCgMembraneMaterial(sunUniform, rootTissue = false) {
       .replace(
         '#include <clearcoat_normal_fragment_maps>',
         '#include <clearcoat_normal_fragment_maps>\n' + CLEARCOAT_NORMAL_COUPLE
+      )
+      .replace(
+        '#include <opaque_fragment>',
+        'outgoingLight *= vRibAO;\n#include <opaque_fragment>'
       )
       .replace(
         '#include <emissivemap_fragment>',

@@ -35,7 +35,7 @@ export function setMembraneSun(dir) {
 const MAT = {
   skin: () => createCgSkinMaterial(),
   skinHead: () => createCgSkinHeadMaterial(),
-  membrane: (rootTissue = false) => createCgMembraneMaterial(_sunUniform, rootTissue),
+  membrane: (rootTissue = false, panels = 4) => createCgMembraneMaterial(_sunUniform, rootTissue, panels),
   bone: () => createCgBoneMaterial(),
   horn: () => createCgKeratinMaterial({ vertexColors: false, color: PAL.dragon.horn }),
   crest: () => createCgCrestMaterial(),
@@ -1300,7 +1300,7 @@ export class Dragon {
         name: `membrane${s}`,
       });
       attachMembraneUv(mem);
-      const memMesh = new THREE.Mesh(mem.geometry, MAT.membrane());
+      const memMesh = new THREE.Mesh(mem.geometry, MAT.membrane(false, BODY.MEM_RIBS - 1));
       memMesh.name = `membrane${s}`;
       memMesh.frustumCulled = false;
       this.group.add(memMesh);
@@ -1310,7 +1310,7 @@ export class Dragon {
         ribs: 2, spans: this.rig.WING_SPANS, cols: 12, name: `membraneArm${s}`,
       });
       attachMembraneUv(memArm);
-      const memArmMesh = new THREE.Mesh(memArm.geometry, MAT.membrane(true));
+      const memArmMesh = new THREE.Mesh(memArm.geometry, MAT.membrane(true, 1));
       memArmMesh.name = `membraneArm${s}`;
       memArmMesh.frustumCulled = false;
       this.group.add(memArmMesh);

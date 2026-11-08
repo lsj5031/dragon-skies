@@ -77,6 +77,7 @@ frame time below the 20 fps floor.
 | 90 | — | wing membrane: a spanwise gradient from a cool, occluded root to a warm tip, multiplied into `diffuseColor` and the constant emissive term in `createCgMembraneMaterial` | rejected: against a clean capture on the same tooling it is 0 px > 24 in the hero wing and 49 px > 16 (max 22), with panel means moving 2-5 levels (221,191,168 -> 219,187,163). The sheet's value is emissive and sheen, not albedo. Reverted |
 | 91 | + | wing membrane: stop the glow being a flat wash - `emissiveIntensity` 0.18 -> 0.02, and scale the constant and fresnel lifts by a span ramp (thin tip hot, root cool) and by vessel occlusion (0.70) in `createCgMembraneMaterial` | accepted: 15,270 px > 24 (max 76) in the hero wing and 1,536 in `02`; `04` with no dragon moves 52 px, waves only. At 1:1 the near wing ramps from a pale root to a deep amber tip instead of reading as one white sheet |
 | 92 | + | wing membrane relief: give the finger webs the ripple folds the Membrane class already had (`ripple: 0.40` in `_memOpts`; only the arm sheet was passing it) | accepted: 6,421 px > 24 (max 212) in the hero wing and 17,389 in `03`; at 0.16 the same term moved 51 px, so it has to be comparable to the 0.46 sag to read. Each web now bows between its digit bones and the trailing margin undulates instead of running dead straight |
+| 93 | + | wing membrane contact occlusion: a soft band into each rib, scaled on the final `outgoingLight` rather than on `diffuseColor` | accepted: 6,278 px > 24 (max 212) in the hero wing and 16,969 in `03`; the sheet now darkens toward each bone, so the digits sit in the membrane instead of being drawn on it |
 | 88 | — | horizon separation: give the far sea its own cooler colour (PAL.sky.seaFar #bcd5cc) and add a cool aerosol rim to the bottom of the sky dome (uSea * 0.72 over 0.095 rad) | rejected: the ocean half moved the seam by at most 24 levels (0 px > 24, 13,352 > 16 in `01`'s dragon-free seam), and the sky rim is a no-op - p88d, with the rim pushed from 0.85/0.075 to 0.95/0.095 rad, is pixel-identical to p88c. That band is the ocean's far field, so no sky is drawn there; reverted |
 
 ## Findings
@@ -370,6 +371,16 @@ frame time below the 20 fps floor.
   `ripple: 0.13` all along. At 0.16 on the webs it still moved 51 px; at 0.40
   it moves 6,421 px and the panels bow. The fold has to be comparable to the
   sag, not a detail on top of it.
+- **The membrane's albedo is not what you see.** A 34% occlusion band
+  multiplied into `diffuseColor` moved exactly 0 px, and the shader was
+  verifiably in the compiled material (`ribDist` present in the fragment
+  source, cache key `dragon-cg-membrane-v4-false-5`). The same band scaled
+  into `outgoingLight` - which carries sheen and clearcoat - moved 6,278 px.
+  Tone work on the wing has to touch the outgoing light, not the albedo.
+- **Display clones do keep the shader.** `Material.clone()` drops
+  `onBeforeCompile`, which looked like the reason shader edits vanished, but
+  `display.js` re-attaches the hook and the cache key. The capture path is
+  sound; the dead term was the albedo.
 - **Captures since pass 89 render a different environment.** Serving
   `sky.js` from A also brought A's palette into `attachEnvironmentToSky`, so
   `p87e` -> `p90base` shifts 7,258 px in `01` and 5,968 px in the hero wing
@@ -385,7 +396,7 @@ frame time below the 20 fps floor.
 
 Rubric (1–5, acceptance ~4.5): terrain silhouette 3.0, vegetation structure
 3.1, ground/coast material 2.9, water 3.4, lighting/atmosphere 3.4, hero
-asset 3.2 — about **3.5 overall**. The cloud layer now carries the horizon
+asset 3.3 — about **3.6 overall**. The cloud layer now carries the horizon
 instead of leaving a flat pastel sheet, the puffs hold lobe structure at 1:1 and split into a lit crown
 over a shadowed base,
 their bases thicken into the haze, and the sea under the near bank takes a
@@ -408,9 +419,8 @@ contact AO and atmospheric separation, not more tree parameters.
    rubric scores.
 3. Three reference frames so scoring is against a target rather than the
    previous frame.
-4. The bowing webs still carry no contact shadow: the sheet is exactly as
-   bright beside a rib as it is mid-web. Add a soft occlusion band along each
-   rib and under the arm root, where the tissue thickens, so the bones sit in
-   the membrane instead of being drawn on it.
-5. The vein lines read as ink at 1:1: even width, hard edge, no falloff. Give
+4. The vein lines read as ink at 1:1: even width, hard edge, no falloff. Give
    them a soft halo and a width falloff before adding more branches.
+5. The sheen glazes every web evenly, which is what still reads as waxed paper
+   near the free margin. Vary sheen and clearcoat along the rib so the sheet
+   looks wet where it thickens and dry where it thins.
