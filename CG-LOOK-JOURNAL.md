@@ -755,7 +755,7 @@ placement, not shading. Reverted. |
 ## Current assessment
 
 Rubric (1–5, acceptance ~4.5): terrain silhouette 3.1, vegetation structure
-3.1, ground/coast material 3.1, water 3.7, lighting/atmosphere 3.6, hero
+3.1, ground/coast material 3.1, water 3.8, lighting/atmosphere 3.6, hero
 asset 3.9 — about **4.0 overall** (pass 111 deepened the mid-tones, so the
 lighting read moved; the rest is unchanged). The cloud layer now carries the horizon
 instead of leaving a flat pastel sheet, the puffs hold lobe structure at 1:1 and split into a lit crown
