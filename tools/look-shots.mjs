@@ -97,7 +97,31 @@ try {
       if (o.isLight && o.castShadow) shadowLights++;
       if (o.isInstancedMesh) forest += o.count;
     });
-    return { casters, receivers, shadowLights, instanced: forest,
+    // Record which membrane shader this capture actually ran: a dev server can
+    // serve the previous module, and a stale capture is indistinguishable from a
+    // dead lever by pixels alone (pass 94).
+    let membrane = null;
+    scene.traverse((o) => {
+      if (membrane || !o.isMesh || !/^membrane/i.test(o.name || '')) return;
+      const m = o.material;
+      const cache = m.customProgramCacheKey?.() ?? null;
+      let shaderHash = null;
+      const THREE = window.__three.THREE;
+      if (THREE?.ShaderLib?.physical) {
+        const sh = { uniforms: {}, vertexShader: THREE.ShaderLib.physical.vertexShader,
+          fragmentShader: THREE.ShaderLib.physical.fragmentShader };
+        try {
+          m.onBeforeCompile(sh);
+          let h = 2166136261;
+          for (let i = 0; i < sh.fragmentShader.length; i++) {
+            h ^= sh.fragmentShader.charCodeAt(i); h = Math.imul(h, 16777619);
+          }
+          shaderHash = (h >>> 0).toString(16);
+        } catch (e) { shaderHash = 'err:' + String(e).slice(0, 40); }
+      }
+      membrane = { name: o.name, cache, shaderHash };
+    });
+    return { casters, receivers, shadowLights, instanced: forest, membrane,
       csm: !!window.__coastShadows, displayState: !!window.__dragon?.instance?._displayState,
       shadowsEnabled: r.shadowMap.enabled, toneMapping: r.toneMapping, exposure: r.toneMappingExposure };
   });

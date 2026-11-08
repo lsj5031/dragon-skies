@@ -79,6 +79,7 @@ frame time below the 20 fps floor.
 | 92 | + | wing membrane relief: give the finger webs the ripple folds the Membrane class already had (`ripple: 0.40` in `_memOpts`; only the arm sheet was passing it) | accepted: 6,421 px > 24 (max 212) in the hero wing and 17,389 in `03`; at 0.16 the same term moved 51 px, so it has to be comparable to the 0.46 sag to read. Each web now bows between its digit bones and the trailing margin undulates instead of running dead straight |
 | 93 | + | wing membrane contact occlusion: a soft band into each rib, scaled on the final `outgoingLight` rather than on `diffuseColor` | accepted: 6,278 px > 24 (max 212) in the hero wing and 16,969 in `03`; the sheet now darkens toward each bone, so the digits sit in the membrane instead of being drawn on it |
 | 94 | + | vascular absorption: the vein tree's wide halo now scales `outgoingLight` (x0.80) instead of tinting the albedo | accepted: 11,950 px > 24 (max 214) in the hero wing and 29,417 in `03`; the panels carry soft vessel shading, so the pattern reads as tissue under the sheet rather than ink on it |
+| 95 | - | sheen and clearcoat scaled per pixel along the rib, wet at the bone and dry at the free margin | rejected: 0 px in the hero wing. Pushing the lobes to their extremes in one paused scene moves 1 px (sheen 0 -> 1) and 62 px (clearcoat 0 -> 1), so the glaze never reaches these pixels; the waxed-paper read is the emissive sheet, not a specular lobe |
 | 88 | — | horizon separation: give the far sea its own cooler colour (PAL.sky.seaFar #bcd5cc) and add a cool aerosol rim to the bottom of the sky dome (uSea * 0.72 over 0.095 rad) | rejected: the ocean half moved the seam by at most 24 levels (0 px > 24, 13,352 > 16 in `01`'s dragon-free seam), and the sky rim is a no-op - p88d, with the rim pushed from 0.85/0.075 to 0.95/0.095 rad, is pixel-identical to p88c. That band is the ocean's far field, so no sky is drawn there; reverted |
 
 ## Findings
@@ -391,6 +392,15 @@ frame time below the 20 fps floor.
 - **The vein tree was only ever an albedo wash.** Moving its wide halo
   (`vVeinHalo`) into `outgoingLight` at x0.80 is the first time the vascular
   pattern shows at all: 11,950 px in the hero wing. Same lever as the rib AO.
+- **The membrane has two working levers, not four.** Emissive and
+  `outgoingLight` move thousands of pixels; albedo (pass 93) and now sheen /
+  clearcoat move none. Pushing a knob to both extremes in one paused scene
+  (0 vs 1) costs a minute and proves a lever dead before a capture is spent.
+- **A stale capture now identifies itself.** The shot tool records the
+  membrane's program cache key and a hash of its compiled fragment shader, so
+  a report that ran the previous module is visible in its own output instead
+  of only in a diff that looks like a real change (pass 94).
+
 
 - **Captures since pass 89 render a different environment.** Serving
   `sky.js` from A also brought A's palette into `attachEnvironmentToSky`, so
@@ -430,9 +440,8 @@ contact AO and atmospheric separation, not more tree parameters.
    rubric scores.
 3. Three reference frames so scoring is against a target rather than the
    previous frame.
-4. The sheen glazes every web evenly, which is what still reads as waxed paper
-   near the free margin. Vary sheen and clearcoat along the rib so the sheet
-   looks wet where it thickens and dry where it thins.
-5. The shot tool should fail loudly on a stale serve: have it fetch the
-   modules it overrides and check a marker from each edited file, so a
-   pass cannot be measured against the previous shader again.
+4. The veins still have almost no relief: `hideHeight` peaks at 0.0024, so the
+   vessel walls never catch the sun. Raise the relief on the main branch and
+   let the normal do the work - normals are a proven lever where sheen was not.
+5. Spend the remaining membrane passes on geometry, not surface finish:
+   relief and fold shading work, glazes do not.
