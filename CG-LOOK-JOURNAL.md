@@ -81,6 +81,7 @@ frame time below the 20 fps floor.
 | 94 | + | vascular absorption: the vein tree's wide halo now scales `outgoingLight` (x0.80) instead of tinting the albedo | accepted: 11,950 px > 24 (max 214) in the hero wing and 29,417 in `03`; the panels carry soft vessel shading, so the pattern reads as tissue under the sheet rather than ink on it |
 | 95 | - | sheen and clearcoat scaled per pixel along the rib, wet at the bone and dry at the free margin | rejected: 0 px in the hero wing. Pushing the lobes to their extremes in one paused scene moves 1 px (sheen 0 -> 1) and 62 px (clearcoat 0 -> 1), so the glaze never reaches these pixels; the waxed-paper read is the emissive sheet, not a specular lobe |
 | 96 | - | vessel-wall relief raised 0.0024 -> 0.0060 (`hideHeight`) | rejected: 16 px > 24 in the hero wing, and 5x (0.0120) reaches only 110 px. The trough each vessel sits in carries the read; the wall's own shading does not |
+| 97 | - | ground value floor lowered to 0.86 (and 0.74) to pull the meadow off the tone-map shoulder | rejected: 0 px > 24 at 0.86 (max 11); 0.74 still 0 px > 24 (max 22, 109,781 px > 16). At shot `04`'s camera this reads as a slightly darker meadow, not a CG change |
 | 88 | — | horizon separation: give the far sea its own cooler colour (PAL.sky.seaFar #bcd5cc) and add a cool aerosol rim to the bottom of the sky dome (uSea * 0.72 over 0.095 rad) | rejected: the ocean half moved the seam by at most 24 levels (0 px > 24, 13,352 > 16 in `01`'s dragon-free seam), and the sky rim is a no-op - p88d, with the rim pushed from 0.85/0.075 to 0.95/0.095 rad, is pixel-identical to p88c. That band is the ocean's far field, so no sky is drawn there; reverted |
 
 ## Findings
@@ -411,6 +412,17 @@ frame time below the 20 fps floor.
   walls move 16 px; at 5x, 110 px. A sub-millimetre height cannot bend a normal
   enough at this tessellation, and the sheet's light is emissive plus
   `outgoingLight`. Four of the six surface knobs on this material do nothing.
+- **The ground is compressed, not under-detailed.** Multiplying the terrain
+  shader's albedo by anything from 0.40 to 1.60 inside one paused scene moves
+  the rendered ground by at most 28 levels, and a 26% global darkening never
+  crosses 24. Ground passes have been modulating a channel the tone map has
+  already crushed, which is why they need 30k+ px to register and why fine
+  detail disappears at 96 m. To move terrain off 3.0, change what lights it,
+  not its albedo.
+- **Measure at the camera that will judge the shot.** The floor test ran on
+  shot `04`'s exact camera, so a change that only read in a crop would have
+  shown there; it did not.
+
 
 
 
@@ -452,8 +464,9 @@ contact AO and atmospheric separation, not more tree parameters.
    rubric scores.
 3. Three reference frames so scoring is against a target rather than the
    previous frame.
-4. The membrane is close to exhausted: emissive and `outgoingLight` respond,
-   albedo, sheen and relief do not. Move the next material passes to terrain
-   and vegetation, where no lever has been mapped yet.
-5. Judge every material edit with an in-scene A/B swap before spending a full
-   capture; it is exact, while two captures of one build are not.
+4. Terrain is compressed, so albedo work cannot lift it. The levers left are
+   what lights the ground (sun/ambient balance, shadow coverage) and where its
+   value boundaries fall; test any of them in-scene at shot `04`'s camera
+   before spending a capture.
+5. Judge every material edit with an in-scene A/B swap; it is exact, and it
+   surfaced two dead levers in one session.
