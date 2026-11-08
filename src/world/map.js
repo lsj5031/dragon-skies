@@ -533,6 +533,8 @@ export function createMap({ quality = 'high' } = {}) {
     shader.uniforms.uShoreGround = { value: shoreHeight };
     shader.uniforms.uShoreBounds = { value: new THREE.Vector4(x0, z0, w, d) };
     shader.uniforms.uShoreSize = { value: N };
+    // Live A/B handle: 0 restores the pre-119 ground exactly.
+    shader.uniforms.uGrain = terrainMat.userData.grain ??= { value: 1.0 };
     shader.vertexShader = 'uniform sampler2D uShoreGround;\nuniform vec4 uShoreBounds;\nuniform float uShoreSize;\nvarying float vShoreContact;\nvarying vec3 vWPos;\nvarying vec3 vWNrm;\n' + shader.vertexShader.replace(
       '#include <begin_vertex>',
       `#include <begin_vertex>
@@ -545,6 +547,7 @@ export function createMap({ quality = 'high' } = {}) {
       uniform sampler2D uBankTexture, uBankNormal, uBankArm, uShoreGround;
       uniform vec4 uShoreBounds;
       uniform float uShoreSize;
+      uniform float uGrain;
       varying float vShoreContact;
       varying vec3 vWPos, vWNrm;
       vec2 bankUv;
@@ -673,6 +676,16 @@ export function createMap({ quality = 'high' } = {}) {
         // Warm golden sunlight grazing on upper slopes, cooler ambient shadow in deep valleys
         float alt = smoothstep(-8.0, 155.0, vWPos.y);
         diffuseColor.rgb *= vec3(0.945 + alt * 0.075, 0.950 + alt * 0.055, 0.965 + alt * 0.030);
+        // Pass 119: a normal sample flattens in the mip at this range (pass
+        // 118), but albedo grain survives it as colour. Sample the same CC0 map
+        // at 4.5 m tiles and carry the floor's relief in the diffuse term.
+        {
+          float grainMask = (1.0 - bank) * smoothstep(1.2, 3.0, vWPos.y)
+            * (1.0 - smoothstep(0.24, 0.52, steep)) * (1.0 - sandWet);
+          float grain = dot(texture2D(uBankTexture, vWPos.xz * 0.22).rgb,
+            vec3(0.299, 0.587, 0.114));
+          diffuseColor.rgb *= 1.0 + (grain - 0.5) * 1.05 * grainMask * uGrain;
+        }
       }`
     ).replace(
       '#include <roughnessmap_fragment>',
