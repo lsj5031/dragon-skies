@@ -86,6 +86,7 @@ frame time below the 20 fps floor.
 | 99 | + | landform value structure: a warped 200 m basin field (+/-45%) and a slope value split on the meadow | accepted: 10,874 px > 24 in shot `04`'s ground (max 42) at exposure 0.80; the floor reads as uneven wet/dry ground instead of one green plane. At +/-30% it moved 185 px, so this field needs real amplitude |
 | 100 | + | membrane gore shading: rib AO deepened and widened (0.70/0.20 -> 0.46/0.32) | accepted: 14,571 px > 24 in the hero wing (max 52) at exposure 0.80; each bay now falls from a bright centre into shadow at both digits, so the sheet reads as stretched between bones instead of one flat panel |
 | 101 | + | membrane span ramp: `outgoingLight` x mix(0.58, 1.0, smoothstep(0.0, 0.85, vMemUv.x)) | accepted: 11,511 px > 24 (max 40) in the hero wing; the inner third now sits in the body's shadow and the tip stays luminous, so the sheet reads thick at the root and thin at the tip. 0.44 measured 20,953 px but muddied the inner bay to a dull brown |
+| 102 | + | shore contact: the shore heightfield's alpha now packs distance-to-water (40 m linear), and sand within 2-14 m of the waterline darkens with its roughness down to 0.14 | accepted: an in-scene A/B with the contact term zeroed moves 14,962 px > 24 (max 71) in the coast box of shot 04, repeat exact, and the post-deploy capture of the same box reads 14,985 px; the sand at the edge now reads wet and sky-bright instead of pale cream, with the water's wash sitting on a dark contact line |
 | 88 | — | horizon separation: give the far sea its own cooler colour (PAL.sky.seaFar #bcd5cc) and add a cool aerosol rim to the bottom of the sky dome (uSea * 0.72 over 0.095 rad) | rejected: the ocean half moved the seam by at most 24 levels (0 px > 24, 13,352 > 16 in `01`'s dragon-free seam), and the sky rim is a no-op - p88d, with the rim pushed from 0.85/0.075 to 0.95/0.095 rad, is pixel-identical to p88c. That band is the ocean's far field, so no sky is drawn there; reverted |
 
 ## Findings
@@ -471,6 +472,19 @@ frame time below the 20 fps floor.
 - **0.58 is the ceiling for the root shadow.** Root values 0.74 / 0.58 / 0.44 moved
   0 / 11,511 / 20,953 px > 24. 0.44 wins on pixels and loses the look: the inner bay
   goes dull brown and the translucent read dies.
+- **The shore texture had a free channel.** The ocean reads only `.rg` of the
+  heightfield, so alpha carries the waterline field and the terrain samples it
+  per fragment. That keeps a 12 m band crisp even though the beach mesh is far
+  coarser than the band.
+- **Height-keyed wet bands cannot survive this beach.** The old tide strip keys
+  off world Y 0.3-2.1 m, which is a two-pixel sliver at the waterline. Alpha
+  thresholds measured 1,484 px; re-packing alpha as linear metres and sizing the
+  band in metres took the same change to 14,962.
+- **Full-frame diffs cannot measure terrain.** Shot 01 moved 13,189 px between
+  two builds that never touch the water, because the ocean's chop advances on
+  real time. Only the in-scene A/B, contact on versus off in one paused scene,
+  was exact.
+
 
 
 
@@ -493,7 +507,7 @@ frame time below the 20 fps floor.
 ## Current assessment
 
 Rubric (1–5, acceptance ~4.5): terrain silhouette 3.1, vegetation structure
-3.1, ground/coast material 2.9, water 3.4, lighting/atmosphere 3.4, hero
+3.1, ground/coast material 3.0, water 3.4, lighting/atmosphere 3.4, hero
 asset 3.7 — about **3.9 overall**. The cloud layer now carries the horizon
 instead of leaving a flat pastel sheet, the puffs hold lobe structure at 1:1 and split into a lit crown
 over a shadowed base,
@@ -508,13 +522,14 @@ contact AO and atmospheric separation, not more tree parameters.
 
 ## Next
 
-1. Terrain's remaining 3.1 is silhouette and shore contact, not the meadow.
+1. Terrain 3.1 is now the land's outline against the sea: the headland edge is
+   one soft green-to-tan gradient with no rock or crest line.
 2. The near bank's shadows land on terrain, not on the water the shots frame
    (pass 86). Give the ocean only the clouds over open water, or place the
    bank where the cameras actually look.
 3. Three reference frames so scoring is against a target rather than the
    previous frame.
-4. The emissive lift ramp still runs on the chord axis. Move it to `vMemUv.x`
-   and see whether the tip gains glow or the trailing edge simply loses it.
+4. The membrane's emissive lift still runs on the chord axis. Move it to
+   `vMemUv.x` and measure whether the tip gains glow.
 5. Judge material edits with an in-scene A/B, print the swapped line, vary scale
    as well as amplitude, and check the axis before trusting a dead lever.
