@@ -117,6 +117,11 @@ lower third - exposed worse problems than it fixed. Looking sunward the sky is a
 purple discs with no volume, the sea is a bottom sliver, and `sky.js` has no sun disc at all (only `pow(sd, 8)` / `pow(sd, 36)` scatter lobes), so
 there is no sun to frame. Measured light dir (-0.78, 0.30, 0.42), az -61.7°, elev 18.7°, matching `SUN_DIR`; the older journal note of
 (-0.56, 0.24, -0.79) is stale. No code change, no deploy |
+| 121 | reverted | land takes the sea's cloud-shade ellipses: shared the ocean's `uCloudShadows` array with the terrain material and
+multiplied the ground colour by the same falloff, behind a live `uCloudShade` | rejected: the lever is sound but there is nothing under the looks to
+extend. The seven active ellipses sit at (-569, 267), (-48, -629), (-56, -764), (703, 395), (231, -797), (844, 253), (-813, 492) with radius 163-269 m,
+while the woodland framing covers z 620-800. Shot 04's ground box moved 0 px > 8 / 0 > 24 at every rung including the 2.5 canary; `01` also 0. The
+only response was 6,903 px > 8 (max 24) in `02` - the far headland at x ~ -813 that happens to sit inside the last ellipse. Restored exact. No deploy |
 world-projected frame, masked to dry flat ground and gated by `uGrain` | rejected: at 0.87 m tiles full strength moved 5 px > 24 in
 shot 04's ground box (1,291 > 8); at 4.5 m tiles 252 > 24 / 6,087 > 8, and the 3.0 canary only 3,632 > 24 / 57,240 > 8. `01` is exactly 0
 and `02` moves 0-12, so the term lives only on the woodland floor and never crosses the bar. Restore exact; reverted, no code commit |
@@ -718,6 +723,11 @@ placement, not shading. Reverted. |
   disc-less `sky.js`, or the pancake clouds. A sun-facing frame is only worth adding once the sky has a disc and the cloud layer has volume; framing
   alone makes those three problems the subject of the shot. Also: an NDC in-frame test must include the projected depth sign, or it happily selects
   cameras pointing away from the thing being framed.
+
+- **The cloud shadows are authored in the wrong place to matter.** The sea has carried soft ellipse shadows since long before this loop, and the
+  looks never showed one: all seven ellipses sit around the map origin, 1.2-1.4 km from the z 620-800 look area. So the fix is not to extend the field
+  to the land (pass 121's 0-px result) but to make the shadow field follow the cloud bank the camera is actually under, or the looks will keep their
+  flat, uniformly lit water no matter how many shading terms the shader gains.
 
 ## Current assessment
 
