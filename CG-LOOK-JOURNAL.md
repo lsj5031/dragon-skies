@@ -605,6 +605,12 @@ frame time below the 20 fps floor.
 - **A gamma uniform is the cheapest frame-wide lever left.** One `pow` per pixel, same 396 calls and 6,317,580 tris, and the
   in-scene A/B restores to exactly 0 - which neither the ground channel nor the prop foot could offer at these cameras.
 
+- **Terrain detail normals are hidden by the canopy, not the tone map.** A CC0 normal sample perturbing the ground normal in shot 04
+  moved 0 / 49 / 315 / 897 px > 24 at strength 0.30 / 0.60 / 1.00 / 1.50 (max 24 / 62 / 84 / 131), while the canary covers
+  7,155 px of the same box. The visible ground between crowns is a few percent of the frame, so normal-led ground work needs the
+  beach or a lower camera - the same area problem as passes 109-110. Also: anchored on a line inside `if (bank > 0.001)`, the same
+  patch moved exactly 0, so anchor a terrain patch after the bank block's closing brace.
+
 ## Current assessment
 
 Rubric (1–5, acceptance ~4.5): terrain silhouette 3.1, vegetation structure
