@@ -184,6 +184,11 @@ amplified the baked per-tree tint around each stand mean (`forest` 1,667 + `broa
 crops are confetti - k=2 already has pink and navy crowns, k=3 is paint, not foliage. `01` shows only its fixed artifact (84 px, identical at every rung), `02` and `03`
 0 px because the canopy is out of frame at those cameras. The canary at k=0 (all crowns the stand mean) moves 17,405 px > 24 in `04`, so the handle is live; the baked
 spread is simply small (canary max 50 levels) because species tint and HSL jitter are amplified together |
+| 133 | `src/world/map.js` canopy AO (world-space value noise, `uCanopyAO` 1.6) | pass 132 showed per-tree hue is confetti, so this one touches only albedo inside each crown
+with two octaves of value noise at 1.2 and 3.1 cycles/m | accepted: ladder against off in `04`, the only look with canopy in frame. 0.5 moved 24,884 px > 8 but 0 > 24 (max 16);
+1.0 moved 1,880 > 24 (max 35); 1.6 moved 55,145 > 24 (max 63) and reads at 1:1 and at the 1024 preview as lit and shaded stands instead of one green cushion, with no new hue.
+Canary 4.0 moved 200,404 > 24 (max 191); restore 0. `01` keeps a fixed 342 px artifact at every rung; `02`/`03` 0 because the canopy is out of frame. Bench 50.1 ms median,
+20 fps, 58.4 p95, 400 calls, 6319166 tris. Deployed `ccf0f755`, chunk `index-C1Cebyqg.js` |
 world-projected frame, masked to dry flat ground and gated by `uGrain` | rejected: at 0.87 m tiles full strength moved 5 px > 24 in
 shot 04's ground box (1,291 > 8); at 4.5 m tiles 252 > 24 / 6,087 > 8, and the 3.0 canary only 3,632 > 24 / 57,240 > 8. `01` is exactly 0
 and `02` moves 0-12, so the term lives only on the woodland floor and never crosses the bar. Restore exact; reverted, no code commit |
@@ -841,10 +846,14 @@ placement, not shading. Reverted. |
   multiplies species tint and per-tree HSL jitter, so k=2 already shows pink and navy crowns. The flatness is intra-crown shading, so the next vegetation lever needs
   per-vertex normal/occlusion variation inside each crown, not per-tree colour. Also: at the four looks only `04` has canopy in frame.
 
+- **Canopy depth is albedo noise inside the crown, not hue between trees.** Two octaves of world-space value noise at 1.2/3.1 m, weighted 1.6x, darken crown albedo
+  down to 0.36 and the roof splits into lit and shaded stands; per-instance tint (132) made confetti at the same scale. Low-frequency albedo noise survives ACES and the
+  grade, so it reads as form rather than grain. At the four looks only `04` has canopy in frame.
+
 ## Current assessment
 
 Rubric (1–5, acceptance ~4.5): terrain silhouette 3.1, vegetation structure
-3.1, ground/coast material 3.1, water 3.9, lighting/atmosphere 3.7, hero
+3.2, ground/coast material 3.1, water 3.9, lighting/atmosphere 3.7, hero
 asset 3.9 — about **4.0 overall** (pass 111 deepened the mid-tones, so the
 lighting read moved; the rest is unchanged). The cloud layer now carries the horizon
 instead of leaving a flat pastel sheet, the puffs hold lobe structure at 1:1 and split into a lit crown
