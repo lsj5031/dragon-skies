@@ -159,6 +159,11 @@ amplitude looked under-spent | rejected: scaling the swash reach against the shi
 > 24 at 1.5 / 3 / 6 (max 25 / 45 / 47), and `04` at 213 / 2,979 / 6,064. The `04` numbers are clean only against the late restore capture (5,024 > 24 in the sea
 strip, max 103) because the first capture of a session carries the fixed artifact; the whole delta sits on the sand spit's waterline, and at 1:1 it thickens the
 same line rather than breaking it into lobes. The visible coast at these cameras is a spit, not a beach - pass 84's 10 m reach already owns every pixel of it |
+| 128 | `src/world/sky.js` (existing cirrus veil, `uCirrus`) | the upper sky's flat pastel looked like a missing cirrus layer; the shader already had
+one at a 0.22 mix | rejected: the shipped mask asks the weighted field for a value above 0.54, so the gain ladder moved 0 px > 8 and at most 3 levels even at 8x. Lowering
+the mask edge instead (bias 0.12 / 0.20 / 0.28 / 0.36) still moved at most 1 level in every frame. A diagnostic repaint of `uZenith` red proved the dome renders
+(73 px > 24, 101 > 8, max 181) but is almost entirely behind the cloud billboards; the visible gaps sit at h 0.04-0.26 where the cirrus mask fades in and
+`cirrusCol` is `uHorizon * 1.06` - cream on cream. Threshold, gain and colour all sit downstream of a surface the looks barely see |
 world-projected frame, masked to dry flat ground and gated by `uGrain` | rejected: at 0.87 m tiles full strength moved 5 px > 24 in
 shot 04's ground box (1,291 > 8); at 4.5 m tiles 252 > 24 / 6,087 > 8, and the 3.0 canary only 3,632 > 24 / 57,240 > 8. `01` is exactly 0
 and `02` moves 0-12, so the term lives only on the woodland floor and never crosses the bar. Restore exact; reverted, no code commit |
@@ -795,6 +800,10 @@ placement, not shading. Reverted. |
 - **The swash is already as deep as its pixels.** Coast work keeps landing on the same spit: at the four looks the shoreline is a small islet in `04` and a
   sliver at `02`'s right edge, so reach, width and tongue amplitude only thicken the one line that is visible. That is now three coast passes (103, 126, 127) whose
   mask was thinner than the change; the remaining coast points need a beach-level look, not another ocean term.
+
+- **The sky dome is real but mostly behind the clouds.** Repainting `uZenith` red moves only 73 px > 24 in shot `01`: the cloud layer owns nearly all of the
+  upper frame, and the gaps that do show sky are near the horizon. Any sky shader term - cirrus, sun disc, gradient, rim - has to be judged against that occlusion
+  first, or it reads as a no-op. Repaint a palette uniform to test dome visibility before tuning the term.
 
 ## Current assessment
 
