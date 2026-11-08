@@ -90,6 +90,7 @@ frame time below the 20 fps floor.
 | 103 | - | canopy contact band at the beach's inland edge, tried at waterline 0.55-0.75 and 0.30-0.55 | rejected: 0 px > 24 in the coast box at every placement; a canary paints 162,042 px where `vShoreContact > 0.5`, so the visible land is a strip within ~40 m of water and its sand within ~10 m, which the pass-102 wet band already owns. The 10-18 m band only reaches forest floor under canopy, where a 0.6 multiply stays under 24 levels |
 | 104 | ocean fresnel haze 0.34 -> 0.12 | accepted: in-scene A/B 113,114 px > 24 (max 48) in shot 01's water box, repeat 0 px; near-sea mean falls (136,166,157) -> (121,159,149) and the swell structure reads where a flat milk sheet was. Horizon keeps its distance haze |
 | 105 | membrane lift on the span axis, 0.06-4.00 | accepted: in-scene A/B 42,487 px > 24 (max 175), 65,424 > 16; axis alone moved 53 px and 0.14-2.80 only 2,783, so the lift needed strength before the axis could show. Tips read as a thin lit sheet, restore 0 px |
+| 106 | — | cloud shadows: feather the discs, tear the plateau, kill glitter inside; follow-ups on the shallow wash, aerial ramp, broad sheen, chop, fresnel, sky veil and cloud base/cells | rejected: the shadow field is 0 px in all four looks. Seven discs sit at strength 0.9 over the island near z=250, while the looks frame water past z=700; a shade-mapped capture from directly above a disc saturates, so the shader is fine and the lever is simply off-camera. Every follow-up on the pale water stayed under the bar: shallow wash x0.10 max 17, aerial ramp 0.55 to 0.40 max 11, broad sheen 0.05 to 0.015 max 10, chop 0.55 to 0.30 max 15, fresnel x0.5 = 2 px > 24 (max 29) |
 | 88 | — | horizon separation: give the far sea its own cooler colour (PAL.sky.seaFar #bcd5cc) and add a cool aerosol rim to the bottom of the sky dome (uSea * 0.72 over 0.095 rad) | rejected: the ocean half moved the seam by at most 24 levels (0 px > 24, 13,352 > 16 in `01`'s dragon-free seam), and the sky rim is a no-op - p88d, with the rim pushed from 0.85/0.075 to 0.95/0.095 rad, is pixel-identical to p88c. That band is the ocean's far field, so no sky is drawn there; reverted |
 
 ## Findings
@@ -542,6 +543,11 @@ frame time below the 20 fps floor.
   read the chord, and the render looked fine; only the A/B exposed it. Change
   the axis and the strength together, then measure.
 
+- **Cloud shadows never reach the shipped frames.** `uCloudShadows` carries seven live discs at strength 0.9, their centres over the island at z=250, while every look pose frames water beyond z=700; replacing the final output with `shade` painted 0.0 across the whole sea in `01` and `03`. A top-down capture at a disc centre saturates to 1.0, so the shader works and the journal's previous "pale flat blobs" note was a misattribution.
+- **The pale sea is not a shading constant.** Shallow-crest wash, the 450 m aerial ramp, the broad specular sheen, chop brightness and a halved fresnel veil all move under 24 levels (max 29). The next water work needs a new term or geometry, not a retune of the existing ones.
+- **The visible clouds are their lit crowns.** Desaturating the HDRI veil moved 2 levels; the cloud `uShade` uniform, baseAO depth and self-shadow cells moved 12-16. At these poses the mauve base is barely on screen, so cloud colour work must target the lit branch.
+- **The frozen-frame noise floor is 53 px.** Two captures of one unchanged pose differ by 53 px > 24 (max 175) from the HUD's FPS text; any A/B under ~100 px is noise, not signal.
+
 ## Current assessment
 
 Rubric (1–5, acceptance ~4.5): terrain silhouette 3.1, vegetation structure
@@ -560,8 +566,9 @@ contact AO and atmospheric separation, not more tree parameters.
 
 ## Next
 
-1. The water's cloud shadows read as pale flat blobs in `01`/`03`; that is the
-   next visible tell now that the beach has a contact line.
+1. Water shape, not water colour: every shading constant in the sea, sky and
+   cloud layer now sits under the 24-level bar at the four look poses, so the
+   next visible move needs geometry or a new element rather than a retune.
 2. Terrain silhouette is set by the heightfield: the land is a narrow strip
    within 40 m of the sea, so only geometry or a crest at its own edge moves it.
 3. Three reference frames so scoring is against a target rather than the
