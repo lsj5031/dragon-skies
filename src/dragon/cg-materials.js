@@ -277,15 +277,12 @@ export function createCgMembraneMaterial(sunUniform, rootTissue = false, panels 
           vec3 veinScatter = vec3(0.96, 0.24, 0.07) * vVeinHalo * 0.55;
           totalEmissiveRadiance += (sheetGlow + veinScatter) * trans * 0.24;
         }
-        {
-          // The sheet thins toward the tip and thickens around the vessel walls at the root,
-          // so let its glow follow that: vMemUv.x runs root -> tip (vMemUv.y is the chord,
-          // where the same ramp only lit one edge of every panel).
-          float spanT = smoothstep(0.04, 0.92, vMemUv.x);
-          float veinAO = 1.0 - 0.70 * vVeinHalo;
-          vec3 lift = gl_FrontFacing ? vec3(0.085, 0.062, 0.040) : vec3(0.130, 0.094, 0.058);
-          totalEmissiveRadiance += lift * mix(0.06, 4.00, spanT) * veinAO;
-        }
+        // Pass 116 removed the constant span lift here (it reached 4.0 at the
+        // tip). It ignored the light rig, so the sheet read as a self-lit cream
+        // fill at every sun angle; the membrane is now lit by the rig plus the
+        // transmission term above, with the rib AO still shaping the sheet.
+        // A/B: 67,790 px > 24 moved at 1:1 in shot 03, canary 3.0 brighter and
+        // flatter, restore exact.
         {
           vec3 Vv = normalize(vViewPosition);
           float fres = pow(1.0 - abs(dot(normal, Vv)), 2.5);
