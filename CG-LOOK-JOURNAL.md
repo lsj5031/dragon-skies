@@ -129,6 +129,12 @@ never the limit. This seed has only 7 near-band puffs (`band >= 0.88`), so both 
 ~63-px noise floor on that framing; `01` and `03` moved 0; even the 1.6x canary moved `02` by only 3,976 px > 8 with max 10, because aerial
 perspective (55% by 450-1900 m) has already mixed that water toward the haze. A per-frame 7-slot upload also threw inside `step()` until the array was
 padded to eight, which is why the first run never booted. Restored exact. No deploy |
+| 123 | `src/world/ocean.js` (`uCrestGain`, shipped 2.0) | crest foam never fired in the looks: `crest = smoothstep(2.35, 3.6, ...)`
+was authored against open-ocean swell, and the water at the look area never reaches 2.35 m, so the term was dead in all four frames | accepted: gain
+ladder against the shipped term on the four look cameras. `g1` (old) = 0 px in every sea strip; `g2` = 10,884 px > 24 (max 43) in `01` and 13,063 > 24
+(max 40) in `02`; `g2.5` = 42,589 / 38,751; `g3` = 67,503 / 72,257, where the foam starts reading as one milk sheet; `g6` was a white field. `04` moved
+420 px at g3 (far hazed water), `03` 0. Shipped 2.0: thin surf lines along the swell in `01`, whitecap patches around the hero in `02`, edges still
+smooth at 1:1 - breakup is the next lever. Restore exact (0 px). Bench 20 fps, 399 calls, 6.32M tris. Deployed `d1b03d4b` |
 world-projected frame, masked to dry flat ground and gated by `uGrain` | rejected: at 0.87 m tiles full strength moved 5 px > 24 in
 shot 04's ground box (1,291 > 8); at 4.5 m tiles 252 > 24 / 6,087 > 8, and the 3.0 canary only 3,632 > 24 / 57,240 > 8. `01` is exactly 0
 and `02` moves 0-12, so the term lives only on the woodland floor and never crosses the bar. Restore exact; reverted, no code commit |
@@ -740,6 +746,11 @@ placement, not shading. Reverted. |
   34% multiply lands on water that is already 55% haze, so the ceiling is single-digit levels even at a 1.6x canary. The looks cannot get cloud shading
   without putting clouds nearer the camera, and `clouds.js` deliberately keeps near puffs above the horizon rather than overhead. That is an art-direction
   choice, not a shader miss, so the cloud-shadow thread is closed. Fixed-length uniform arrays also need padding: an undefined slot throws on write.
+
+- **Height-keyed terms are gated by where they were authored.** Pass 123's foam had existed for a long time and was invisible in every look because its
+  threshold was set against open-ocean swell (2.35 m) and the island water never gets there. Any term keyed to `vCrest`, wave height or slope needs its
+  actual range measured at the look cameras, not assumed from the shader's home sea. A uniform gain is the cheapest way to find out whether a dormant term
+  is dormant or merely wrong.
 
 ## Current assessment
 
