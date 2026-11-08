@@ -103,6 +103,31 @@ composer.setSize(innerWidth, innerHeight);
 composer.addPass(new RenderPass(scene, camera));
 composer.addPass(gradePass);
 composer.addPass(new OutputPass());
+// Pass 130: colour separation after the tone map. A channel multiply before
+// ACES compresses to a few levels (pass 129); this pass runs on display values,
+// so cool shadows and warm light can actually separate. Shipped at 1.8; 0 is inert.
+const lookPass = new ShaderPass({
+  uniforms: { tDiffuse: { value: null }, uLookSplit: { value: 1.8 } },
+  vertexShader: /* glsl */ `
+    varying vec2 vUv;
+    void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }
+  `,
+  fragmentShader: /* glsl */ `
+    uniform sampler2D tDiffuse;
+    uniform float uLookSplit;
+    varying vec2 vUv;
+    void main() {
+      vec3 c = texture2D(tDiffuse, vUv).rgb;
+      float l = dot(c, vec3(0.2126, 0.7152, 0.0722));
+      vec3 split = mix(vec3(0.90, 0.97, 1.10), vec3(1.08, 1.00, 0.94),
+        smoothstep(0.06, 0.86, l));
+      c *= mix(vec3(1.0), split, uLookSplit);
+      gl_FragColor = vec4(c, 1.0);
+    }
+  `,
+});
+composer.addPass(lookPass);
+window.__look = lookPass;
 
 // ---------------------------------------------------------------- lighting
 const sun = new THREE.DirectionalLight(new THREE.Color('#ffe2b4'), 2.85);
