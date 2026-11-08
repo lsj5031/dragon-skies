@@ -227,7 +227,7 @@ export function createCloudLayer({ count = 90, sunDir, radius = 2600, seed = 7 }
         // A cumulus body needs its shadow to carry the form: the base sits far
         // below the lit crown, not a few percent under it. The shade itself is
         // held back so a base reads mauve against this pastel sky.
-        float baseAO = smoothstep(-0.95, 0.20, p.y) * 0.40 + 0.54;
+        float baseAO = smoothstep(-0.95, 0.20, p.y) * 0.52 + 0.40;
 
         vec3 col = mix(uShade * baseAO, uMid, smoothstep(-0.06, 0.60, lit * (0.78 + 0.22 * powder)));
         col = mix(col, uLit, smoothstep(0.54, 1.02, lit));

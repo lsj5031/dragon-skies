@@ -23,8 +23,8 @@ export const PAL = {
   },
   cloud: {
     lit: '#fff6e8',
-    mid: '#f4d5ca',
-    shade: '#c4a3bc',
+    mid: '#f2d2c7',
+    shade: '#997691',
     far: '#e6d2dd',
   },
   rock: {
