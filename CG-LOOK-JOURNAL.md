@@ -97,6 +97,12 @@ frame time below the 20 fps floor.
 | 109 | — | baked ground-contact field: a 2048 px world-space mask (0.86 m per texel) splatted from every placed conifer, broadleaf and outcrop, sampled per fragment in the terrain colour; laddered at trunk footprint (1.6-4.4 m) and at crown footprint (2.2-7.4 m) | rejected: trunk footprint 0.20/0.35/0.50/0.65 moved 0 px > 24 (max 7/12/17/22; 1,677 px > 8 at 0.65), crown footprint + outcrops 0.30/0.45/0.60/0.75 moved 0/0/0/101 px > 24 (max 12/18/24/31; 11,430 px > 8 at 0.75) inside shot 04's ground box. Canary at 6.0 paints 44,421 px > 24 of the same box and restore is 0, so the field binds and the shader is live. The anchor trees project on-camera (NDC 0.245/-0.108, 0.152/-0.024, -0.035/0.009), and at 1:1 the base and 0.60 crops are indistinguishable |
 | 110 | — | outcrop foot AO: the lower half of every crag (object Y below 0.42) multiplied into `outgoingLight`, laddered 0.25-0.85 | rejected: 0 / 81 / 205 / 296 px > 24 (max 16 / 31 / 47 / 66) inside shot 04's rock box, 222-514 px > 8. The canary at 4.0 - a saturated version of the same term - paints only 507 px > 24, so every crag's visible foot in frame is under 600 px and no strength can make it a real area. At 1:1 the 0.85 crop darkens the boulder bases a few levels; the read is unchanged, because both rock families already bake a base ramp (outcrops `darkCol` 0.62 with a `u` ramp, spires `(1 - hN) * 0.35` plus the waterline `wet` lerp) |
 | 111 | `ff36afc` | grade mid-tone contrast: `uGamma` in the linear grade pass, gamma 1.20 (1.0 leaves the look untouched) | accepted: in-scene A/B on shot 04 moved 1,386,015 px > 8, 1,363,239 > 16, 419,437 > 24 and restore 0; shot 01 at 1.20 moved 1,003,998 > 8, 704,880 > 16, 174,754 > 24. The ladder is not linear: 1.06 = 155k > 8 but 329 > 24 (HUD floor), 1.12 = 1.37M > 8 and still 337 > 24, 1.20 = 419k > 24, 1.30 = 1.35M > 24. At 1:1 the sea loses its milk, canopy greens separate and the sand keeps its warmth while the cloud caps stay clean; bench 49.0 ms median, 20.4 fps headed, 396 calls, 6,317,580 tris |
+| 112 | - | cloud shadows on land: the near bank's eight discs (the sea's own field) multiplied into the terrain
+and both instanced tree materials' `outgoingLight`, laddered 0.35-2.5 | rejected: the discs sit at x -813..844,
+z -797..492 and project to NDC y 1.15-1.86 or x 2.7-4.4 at shot 04 - every one is outside the frame, so the field
+is 0 px > 8 at every strength. The unconditional full-land canary moved 250,925 px > 24 (106,181 forest, 65,836
+meadow, max 34) and restore 0, so the multiply is live on the terrain and on both tree materials; the lever is
+placement, not shading. Reverted. |
 
 ## Findings
 
@@ -610,6 +616,13 @@ frame time below the 20 fps floor.
   7,155 px of the same box. The visible ground between crowns is a few percent of the frame, so normal-led ground work needs the
   beach or a lower camera - the same area problem as passes 109-110. Also: anchored on a line inside `if (bank > 0.001)`, the same
   patch moved exactly 0, so anchor a terrain patch after the bank block's closing brace.
+
+- **Cloud shadows are off-camera on every look surface.** The eight near discs sit at x -813..844, z -797..492
+  (radii 163-269 m) while shot 04 looks south from z=800 at the coast around z=400-600: their centres project to NDC
+  y 1.15-1.86 or x 2.7-4.4, all outside the view. Pass 106 measured the same field at 0 px on the sea, so this closes
+  cloud-shadow work at the four looks for both land and water - the bank is north of the island and the cameras face
+  south. A negative-strength canary that paints the whole land moved 250,925 px > 24, so the land patch itself was
+  live; do not rebuild it, and do not expect a strength ladder to help.
 
 ## Current assessment
 
