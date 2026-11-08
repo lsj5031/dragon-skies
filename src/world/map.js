@@ -944,11 +944,49 @@ export function createMap({ quality = 'high' } = {}) {
     return merged;
   })();
 
+  // Canopy AO: two octaves of world-space value noise darken the crowns, so the
+  // forest reads as a lit volume instead of one evenly lit green cushion. It is
+  // albedo-only and low-frequency, so it survives the tone map as form.
+  const CANOPY_AO_GLSL = `
+float canopyHash(vec3 p) {
+  p = fract(p * 0.1031);
+  p += dot(p, p.yzx + 33.33);
+  return fract((p.x + p.y) * p.z);
+}
+float canopyNoise(vec3 x) {
+  vec3 i = floor(x);
+  vec3 f = fract(x);
+  f = f * f * (3.0 - 2.0 * f);
+  return mix(
+    mix(mix(canopyHash(i), canopyHash(i + vec3(1.0, 0.0, 0.0)), f.x),
+        mix(canopyHash(i + vec3(0.0, 1.0, 0.0)), canopyHash(i + vec3(1.0, 1.0, 0.0)), f.x), f.y),
+    mix(mix(canopyHash(i + vec3(0.0, 0.0, 1.0)), canopyHash(i + vec3(1.0, 0.0, 1.0)), f.x),
+        mix(canopyHash(i + vec3(0.0, 1.0, 1.0)), canopyHash(i + vec3(1.0, 1.0, 1.0)), f.x), f.y),
+    f.z);
+}`;
+
+  const addCanopyAO = (material, strength = 1.6) => {
+    const uCanopyAO = { value: strength };
+    material.onBeforeCompile = (shader) => {
+      shader.uniforms.uCanopyAO = uCanopyAO;
+      shader.vertexShader = shader.vertexShader
+        .replace('#include <common>', '#include <common>\nvarying vec3 vCanopyPos;')
+        .replace('#include <begin_vertex>', '#include <begin_vertex>\nvCanopyPos = (instanceMatrix * vec4(position, 1.0)).xyz;');
+      shader.fragmentShader = shader.fragmentShader
+        .replace('#include <common>', '#include <common>\nvarying vec3 vCanopyPos;\nuniform float uCanopyAO;\n' + CANOPY_AO_GLSL)
+        .replace('#include <color_fragment>',
+          '#include <color_fragment>\nfloat canopyM = canopyNoise(vCanopyPos * 1.2) * 0.65 + canopyNoise(vCanopyPos * 3.1) * 0.35;\ndiffuseColor.rgb *= mix(1.0, 0.60 + 0.44 * canopyM, uCanopyAO);');
+    };
+    material.customProgramCacheKey = () => 'canopyAO';
+    material.needsUpdate = true;
+  };
+
   const treeCount = quality === 'low' ? 700 : 1700;
   const trees = new THREE.InstancedMesh(treeGeo, new THREE.MeshStandardMaterial({
     vertexColors: true, roughness: 0.88, metalness: 0,
   }), treeCount);
   trees.name = 'forest';
+  addCanopyAO(trees.material);
   trees.instanceMatrix.setUsage(THREE.StaticDrawUsage);
   const m4 = new THREE.Matrix4();
   const q = new THREE.Quaternion();
@@ -1095,6 +1133,7 @@ export function createMap({ quality = 'high' } = {}) {
     vertexColors: true, roughness: 0.90, metalness: 0, flatShading: true,
   }), broadleafCount);
   broadleaf.name = 'broadleaf';
+  addCanopyAO(broadleaf.material);
   const brng = mulberry(311);
   const bEuler = new THREE.Euler();
   const blTint = new THREE.Color();
