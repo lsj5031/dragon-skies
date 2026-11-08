@@ -189,6 +189,10 @@ with two octaves of value noise at 1.2 and 3.1 cycles/m | accepted: ladder again
 1.0 moved 1,880 > 24 (max 35); 1.6 moved 55,145 > 24 (max 63) and reads at 1:1 and at the 1024 preview as lit and shaded stands instead of one green cushion, with no new hue.
 Canary 4.0 moved 200,404 > 24 (max 191); restore 0. `01` keeps a fixed 342 px artifact at every rung; `02`/`03` 0 because the canopy is out of frame. Bench 50.1 ms median,
 20 fps, 58.4 p95, 400 calls, 6319166 tris. Deployed `ccf0f755`, chunk `index-C1Cebyqg.js` |
+| 134 | `src/world/ocean.js` far-haze colour (ocean-only `uHaze`) | pass 128 left visible gaps reading as cream-on-cream at the horizon, so this pass tinted only the ocean's
+far haze cooler, leaving the sky's cream untouched | rejected: multipliers 0.92/0.97/0.98, 0.84/0.94/0.97 and 0.75/0.90/0.95 moved max 4 / 9 / 14 levels and 0 px > 24 in `01`-`03`
+(`04` changes 0 px at every rung - no water in frame). The black canary moves 96,522 / 95,095 / 95,865 px > 24, but that is the 0.12 fresnel veil acting on the whole sea, not the
+850-2600 m band: from 700 m through a 35 deg lens that band compresses into a thin strip at the horizon, so no tint of it can separate the two planes |
 world-projected frame, masked to dry flat ground and gated by `uGrain` | rejected: at 0.87 m tiles full strength moved 5 px > 24 in
 shot 04's ground box (1,291 > 8); at 4.5 m tiles 252 > 24 / 6,087 > 8, and the 3.0 canary only 3,632 > 24 / 57,240 > 8. `01` is exactly 0
 and `02` moves 0-12, so the term lives only on the woodland floor and never crosses the bar. Restore exact; reverted, no code commit |
@@ -849,6 +853,10 @@ placement, not shading. Reverted. |
 - **Canopy depth is albedo noise inside the crown, not hue between trees.** Two octaves of world-space value noise at 1.2/3.1 m, weighted 1.6x, darken crown albedo
   down to 0.36 and the roof splits into lit and shaded stands; per-instance tint (132) made confetti at the same scale. Low-frequency albedo noise survives ACES and the
   grade, so it reads as form rather than grain. At the four looks only `04` has canopy in frame.
+
+- **The far sea is a strip, not a field.** The 850-2600 m aerial band is only a few pixels tall at the look cameras, so tinting the ocean's `uHaze` by 25% moves 0 px > 24
+  (max 14) even though the black canary paints 96k - that canary is the fresnel veil over all water, not the far band. Horizon separation has to come from the sky side or
+  from the veil itself, not the ocean's far-haze colour.
 
 ## Current assessment
 
