@@ -141,6 +141,13 @@ to break each sheet into caps | rejected: two frequencies on the same contrast h
 was 11,482 > 8 / 54 > 24 (`01`) and 21,777 > 8 / 0 > 24 (`02`) - mottling only; `f16` reached 3,477 / 4,178 > 24 and 7,071 in `03`, reading as a lacy
 sheet near the hero and grain on the mid sea. `04` has no measurable foam (its residual diff is a fixed first-capture artifact). Restore was water-exact at
 both frequencies; the only residual was the changing HUD line at (14,873). Canary `f22` moved 4.6k-9.6k px, so the handle was live |
+| 125 | `src/world/ocean.js` (crest foam gated on `length(vGrad)` via `uFoamRidge`, shipped 0.015) | pass 124 proved that texture inside a broad crest mask can only
+mottle a sheet; the foam needed per-crest localization | accepted: the wave gradient is nearly zero at a crest top and steep through the face, so
+`1 - smoothstep(0, uFoamRidge, length(vGrad))` keeps foam on individual crest lines with no new noise field. Ladder against the gate off: `n06` 180 / 7,353 / 569 px
+> 24 in `01` / `02` / `03`; `n03` 6,179 / 12,027 / 11,264; `n015` 9,955 / 12,961 / 19,660; `n008` 10,886 / 13,081 / 22,958; `n004` 10,935 / 13,099 / 23,540 - the
+field is bimodal, so every width below 0.008 saturates and only the coarser rungs differ. Shipped 0.015: `02`'s white sheet resolves into bands separated by teal
+troughs, `01` stays free of the 2 m static that killed pass 124, and `03` keeps more foam than the tighter rungs. `04` no measurable foam. Restore water-exact
+(HUD line only). Canary `n004` moved 10.9k-23.5k px. Bench 20 fps / 50 ms median / 399 calls / 6.32M tris in two consecutive runs. Deployed `196fc76f` |
 world-projected frame, masked to dry flat ground and gated by `uGrain` | rejected: at 0.87 m tiles full strength moved 5 px > 24 in
 shot 04's ground box (1,291 > 8); at 4.5 m tiles 252 > 24 / 6,087 > 8, and the 3.0 canary only 3,632 > 24 / 57,240 > 8. `01` is exactly 0
 and `02` moves 0-12, so the term lives only on the woodland floor and never crosses the bar. Restore exact; reverted, no code commit |
@@ -766,10 +773,14 @@ placement, not shading. Reverted. |
 - **Capture order can fake a restore failure.** The first screenshot of a session differs from every later one by the HUD fps line (62-556 px, fixed after
   the first frame). Pass 123's restore read 0 only because the baseline was not the first capture; mask the HUD box in diffs or recapture the baseline last.
 
+- **A crest is a zero of the wave gradient.** Foam localization did not need a new field: `length(vGrad)` is bimodal - near zero on a crest top, above 0.06
+  through every wave face - so one smoothstep width selects crest lines for all six swells at once. Because it narrows an existing mask instead of adding texture,
+  it cannot alias at distance, which is exactly what pass 124's added lace did. Gate masks shrink; they do not decorate.
+
 ## Current assessment
 
 Rubric (1–5, acceptance ~4.5): terrain silhouette 3.1, vegetation structure
-3.1, ground/coast material 3.1, water 3.8, lighting/atmosphere 3.6, hero
+3.1, ground/coast material 3.1, water 3.9, lighting/atmosphere 3.6, hero
 asset 3.9 — about **4.0 overall** (pass 111 deepened the mid-tones, so the
 lighting read moved; the rest is unchanged). The cloud layer now carries the horizon
 instead of leaving a flat pastel sheet, the puffs hold lobe structure at 1:1 and split into a lit crown
