@@ -87,6 +87,7 @@ frame time below the 20 fps floor.
 | 100 | + | membrane gore shading: rib AO deepened and widened (0.70/0.20 -> 0.46/0.32) | accepted: 14,571 px > 24 in the hero wing (max 52) at exposure 0.80; each bay now falls from a bright centre into shadow at both digits, so the sheet reads as stretched between bones instead of one flat panel |
 | 101 | + | membrane span ramp: `outgoingLight` x mix(0.58, 1.0, smoothstep(0.0, 0.85, vMemUv.x)) | accepted: 11,511 px > 24 (max 40) in the hero wing; the inner third now sits in the body's shadow and the tip stays luminous, so the sheet reads thick at the root and thin at the tip. 0.44 measured 20,953 px but muddied the inner bay to a dull brown |
 | 102 | + | shore contact: the shore heightfield's alpha now packs distance-to-water (40 m linear), and sand within 2-14 m of the waterline darkens with its roughness down to 0.14 | accepted: an in-scene A/B with the contact term zeroed moves 14,962 px > 24 (max 71) in the coast box of shot 04, repeat exact, and the post-deploy capture of the same box reads 14,985 px; the sand at the edge now reads wet and sky-bright instead of pale cream, with the water's wash sitting on a dark contact line |
+| 103 | - | canopy contact band at the beach's inland edge, tried at waterline 0.55-0.75 and 0.30-0.55 | rejected: 0 px > 24 in the coast box at every placement; a canary paints 162,042 px where `vShoreContact > 0.5`, so the visible land is a strip within ~40 m of water and its sand within ~10 m, which the pass-102 wet band already owns. The 10-18 m band only reaches forest floor under canopy, where a 0.6 multiply stays under 24 levels |
 | 88 | — | horizon separation: give the far sea its own cooler colour (PAL.sky.seaFar #bcd5cc) and add a cool aerosol rim to the bottom of the sky dome (uSea * 0.72 over 0.095 rad) | rejected: the ocean half moved the seam by at most 24 levels (0 px > 24, 13,352 > 16 in `01`'s dragon-free seam), and the sky rim is a no-op - p88d, with the rim pushed from 0.85/0.075 to 0.95/0.095 rad, is pixel-identical to p88c. That band is the ocean's far field, so no sky is drawn there; reverted |
 
 ## Findings
@@ -484,6 +485,22 @@ frame time below the 20 fps floor.
   two builds that never touch the water, because the ocean's chop advances on
   real time. Only the in-scene A/B, contact on versus off in one paused scene,
   was exact.
+- **`vShoreContact` saturates across the whole coast.** Painting red wherever
+  it exceeds 0.5 covers 162,042 px of the `04` coast box: this landmass is a
+  strip within about 40 m of water, so the mask cannot separate beach from
+  forest. Any band keyed on it is either everywhere or nowhere.
+- **The beach has no room for a second band.** Waterline alpha puts the
+  visible sand within about 10 m of the water, which the pass-102 wet band
+  already owns. A canopy band at 10-18 m lands on forest floor under canopy and
+  moved 0 px > 24; at 18-28 m it is off the land entirely.
+- **A shader A/B needs an unconditional canary.** Two probes this session
+  reported `hit` while the screen still ran the old program: one injected a
+  literal backslash-n and the shader failed to compile, the other reused a
+  program cache key across variants. Three zero readings looked exactly like a
+  dead lever until an unconditional paint proved the recompile reached the
+  screen. Put the canary, a unique key per variant and the swapped line in the
+  same probe.
+
 
 
 
@@ -522,14 +539,13 @@ contact AO and atmospheric separation, not more tree parameters.
 
 ## Next
 
-1. Terrain 3.1 is now the land's outline against the sea: the headland edge is
-   one soft green-to-tan gradient with no rock or crest line.
-2. The near bank's shadows land on terrain, not on the water the shots frame
-   (pass 86). Give the ocean only the clouds over open water, or place the
-   bank where the cameras actually look.
+1. The water's cloud shadows read as pale flat blobs in `01`/`03`; that is the
+   next visible tell now that the beach has a contact line.
+2. Terrain silhouette is set by the heightfield: the land is a narrow strip
+   within 40 m of the sea, so only geometry or a crest at its own edge moves it.
 3. Three reference frames so scoring is against a target rather than the
    previous frame.
 4. The membrane's emissive lift still runs on the chord axis. Move it to
    `vMemUv.x` and measure whether the tip gains glow.
-5. Judge material edits with an in-scene A/B, print the swapped line, vary scale
-   as well as amplitude, and check the axis before trusting a dead lever.
+5. Every shader A/B carries an unconditional canary, a unique program key per
+   variant, and prints the swapped line.
