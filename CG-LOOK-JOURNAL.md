@@ -100,6 +100,13 @@ frame time below the 20 fps floor.
 | 112 | - | cloud shadows on land: the near bank's eight discs (the sea's own field) multiplied into the terrain
 | 113 | - | aerial perspective: live `scene.fog` range ladder on the land frame - 130/1500, 100/1300,
 | 114 | - | sun shadow coverage: widen the follow box from +/-170 m to 240/300/380 m (it already follows the animal
+| 115 | - | foliage transmission: a view-space backlight term (pow(dot(viewDir, sunDir), 3) x uLeafGlow x diffuseColor)
+on the conifer and broadleaf standard materials, laddered 0.25-0.8 with an unconditional 4.0 canary | rejected: 0.25 =
+21,155 px > 8 but 52 > 24; 0.5 = 95,806 > 8, 52 > 24; 0.8 = 126,874 > 8 and 18,075 > 24, but at 1:1 the trees go milky -
+every bough lifts toward the shoulder and the ice/rain/larch tints bleach before any backlight reads. Canary 4.0 =
+150,700 > 24, all white; `01` moved exactly 0 px (no foliage in frame); restore 89 > 8 / 52 > 24 = pose noise. The canary
+caught a sign bug on the first run: `vViewPosition` points to the camera, so the term measured exactly 0 until the view
+vector was negated. Reverted. |
 at z 698) | rejected: 240 = 8,029 px > 24, 300 = 8,865, 380 = 9,347 in shot `04`, all confined to the far tree band,
 and 16-96 px in `01`; at 1:1 the extra streaks are visible but the same 2048 map spread over 760 m doubles the shadow
 texel size and softens the near shadows the earlier passes tuned. Restore 37-55 px (noise floor). Reverted. |
@@ -649,6 +656,14 @@ placement, not shading. Reverted. |
   honest gate is collapsing the shadow camera to +/-1 m, which moved 108,379 px > 24 in `04` - shadows are present
   and doing real work. Widening the box to +/-380 m moved only 9,347 px > 24 and halves texel density, so the far-band
   gain is not worth the near softening: do not retune the shadow box for coverage.
+
+- **Foliage transmission has no leaf to transmit.** The conifer (1,667) and broadleaf (380) instanced meshes are merged
+  solid boughs carrying vertex colour, with no alpha cards and no leaf-scale geometry, so a facing term can only lift a
+  whole tree silhouette. At 0.8 that lift saturates the species tints to milk (126,874 px > 8) before it reads as
+  backlight, and at 0.5 it stays under the bar (52 px > 24). Keep the canopy matte; the missing vegetation points are
+  geometry (leaf cards, per-leaf normals), not shading. The canary paid for itself: with `dot(normalize(vViewPosition),
+  sunDir)` the term is identically zero because that vector points at the camera, so every variant was byte-identical
+  and only the unconditional canary exposed it.
 
 ## Current assessment
 
