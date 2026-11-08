@@ -174,6 +174,11 @@ the tone map, where it acts on display values | accepted: ladder against off. 0.
 and still 0 > 24 (max 22); 1.8 moved 375k / 500k / 287k px > 24 (max 186 / 89 / 31) and 2,368 in `04`. At 1:1 the warm light/cool shadow split separates the
 membrane from the sea and forest crowns from their shadows without losing the teal or the greens; the 1.2 rung was invisible at the 24-level bar. Restore 0-355 px
 (HUD/drift). Bench 50 ms median, 20 fps, 400 calls, 6319166 tris. Deployed `f832a4d6` |
+| 131 | `src/world/ocean.js` foam colour (`uFoam`) | the foam bands still read as milk in the 123/125 crops, so the pass tried tinting the foam
+toward the water instead of paper-white | rejected: multiplying the shipped foam linear colour by 0.92/0.985/0.97, 0.85/0.97/0.95 and 0.78/0.95/0.93 moved at most 5 / 9 / 13 levels
+and 0 px > 24 anywhere (`03` max 3 / 6 / 9, `04` 5 / 9 / 13; `01` and `02` show only their fixed capture artifact at an identical 66 / 36 px). The canary that sets
+foam to black removes the term entirely (5,608 / 16,879 / 17,040 / 7,181 px > 24), so the uniform is live - the colour just cannot move a mix that tops out at 0.55
+alpha over water. The white the eye reads as milk is the shallow band and aerial haze behind the foam, not the foam colour |
 world-projected frame, masked to dry flat ground and gated by `uGrain` | rejected: at 0.87 m tiles full strength moved 5 px > 24 in
 shot 04's ground box (1,291 > 8); at 4.5 m tiles 252 > 24 / 6,087 > 8, and the 3.0 canary only 3,632 > 24 / 57,240 > 8. `01` is exactly 0
 and `02` moves 0-12, so the term lives only on the woodland floor and never crosses the bar. Restore exact; reverted, no code commit |
@@ -822,6 +827,10 @@ placement, not shading. Reverted. |
 - **Colour separation lives after the tone map.** The same +/-10% channel factors reached at most 11 levels before ACES and 24-186 levels after `OutputPass`.
   The grade's linear stage is for power curves (pass 111's gamma), not channel gains; display-space grade belongs in a pass after `OutputPass`. The bar also
   matters: 1.2 (max 22) was invisible, 1.8 (max 186) reads at preview scale.
+
+- **The milk is not the foam colour.** Tinting the foam to 0.78 of its value moves at most 13 levels at its own pixels: the term is mixed at 0.55 alpha over
+  water, and the bright field the eye reads around it is the shallow colour plus aerial haze, which the foam never touches. Fixing the milk means moving the
+  water's shallow/haze palette or the wash alpha, not the foam tint. The canary at black is the proof the handle reaches the frame.
 
 ## Current assessment
 
