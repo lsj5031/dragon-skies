@@ -80,6 +80,7 @@ frame time below the 20 fps floor.
 | 93 | + | wing membrane contact occlusion: a soft band into each rib, scaled on the final `outgoingLight` rather than on `diffuseColor` | accepted: 6,278 px > 24 (max 212) in the hero wing and 16,969 in `03`; the sheet now darkens toward each bone, so the digits sit in the membrane instead of being drawn on it |
 | 94 | + | vascular absorption: the vein tree's wide halo now scales `outgoingLight` (x0.80) instead of tinting the albedo | accepted: 11,950 px > 24 (max 214) in the hero wing and 29,417 in `03`; the panels carry soft vessel shading, so the pattern reads as tissue under the sheet rather than ink on it |
 | 95 | - | sheen and clearcoat scaled per pixel along the rib, wet at the bone and dry at the free margin | rejected: 0 px in the hero wing. Pushing the lobes to their extremes in one paused scene moves 1 px (sheen 0 -> 1) and 62 px (clearcoat 0 -> 1), so the glaze never reaches these pixels; the waxed-paper read is the emissive sheet, not a specular lobe |
+| 96 | - | vessel-wall relief raised 0.0024 -> 0.0060 (`hideHeight`) | rejected: 16 px > 24 in the hero wing, and 5x (0.0120) reaches only 110 px. The trough each vessel sits in carries the read; the wall's own shading does not |
 | 88 | — | horizon separation: give the far sea its own cooler colour (PAL.sky.seaFar #bcd5cc) and add a cool aerosol rim to the bottom of the sky dome (uSea * 0.72 over 0.095 rad) | rejected: the ocean half moved the seam by at most 24 levels (0 px > 24, 13,352 > 16 in `01`'s dragon-free seam), and the sky rim is a no-op - p88d, with the rim pushed from 0.85/0.075 to 0.95/0.095 rad, is pixel-identical to p88c. That band is the ocean's far field, so no sky is drawn there; reverted |
 
 ## Findings
@@ -400,6 +401,17 @@ frame time below the 20 fps floor.
   membrane's program cache key and a hash of its compiled fragment shader, so
   a report that ran the previous module is visible in its own output instead
   of only in a diff that looks like a real change (pass 94).
+- **Cross-run captures carry a ~7,000 px noise floor; an in-scene A/B is exact.**
+  Two captures of identical source (p95, p96) differ by 7,148 px in the hero
+  wing, because the animal's state at `__setTime(8)` depends on how many
+  real-time frames ran before the tool took control. Swapping the shader
+  literal inside one paused scene instead: the same value twice is 0 px, so a
+  diff then measures the change and nothing else.
+- **The membrane's normal is another dead lever.** At 2.5x relief the vessel
+  walls move 16 px; at 5x, 110 px. A sub-millimetre height cannot bend a normal
+  enough at this tessellation, and the sheet's light is emissive plus
+  `outgoingLight`. Four of the six surface knobs on this material do nothing.
+
 
 
 - **Captures since pass 89 render a different environment.** Serving
@@ -440,8 +452,8 @@ contact AO and atmospheric separation, not more tree parameters.
    rubric scores.
 3. Three reference frames so scoring is against a target rather than the
    previous frame.
-4. The veins still have almost no relief: `hideHeight` peaks at 0.0024, so the
-   vessel walls never catch the sun. Raise the relief on the main branch and
-   let the normal do the work - normals are a proven lever where sheen was not.
-5. Spend the remaining membrane passes on geometry, not surface finish:
-   relief and fold shading work, glazes do not.
+4. The membrane is close to exhausted: emissive and `outgoingLight` respond,
+   albedo, sheen and relief do not. Move the next material passes to terrain
+   and vegetation, where no lever has been mapped yet.
+5. Judge every material edit with an in-scene A/B swap before spending a full
+   capture; it is exact, while two captures of one build are not.
