@@ -1399,7 +1399,7 @@ export class Dragon {
     }
 
     this._memOpts = {
-      scallop: 0.15, lagLambda: 42, sag: 0.46,
+      scallop: 0.15, lagLambda: 42, sag: 0.46, ripple: 0.40,
       cNear: C(PAL.dragon.membrane), cFar: C(PAL.dragon.membraneDeep),
       cEdge: C(PAL.dragon.membraneEdge), cDeep: C(PAL.dragon.membraneRoot),
       cVein: C(PAL.dragon.membraneVein),
