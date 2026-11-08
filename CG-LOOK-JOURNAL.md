@@ -101,6 +101,13 @@ frame time below the 20 fps floor.
 | 113 | - | aerial perspective: live `scene.fog` range ladder on the land frame - 130/1500, 100/1300,
 | 114 | - | sun shadow coverage: widen the follow box from +/-170 m to 240/300/380 m (it already follows the animal
 | 115 | - | foliage transmission: a view-space backlight term (pow(dot(viewDir, sunDir), 3) x uLeafGlow x diffuseColor)
+| 116 | `25200e3` | wing membrane: remove the constant emissive span lift (up to 4.0 at the tip) that ignored the light rig, so the
+sheet is lit by the rig plus the existing transmission term | accepted: an in-scene A/B on one compiled program moved 98,497 px > 8 /
+67,826 > 24 in shot 03 and 37,322 > 8 / 26,404 > 24 in 01, with restore exact; the 0.25 rung (tip lift 1.0) still crossed at
+40,914 > 24 but read flat at 1:1, and the 3.0 canary was brighter and flatter. The source capture matches the accepted probe
+frame exactly in 02/03. At 1:1 the sheet now has a shaded root, a cream tip and readable rib AO instead of one self-lit fill.
+bench 50.0 ms median, 20 fps headed, 399 calls, 6,319,165 tris; deployed `a7286df6`, live dragon chunk byte-identical,
+marker present and the old expression absent from the live bundle |
 on the conifer and broadleaf standard materials, laddered 0.25-0.8 with an unconditional 4.0 canary | rejected: 0.25 =
 21,155 px > 8 but 52 > 24; 0.5 = 95,806 > 8, 52 > 24; 0.8 = 126,874 > 8 and 18,075 > 24, but at 1:1 the trees go milky -
 every bough lifts toward the shoulder and the ice/rain/larch tints bleach before any backlight reads. Canary 4.0 =
@@ -665,19 +672,25 @@ placement, not shading. Reverted. |
   sunDir)` the term is identically zero because that vector points at the camera, so every variant was byte-identical
   and only the unconditional canary exposed it.
 
+- **A constant emissive term is a rig-independent fill.** Pass 116's membrane lift reached 4.0 at the tip and sat *after* the
+  transmission term, so it flattened the sheet at every sun angle; removing it moved 67,790 px > 24 in the hero crop while the
+  transmission (0.24) and rib AO underneath were already correct. Before adding another scattering term to a thin surface, check
+  whether a constant fill is masking it: the wing's flat cream read was never missing transmission, and the 0.25 rung that still
+  crossed the bar was the least visible of the ladder at 1:1.
+
 ## Current assessment
 
 Rubric (1–5, acceptance ~4.5): terrain silhouette 3.1, vegetation structure
 3.1, ground/coast material 3.0, water 3.6, lighting/atmosphere 3.6, hero
-asset 3.8 — about **4.0 overall** (pass 111 deepened the mid-tones, so the
+asset 3.9 — about **4.0 overall** (pass 111 deepened the mid-tones, so the
 lighting read moved; the rest is unchanged). The cloud layer now carries the horizon
 instead of leaving a flat pastel sheet, the puffs hold lobe structure at 1:1 and split into a lit crown
 over a shadowed base,
 their bases thicken into the haze, and the sea under the near bank takes a
 soft cool shadow, the beach above the tide carries damp sheets, and the
 waterline carries a soft surf band instead of a hairline cut, and the wing
-membrane now ramps from a pale root to an amber tip instead of one white
-sheet; the shadow
+membrane is now lit by the rig with a shaded root and a cream tip instead of
+one self-lit sheet; the shadow
 edge is still a smooth ellipse with no dapple. Within the flat-shaded vertex-colour direction the
 realistic ceiling is ~3.6–3.8; the missing points are global materials and atmospheric
 separation, plus a low enough camera for contact AO (measured closed at the four
