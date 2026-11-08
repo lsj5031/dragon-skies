@@ -72,6 +72,7 @@ frame time below the 20 fps floor.
 | 84 | `2bcafe0` | shoreline surf: widen the ocean wash to a 3-22 m band and let a slow tongue field (0.045 fbm, reach +/-5 m) cut into it | accepted: 360 / 657 / 1,262 px > 24/16/8 in `04`'s west shore and 456 / 962 / 1,895 in the east, 0 in the offshore water; the waterline reads as surf instead of a one-pixel cut; bench 23.7 fps, 396 calls, 6,317,580 tris |
 | 85 | — | along-shore surf: gate the band's width with a 55 m field (0.48-1.03x, then 0.72-1.34x), dim and pull in the gated stretches, then try a 1.3-3.5 m bright lip at 0.62-0.92 mix | rejected: the 0.72-1.34x gate moved 0 px > 24; the 0.48-1.03x gate scored 366 px > 24 (max 43) only by thinning the east band (mean pale width 1.49 to 1.07 px); the lip drained a sampled edge column from (203,212,209) to (155,189,181). All three read as less surf, not as tongues; reverted to pass 84 |
 | 86 | — | cloud-shadow dapple: bake the near bank's footprint into a 512 px mask (14 lobes per puff, three clusters, mean 25/255) and gate the water shade by it (floor 0.45), then raise strength 0.9 to 2.4 and the footprint 0.95x to 1.5x | rejected: the bake works and binds (in-page bounds 2253x1879 m, mean 25, 512 px), but the shadow itself only reaches the framed water at 10-17 levels - 0 px > 24 at every tuning, and 86,711 px > 8 at most. The seven shadow centres sit over the beach and shallows, so the ocean sees the skirt of each ellipse and never its core; reverted |
+| 87 | `9666d3b` | cloud form: deepen the cloud shade (#c4a3bc to #997691) and widen the base AO ramp (0.54-0.94 to 0.40-0.92) so each puff separates into a lit crown and a shadowed base | accepted: 62,745 / 131,261 / 60,112 px > 24 (max 35-36) in the cloud band of `01`/`02`/`03`, `04` at 608 px (dragon pose noise only). The puffs now carry crown highlights and shadow cells instead of one mauve smear; the heavier #8d6a84 tuning (138,695 px, max 44) was rejected on look as a storm mass against the pastel sky. Bench 24.1 fps, 41.5 ms median, 55.8 ms p95, 396 calls, 6,317,580 tris |
 
 ## Findings
 
@@ -325,12 +326,22 @@ frame time below the 20 fps floor.
   sampled in the page), but modulating a 10-17 level effect cannot cross a
   24 level bar. Place and strengthen the shadow before giving it structure.
 
+- **The cloud body is the shade term, not the mid.** Most cloud fragments
+  resolve with low `lit`, so `mix(uShade * baseAO, uMid, ...)` leaves the
+  shade dominant: moving `mid` by 20 levels changed the sky 0 px > 24, while
+  the same amount of work on `shade` moved 62k-131k. Tune the shade.
+- **Tone mapping compresses the sky about 2:1.** #b08caa with AO 0.50 peaked
+  at 16 levels, #a5829d/0.44 at 27, #997691/0.40 at 35, #8d6a84/0.36 at 44.
+  The last crosses the bar hardest but turns pastel cumulus into storm mass,
+  so the accepted point is the one that keeps the key, not the biggest delta.
+
 ## Current assessment
 
 Rubric (1–5, acceptance ~4.5): terrain silhouette 3.0, vegetation structure
-3.1, ground/coast material 2.9, water 3.4, lighting/atmosphere 3.2, hero
+3.1, ground/coast material 2.9, water 3.4, lighting/atmosphere 3.4, hero
 asset 3.0 — about **3.5 overall**. The cloud layer now carries the horizon
-instead of leaving a flat pastel sheet, the puffs hold lobe structure at 1:1,
+instead of leaving a flat pastel sheet, the puffs hold lobe structure at 1:1 and split into a lit crown
+over a shadowed base,
 their bases thicken into the haze, and the sea under the near bank takes a
 soft cool shadow, the beach above the tide carries damp sheets, and the
 waterline carries a soft surf band instead of a hairline cut; the shadow
@@ -340,11 +351,10 @@ contact AO and atmospheric separation, not more tree parameters.
 
 ## Next
 
-1. Three reference frames so scoring is against a target rather than the
+1. The near bank's shadows land on terrain, not on the water the shots frame
+   (pass 86). Give the ocean only the clouds over open water, or place the
+   bank where the cameras actually look.
+2. The strip between the bank's base and the sea is still one flat cream band;
+   separate the water haze from the sky haze there.
+3. Three reference frames so scoring is against a target rather than the
    previous frame.
-2. If the shadow is to dapple, bake the near bank's alpha into a small mask
-   texture for the ocean to sample; water-space noise is too far from the
-   cloud to carry its lobes.
-3. The near bank's shadows land on terrain, not on the water the shots frame.
-   Give the ocean only the clouds that sit over open water, or drop the water
-   shadow until the clouds are placed where the camera actually looks.
