@@ -193,6 +193,10 @@ Canary 4.0 moved 200,404 > 24 (max 191); restore 0. `01` keeps a fixed 342 px ar
 far haze cooler, leaving the sky's cream untouched | rejected: multipliers 0.92/0.97/0.98, 0.84/0.94/0.97 and 0.75/0.90/0.95 moved max 4 / 9 / 14 levels and 0 px > 24 in `01`-`03`
 (`04` changes 0 px at every rung - no water in frame). The black canary moves 96,522 / 95,095 / 95,865 px > 24, but that is the 0.12 fresnel veil acting on the whole sea, not the
 850-2600 m band: from 700 m through a 35 deg lens that band compresses into a thin strip at the horizon, so no tint of it can separate the two planes |
+| 135 | `src/world/sky.js` horizon colour (`uHorizon`) | pass 134 showed the ocean side cannot part the horizon, so this pass tinted only the sky's own horizon haze
+(the `smoothstep(-0.12, 0.012, h)` band) | rejected: multipliers 0.94/0.96/0.99, 0.86/0.91/0.96 and 0.75/0.84/0.92 moved max 2 / 4 / 10 levels and 0 px > 24 in `01`-`03`
+(the 66 / 36 px in `01`/`02` are the fixed capture artifact, identical at restore; `04` sees no sky). The black canary moves 162,245 / 115,324 / 115,604 px > 24, so the uniform
+binds - but the dome above the horizon is cloud, and the haze band is a thin strip, so the visible sky has almost no horizon colour on screen |
 world-projected frame, masked to dry flat ground and gated by `uGrain` | rejected: at 0.87 m tiles full strength moved 5 px > 24 in
 shot 04's ground box (1,291 > 8); at 4.5 m tiles 252 > 24 / 6,087 > 8, and the 3.0 canary only 3,632 > 24 / 57,240 > 8. `01` is exactly 0
 and `02` moves 0-12, so the term lives only on the woodland floor and never crosses the bar. Restore exact; reverted, no code commit |
@@ -857,6 +861,10 @@ placement, not shading. Reverted. |
 - **The far sea is a strip, not a field.** The 850-2600 m aerial band is only a few pixels tall at the look cameras, so tinting the ocean's `uHaze` by 25% moves 0 px > 24
   (max 14) even though the black canary paints 96k - that canary is the fresnel veil over all water, not the far band. Horizon separation has to come from the sky side or
   from the veil itself, not the ocean's far-haze colour.
+
+- **The horizon has no surface left to paint.** Ocean far haze (134) and sky horizon colour (135) both bind - their black canaries move 96k-162k px - yet neither moves 24 levels
+  at a 0.75 tint. From 700 m the far sea is a strip and the dome above it is cloud, so the horizon line is not a paintable band at these cameras. Separation needs a new element
+  (a drawn mist layer or a post effect), not another colour on the existing planes.
 
 ## Current assessment
 
