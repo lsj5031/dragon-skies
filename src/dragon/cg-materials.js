@@ -261,7 +261,7 @@ export function createCgMembraneMaterial(sunUniform, rootTissue = false, panels 
       )
       .replace(
         '#include <opaque_fragment>',
-        'outgoingLight *= vRibAO;\n#include <opaque_fragment>'
+        'outgoingLight *= vRibAO * mix(1.0, 0.80, vVeinHalo);\n#include <opaque_fragment>'
       )
       .replace(
         '#include <emissivemap_fragment>',
