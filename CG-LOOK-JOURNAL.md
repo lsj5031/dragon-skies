@@ -104,6 +104,12 @@ frame time below the 20 fps floor.
 | 116 | `25200e3` | wing membrane: remove the constant emissive span lift (up to 4.0 at the tip) that ignored the light rig, so the
 | 117 | `0eb1e2c` | sea chop: stretch the surface chop field across the dominant swell axis only (`uSeaStretch`; 1.0 leaves the
 | 118 | — | ground grain: a metre-scale sample of the CC0 normal map already bound to the terrain, in its own
+| 119 | `3033a83` | ground grain in albedo: the CC0 map already bound to the terrain sampled at 4.5 m tiles and multiplied
+into `diffuseColor`, masked to dry flat ground and gated by `uGrain` | accepted: colour survives the mip that flattened the pass-118
+normal, but the first amplitude was too weak - 0.5 and 1.0 moved 0 px > 24 (22,848 > 8 at full). The 2.5 rung (±52% albedo) moved 333,902 px > 8 /
+12,308 > 24 (max 33) in shot 04's ground box and read as soil/grass mottling at 1:1 and full frame, so that rung is now the 1.0 default
+(0.42 -> 1.05). `01` stays exactly 0 and `02` moves 8,762 > 8 / 2 > 24. Restore exact. bench 50 ms median, 20 fps headed, 399 calls, 6319165 tris;
+deployed `7b3150d3-0984-48b6-b604-57750b9392c1`, live chunk byte-identical |
 world-projected frame, masked to dry flat ground and gated by `uGrain` | rejected: at 0.87 m tiles full strength moved 5 px > 24 in
 shot 04's ground box (1,291 > 8); at 4.5 m tiles 252 > 24 / 6,087 > 8, and the 3.0 canary only 3,632 > 24 / 57,240 > 8. `01` is exactly 0
 and `02` moves 0-12, so the term lives only on the woodland floor and never crosses the bar. Restore exact; reverted, no code commit |
@@ -697,16 +703,20 @@ placement, not shading. Reverted. |
   tiles at full strength moved only 252 px > 24. Ground micro-relief is the wrong lever for these frames: if the floor needs 1:1 texture
   it must come from albedo (colour survives mips better than normals) or from props/geometry, not another normal sample.
 
+- **Albedo survives the mip; normals do not.** Pass 118's normal grain died at 150 m because a 1k map mips to flat, and pass 119's albedo
+  grain at the same 4.5 m tiles lived - but only at ±52%, because diffuse colour is multiplied before lighting and tone mapping, so ±21% linear
+  shifted the final pixel by at most 11 levels. Match the amplitude to the linear-to-display curve, not to the texture contrast you expect to see.
+
 ## Current assessment
 
 Rubric (1–5, acceptance ~4.5): terrain silhouette 3.1, vegetation structure
-3.1, ground/coast material 3.0, water 3.7, lighting/atmosphere 3.6, hero
+3.1, ground/coast material 3.1, water 3.7, lighting/atmosphere 3.6, hero
 asset 3.9 — about **4.0 overall** (pass 111 deepened the mid-tones, so the
 lighting read moved; the rest is unchanged). The cloud layer now carries the horizon
 instead of leaving a flat pastel sheet, the puffs hold lobe structure at 1:1 and split into a lit crown
 over a shadowed base,
 their bases thicken into the haze, and the sea under the near bank takes a
-soft cool shadow, its chop now stretches across the wind into streaks instead of round blobs, the beach above the tide carries damp sheets, and the
+soft cool shadow, its chop now stretches across the wind into streaks instead of round blobs, and the dry floor carries soil/grass mottling at 1:1, the beach above the tide carries damp sheets, and the
 waterline carries a soft surf band instead of a hairline cut, and the wing
 membrane is now lit by the rig with a shaded root and a cream tip instead of
 one self-lit sheet; the shadow
