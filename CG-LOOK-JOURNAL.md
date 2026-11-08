@@ -89,6 +89,7 @@ frame time below the 20 fps floor.
 | 102 | + | shore contact: the shore heightfield's alpha now packs distance-to-water (40 m linear), and sand within 2-14 m of the waterline darkens with its roughness down to 0.14 | accepted: an in-scene A/B with the contact term zeroed moves 14,962 px > 24 (max 71) in the coast box of shot 04, repeat exact, and the post-deploy capture of the same box reads 14,985 px; the sand at the edge now reads wet and sky-bright instead of pale cream, with the water's wash sitting on a dark contact line |
 | 103 | - | canopy contact band at the beach's inland edge, tried at waterline 0.55-0.75 and 0.30-0.55 | rejected: 0 px > 24 in the coast box at every placement; a canary paints 162,042 px where `vShoreContact > 0.5`, so the visible land is a strip within ~40 m of water and its sand within ~10 m, which the pass-102 wet band already owns. The 10-18 m band only reaches forest floor under canopy, where a 0.6 multiply stays under 24 levels |
 | 104 | ocean fresnel haze 0.34 -> 0.12 | accepted: in-scene A/B 113,114 px > 24 (max 48) in shot 01's water box, repeat 0 px; near-sea mean falls (136,166,157) -> (121,159,149) and the swell structure reads where a flat milk sheet was. Horizon keeps its distance haze |
+| 105 | membrane lift on the span axis, 0.06-4.00 | accepted: in-scene A/B 42,487 px > 24 (max 175), 65,424 > 16; axis alone moved 53 px and 0.14-2.80 only 2,783, so the lift needed strength before the axis could show. Tips read as a thin lit sheet, restore 0 px |
 | 88 | — | horizon separation: give the far sea its own cooler colour (PAL.sky.seaFar #bcd5cc) and add a cool aerosol rim to the bottom of the sky dome (uSea * 0.72 over 0.095 rad) | rejected: the ocean half moved the seam by at most 24 levels (0 px > 24, 13,352 > 16 in `01`'s dragon-free seam), and the sky rim is a no-op - p88d, with the rim pushed from 0.85/0.075 to 0.95/0.095 rad, is pixel-identical to p88c. That band is the ocean's far field, so no sky is drawn there; reverted |
 
 ## Findings
@@ -522,11 +523,30 @@ frame time below the 20 fps floor.
   past the bar by colour alone. It needs a distance ramp or a bright rim line
   inside the water shader.
 
+- **The sea's colour is set by the fresnel haze, not the palette.** `vCrest`
+  sits near 5, which pins
+  `mix(uDeep, uMid, smoothstep(-2.10, 0.55, crestMod))` at 1, so `uDeep` never
+  reaches the screen: x0.66 moved 63 px > 24. `uMid` x0.82 peaked at 25 levels.
+  Cutting the haze from 0.34 to 0.12 moved 113,114 px: the pale veil, not the
+  water colour, was flattening the sea.
+- **Water needs the in-scene A/B too, for the same reason as terrain.** The
+  chop scrolls on `uTime`, so two captures of one build differ wherever the sea
+  is in frame. Its four-shot frames are for the journal, never the measurement.
+
+- **The membrane's emissive lift is weak per unit.** Moving the ramp to the
+  span axis at its old 0.30-1.60 range moved 53 px; at 0.14-2.80 it moved
+  2,783 (specks along the ribs); only at 0.06-4.00 did it reach 42,487. `lift`
+  is 0.085-0.130 linear under `sheetGlow * trans * 0.24`, so tone mapping keeps
+  swallowing small changes.
+- **A wrong-axis ramp can ship invisible.** The comment said span, the code
+  read the chord, and the render looked fine; only the A/B exposed it. Change
+  the axis and the strength together, then measure.
+
 ## Current assessment
 
 Rubric (1–5, acceptance ~4.5): terrain silhouette 3.1, vegetation structure
 3.1, ground/coast material 3.0, water 3.5, lighting/atmosphere 3.4, hero
-asset 3.7 — about **3.9 overall**. The cloud layer now carries the horizon
+asset 3.8 — about **3.9 overall**. The cloud layer now carries the horizon
 instead of leaving a flat pastel sheet, the puffs hold lobe structure at 1:1 and split into a lit crown
 over a shadowed base,
 their bases thicken into the haze, and the sea under the near bank takes a
@@ -546,17 +566,5 @@ contact AO and atmospheric separation, not more tree parameters.
    within 40 m of the sea, so only geometry or a crest at its own edge moves it.
 3. Three reference frames so scoring is against a target rather than the
    previous frame.
-4. The membrane's emissive lift still runs on the chord axis. Move it to
-   `vMemUv.x` and measure whether the tip gains glow.
-5. Every shader A/B carries an unconditional canary, a unique program key per
+4. Every shader A/B carries an unconditional canary, a unique program key per
    variant, and prints the swapped line.
-- **The sea's colour is set by the fresnel haze, not the palette.** `vCrest`
-  sits near 5, which pins
-  `mix(uDeep, uMid, smoothstep(-2.10, 0.55, crestMod))` at 1, so `uDeep` never
-  reaches the screen: x0.66 moved 63 px > 24. `uMid` x0.82 peaked at 25 levels.
-  Cutting the haze from 0.34 to 0.12 moved 113,114 px: the pale veil, not the
-  water colour, was flattening the sea.
-- **Water needs the in-scene A/B too, for the same reason as terrain.** The
-  chop scrolls on `uTime`, so two captures of one build differ wherever the sea
-  is in frame. Its four-shot frames are for the journal, never the measurement.
-
