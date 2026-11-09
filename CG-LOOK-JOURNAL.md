@@ -218,6 +218,9 @@ Bench 50 ms median, 20 fps, 58.3 p95, 401 calls, 6319358 tris. Deployed `0dff638
 colour and held coverage and strength fixed | rejected: no rung is decisive. Neutral-warm `vec3(0.42, 0.40, 0.34)` moved 2,349 px > 24 in `04` (max 32), cool grey `vec3(0.38, 0.42, 0.40)` moved 6,646
 (max 38) but reads as grey-green and dulls the sand, neutral dark `vec3(0.30, 0.30, 0.28)` moved 137; canary black moved 10,620 (max 57), so the swap was live. `01` 55 px, `02` max 22, `03` 0;
 restore 0. At 1:1 the smear survives every rung because the tint is only a 0.30 mix - the mud read is the drift's coverage, not its hue |
+| 141 | `src/world/map.js` beach damp-drift strength (runtime A/B only, no source change) | 140's finding said the mud read is coverage, so this pass weakened the drift mix constant in `damp * beachMask * 0.30`
+while holding tint and mask fixed | rejected: weakening is a no-op at the bar. 0.20 / 0.12 / 0.06 moved 0 / 0 / 147 px > 24 in `04` (max 13 / 23 / 32), canary 1.00 moved 14,869 (max 58);
+`01` 53-55 px, `02` max 6, `03` 0; restore 0. At 1:1 the smear does not change at all, which disproves 139: the brown band is not `beachMask` |
 world-projected frame, masked to dry flat ground and gated by `uGrain` | rejected: at 0.87 m tiles full strength moved 5 px > 24 in
 shot 04's ground box (1,291 > 8); at 4.5 m tiles 252 > 24 / 6,087 > 8, and the 3.0 canary only 3,632 > 24 / 57,240 > 8. `01` is exactly 0
 and `02` moves 0-12, so the term lives only on the woodland floor and never crosses the bar. Restore exact; reverted, no code commit |
@@ -903,6 +906,9 @@ placement, not shading. Reverted. |
 
 - **The beach mud is coverage, not hue (140).** Recolouring the damp drift only moves 2-7k px > 24 and the smear survives; cooling it turns sand grey-green. The next pass should cut the drift's
   coverage or strength (`damp * beachMask * 0.30`), not its colour.
+
+- **The damp drift is not the beach mud (141).** Weakening `beachMask`'s drift to 0.06 moves 147 px > 24 and the smear survives unchanged, so 139's guess was wrong. The brown band above the
+  sand is the terrain's sand-to-grass vertex-colour blend on the slope, not the shader drift. Read that colour ramp next rather than re-tuning beachMask.
 
 ## Current assessment
 
