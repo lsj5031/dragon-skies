@@ -206,7 +206,7 @@ export function createCgMembraneMaterial(sunUniform, rootTissue = false, panels 
     emissive: C('#fff1dc'),
     emissiveIntensity: 0.02,
   });
-  m.customProgramCacheKey = () => `dragon-cg-membrane-v7-${rootTissue}-${panels}`;
+  m.customProgramCacheKey = () => `dragon-cg-membrane-v8-${rootTissue}-${panels}`;
   m.onBeforeCompile = (sh) => {
     sh.uniforms.uSunDir = sunUniform;
     sh.vertexShader = 'varying vec2 vMemUv;\nvarying vec3 vMemPos;\n' + sh.vertexShader.replace(
@@ -261,6 +261,12 @@ export function createCgMembraneMaterial(sunUniform, rootTissue = false, panels 
           float panelU = fract(uvM.x * ${panels.toFixed(1)});
           float ribDist = min(panelU, 1.0 - panelU);
           vRibAO = mix(0.46, 1.0, smoothstep(0.0, 0.32, ribDist));
+
+          // Pass 152: span ramps alone left the wing one flat tan fill. Deepen
+          // the leading edge and let the trailing edge stay pale, so each bay
+          // reads as a membrane stretched between the bones.
+          float chordT = smoothstep(0.05, 0.95, clamp(uvM.y, 0.0, 1.0));
+          diffuseColor.rgb *= mix(vec3(0.70, 0.52, 0.40), vec3(1.10, 1.05, 0.99), chordT);
         }`
       )
       .replace(
