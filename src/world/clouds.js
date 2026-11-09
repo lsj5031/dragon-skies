@@ -133,6 +133,7 @@ export function createCloudLayer({ count = 90, sunDir, radius = 2600, seed = 7 }
     uShade: { value: new THREE.Vector3(...shade) },
     uSunDir: { value: sunDir.clone().normalize() },
     uOpacity: { value: 1.0 },
+    uWob: { value: 0.28 },
   };
 
   const mat = new THREE.ShaderMaterial({
@@ -187,6 +188,7 @@ export function createCloudLayer({ count = 90, sunDir, radius = 2600, seed = 7 }
       varying float vFade;
       uniform vec3 uLit, uMid, uShade, uSunDir;
       uniform float uOpacity;
+      uniform float uWob;
       ${FBM}
 
       void main() {
@@ -194,6 +196,13 @@ export function createCloudLayer({ count = 90, sunDir, radius = 2600, seed = 7 }
         float r2 = dot(p, p);
         // squash a little vertically for a cumulus base
         p.y *= 1.0 + 0.18 * smoothstep(-0.2, 0.6, p.y);
+        // Pass 155: the alpha was clipped by the quad's inscribed circle, so a
+        // 600-1250 m horizon sprite read as a clean geometric ellipse. Warp the
+        // silhouette radius with two seeded angular lobes, so the contour follows
+        // the billows; 0.18 is still an ellipse at 1:1, 0.28 breaks it, 1.2 starfishes.
+        float wobAng = atan(p.y, p.x);
+        float wob = uWob * (0.55 * sin(wobAng * 3.0 + vSeed * 6.3) + 0.45 * sin(wobAng * 5.0 - vSeed * 4.1));
+        r2 *= 1.0 + wob;
         if (r2 > 1.0) discard;
         float z = sqrt(max(0.0, 1.0 - r2));
         vec3 nrm = normalize(vec3(p * 0.85, z * 1.25));
