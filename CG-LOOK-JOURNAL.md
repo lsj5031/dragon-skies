@@ -214,6 +214,10 @@ Deployed `28591dad`, `index-WkoNqaC0.js` + `dragon-o1Mifnbk.js` |
 inland | accepted: ladder against 2.0-14.0 m. 1.5-7.0 / 1.5-10.0 / 1.0-4.5 / canary 0.5-40.0 m moved 11,749 / 696 / 23,690 / 10,336 px > 24 in `04`, 1 / 0 / 212 / 336 in `02`,
 55 px in `01`, 0 in `03`; restore 0. At 1:1 the brown wash retreats and more dry sand shows above the waterline; 1.0-4.5 m leaves too little wet sand and 1.5-10.0 m is still the old smear.
 Bench 50 ms median, 20 fps, 58.3 p95, 401 calls, 6319358 tris. Deployed `0dff6387`, `index-Cg0rMVad.js` + `index-Cg0rMVad.js` |
+| 140 | `src/world/map.js` beach damp-drift tint (runtime A/B only, no source change) | 139's finding said the brown smear came from `beachMask`'s `vec3(0.30, 0.23, 0.09)` drift, so this pass replaced that
+colour and held coverage and strength fixed | rejected: no rung is decisive. Neutral-warm `vec3(0.42, 0.40, 0.34)` moved 2,349 px > 24 in `04` (max 32), cool grey `vec3(0.38, 0.42, 0.40)` moved 6,646
+(max 38) but reads as grey-green and dulls the sand, neutral dark `vec3(0.30, 0.30, 0.28)` moved 137; canary black moved 10,620 (max 57), so the swap was live. `01` 55 px, `02` max 22, `03` 0;
+restore 0. At 1:1 the smear survives every rung because the tint is only a 0.30 mix - the mud read is the drift's coverage, not its hue |
 world-projected frame, masked to dry flat ground and gated by `uGrain` | rejected: at 0.87 m tiles full strength moved 5 px > 24 in
 shot 04's ground box (1,291 > 8); at 4.5 m tiles 252 > 24 / 6,087 > 8, and the 3.0 canary only 3,632 > 24 / 57,240 > 8. `01` is exactly 0
 and `02` moves 0-12, so the term lives only on the woodland floor and never crosses the bar. Restore exact; reverted, no code commit |
@@ -896,6 +900,9 @@ placement, not shading. Reverted. |
 
 - **The mud on the beach is the damp-drift band, not the contact band.** Tightening `contactWet` to 7 m exposes more dry sand and cleans the waterline, but the brown smear above it
   survives because it comes from `beachMask`'s 0.30 brown drift (`vec3(0.30, 0.23, 0.09)`). Attack that tint next; the contact band is now sized correctly.
+
+- **The beach mud is coverage, not hue (140).** Recolouring the damp drift only moves 2-7k px > 24 and the smear survives; cooling it turns sand grey-green. The next pass should cut the drift's
+  coverage or strength (`damp * beachMask * 0.30`), not its colour.
 
 ## Current assessment
 
