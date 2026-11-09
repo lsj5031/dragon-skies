@@ -238,6 +238,10 @@ canary 1.00 reached only max 19; `04` 0, `01` 310 px (first-frame artifact); res
 | 146 | `src/world/sky.js` HDRI veil strength (runtime A/B only, no source change) | 03's mauve cloud blobs looked like the HDRI veil modulating the upper sky, so this pass dialled the veil
 strength at the dome | rejected: the veil is inert in these frames. 0.32 / 0.18 / 0.06 moved 0 / 0 / 0 px > 24 in `02` (max 2 / 3 / 4) and `03` (max 1 / 1 / 2), canary 1.50 max 7; `04` 0,
 `01` 331-338 px (first-frame artifact); restore 0. The blobs are not on the sky dome | not deployed |
+| 147 | `src/world/clouds.js` cloud density contrast 1.35 → 0.90 (fills the internal alpha holes) | the overhead puffs showed cream sky through their lobes and a knife-edge
+silhouette, so the density field was compressed toward its mean instead of steepened | accepted: 1.10 / 0.90 / 0.70 moved 2,335 / 7,590 / 15,952 px > 24 in `01`, 2,288 / 11,181 / 20,787 in `02`,
+1,990 / 5,559 / 9,533 in `03`; canary 2.40 12,607 / 16,744 / 8,645 (more perforated); `04` 0; restore 0. 0.70 melts the puffs together, 0.90 fills the holes and keeps the
+lobes separate; visible at 900 px preview | deployed; bench 20.0 fps / 50.1 ms median, 401 calls, 6,319,358 tris |
 world-projected frame, masked to dry flat ground and gated by `uGrain` | rejected: at 0.87 m tiles full strength moved 5 px > 24 in
 shot 04's ground box (1,291 > 8); at 4.5 m tiles 252 > 24 / 6,087 > 8, and the 3.0 canary only 3,632 > 24 / 57,240 > 8. `01` is exactly 0
 and `02` moves 0-12, so the term lives only on the woodland floor and never crosses the bar. Restore exact; reverted, no code commit |
