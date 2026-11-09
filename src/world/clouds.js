@@ -207,7 +207,12 @@ export function createCloudLayer({ count = 90, sunDir, radius = 2600, seed = 7 }
         float lobes = smoothstep(0.34, 0.66, fbm(q * 3.1 + d * 1.35));
         float micro = fbm(q * 9.2 - vec3(lobes * 1.1));
         float density = d * 0.54 + lobes * 0.38 + micro * 0.22;
-        density = (density - 0.57) * 1.35 + 0.57;
+        // Pass 147: 1.35 steepened the lobe field until the alpha holes inside
+        // each puff read as cream camouflage patches against the mauve shade.
+        // 0.90 fills those holes and rounds the silhouette while the lobes stay
+        // separate (A/B: 7.6k px > 24 in 01, 11.2k in 02, 5.6k in 03; 0.70
+        // melts the puffs together; canary 2.40 more perforated).
+        density = (density - 0.57) * 0.90 + 0.57;
         density += 0.30 * smoothstep(0.30, 0.95, -p.y);      // condensation base
         density -= 0.28 * smoothstep(0.18, 0.96, p.y);       // billow crown
 
