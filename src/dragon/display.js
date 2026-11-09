@@ -12,8 +12,27 @@ export function createDragonDisplay({dragon,scene,collision,sources,terrain=null
   collision.assetsReady.then(()=>{ready=true;});
   const collect=root=>{const a=[];root.traverse(o=>a.push(o));return a;};
   const bytes=g=>Object.values(g.attributes).reduce((n,a)=>n+a.array.byteLength,0)+(g.index?.array.byteLength??0);
+  // Certification runs three times per fixed step (gate, commit gate, commit).
+  // The result is provably current for that step, so reuse it while every
+  // node transform is unchanged; step() clears the cache, so nothing is ever
+  // carried across a fixed step and the admission result is identical to the
+  // uncached path.
+  let inspectKey=null,inspectValue=null;
+  function poseKey(){
+    const parts=[];
+    const walk=o=>{const m=o.matrixWorld.elements;
+      for(let i=0;i<16;i++)parts.push(m[i]);
+      for(const c of o.children)walk(c);};
+    walk(d.group);return parts.join(',');
+  }
   function inspect(){
     d.group.updateMatrixWorld(true);
+    const key=poseKey();
+    if(key===inspectKey)return inspectValue;
+    inspectKey=key;inspectValue=inspectUncached();
+    return inspectValue;
+  }
+  function inspectUncached(){
     const nodes=collect(d.group),box=new THREE.Box3(),v=new THREE.Vector3(),meshBounds=[];let scale=1,total=0;
     if(nodes.length>256)return null;
     const unique=new Set();
@@ -190,6 +209,7 @@ export function createDragonDisplay({dragon,scene,collision,sources,terrain=null
   return {
     step(dt){
       if(failed)return false;
+      inspectKey=null;
       collision.beginStep(f);
       try{
         dragon.update(dt);

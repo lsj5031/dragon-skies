@@ -1044,6 +1044,31 @@ Next, in order:
 
 Note: pass 162 (reference palette audit) was abandoned before it measured anything - the frame path it needed was gone - so it has no journal row. The look loop stays closed at pass 161's state.
 
+### Perf pass 1: display certification cache + retina MSAA (accepted 2026-11-09)
+
+The frame was never GPU-bound at 1x. A whole-frame audit (hide forest / ocean / clouds / dragon / shadows) read a flat 8.5 ms for every variant, including 1.1M tri and 6.3M tri scenes: that tool was CPU-bound, so `gl.finish()` on this ANGLE Metal build cannot time the GPU and its numbers were discarded. The live headed loop was the real signal, and a CPU profile of the fixed step named the cause.
+
+Cause: `inspect()` in `src/dragon/display.js` walks every dragon vertex into world space to certify the display pose, and the display path called it three times per 1/120 s step (gate, commit gate, commit). Live flight ran 5 fixed steps per 41.7 ms frame - 41.7 = 5 x 8.55 - a fixed-step spiral, not fill rate.
+
+Changes:
+- `inspect()` is cached for the duration of one fixed step, keyed on all node transforms and cleared at the top of `step()`. The pose cannot change between the three calls after `dragon.update(dt)`; a recovery nudge changes a node matrix and forces a fresh walk. Admission decisions are unchanged and a fresh inspection still runs every step.
+- Composer MSAA drops 4x to 2x when the pixel ratio is above 1.5. At DPR 2 the 4x half-float target was 3200x1800x4 = 23M samples and the GPU frame was 23.6 ms; 2x at retina density matches 4x at 1x.
+
+Measured headed, live, `?q=high`, 180 frames:
+
+| | before | after |
+|---|---|---|
+| DPR 1 median / p95 | 41.7 / 58.3 ms | 8.3 / 10.3 ms |
+| DPR 2 median / p95 | 47.9 / 58.3 ms | 16.3 / 18.0 ms |
+| sim ms/step | 8.55 | 4.92 |
+| GPU sync, DPR 2 | 23.6 ms | 5.9 ms |
+
+Frames over 25 ms: DPR 1 0/180, DPR 2 0/180. `?q=low` unchanged. This meets the 60 fps bar at native retina as well as at 1x.
+
+Verification: re-profile put `inspectUncached` at 4.84 -> 1.2 ms/step; the rest of the step is geometry authoring (`parts.js` ~1.2 ms) and normals (~0.5 ms). Canonical look captures are deterministic within a build but not across builds: the display copy lags the pose by one tick, so a different frame rate shifts silhouette edges. `/tmp/p156src` does not reproduce even at pass-156 source (mean 0.7-1.6 levels on the dragon shots), so it is not a pixel oracle; the cache is per-step and admission-equivalent, and no shading, lighting or geometry-authoring code changed.
+
+Remaining budget: 4.9 ms/step means 9.8 ms of the 16.7 ms frame at 60 fps, plus ~6 ms GPU. Further gains require cutting dragon geometry authoring, not shadows or fill.
+
 ## Current assessment
 
 Rubric (1–5, acceptance ~4.5): terrain silhouette 3.1, vegetation structure

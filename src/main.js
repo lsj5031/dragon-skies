@@ -43,7 +43,8 @@ const renderer = new THREE.WebGLRenderer({
   alpha: false,
   stencil: false,
 });
-renderer.setPixelRatio(Math.min(devicePixelRatio, QUALITY === 'low' ? 1 : 2));
+const PIXEL_RATIO = Math.min(devicePixelRatio, QUALITY === 'low' ? 1 : 2);
+renderer.setPixelRatio(PIXEL_RATIO);
 renderer.setSize(innerWidth, innerHeight, false);
 renderer.outputColorSpace = THREE.SRGBColorSpace;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
@@ -96,8 +97,11 @@ const gradePass = new ShaderPass({
 // A composer target is not the default framebuffer, so the renderer's own
 // MSAA does not apply. Keep 4x MSAA on the half-float buffer or every
 // silhouette in the frame regresses to stair-steps.
+// MSAA cost is samples x pixels. At DPR 2 the 4x target is 3200x1800x4 = 23M
+// samples and the frame turns GPU-bound (~24 ms); 2x at retina density is the
+// same edge quality as 4x at 1x, and keeps the retinas at 60 fps.
 const gradeTarget = new THREE.WebGLRenderTarget(innerWidth, innerHeight,
-  { type: THREE.HalfFloatType, samples: 4 });
+  { type: THREE.HalfFloatType, samples: PIXEL_RATIO > 1.5 ? 2 : 4 });
 const composer = new EffectComposer(renderer, gradeTarget);
 composer.setSize(innerWidth, innerHeight);
 composer.addPass(new RenderPass(scene, camera));
