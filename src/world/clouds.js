@@ -155,9 +155,11 @@ export function createCloudLayer({ count = 90, sunDir, radius = 2600, seed = 7 }
       varying float vSeed;
       varying vec3 vSunLocal;
       varying float vFade;
+      varying float vCloudScale;
 
       void main() {
         vUv = uv;
+        vCloudScale = iScale.x;
         vTint = iTint;
         vSeed = iSeed;
 
@@ -186,6 +188,7 @@ export function createCloudLayer({ count = 90, sunDir, radius = 2600, seed = 7 }
       varying float vSeed;
       varying vec3 vSunLocal;
       varying float vFade;
+      varying float vCloudScale;
       uniform vec3 uLit, uMid, uShade, uSunDir;
       uniform float uOpacity;
       uniform float uWob;
@@ -207,7 +210,12 @@ export function createCloudLayer({ count = 90, sunDir, radius = 2600, seed = 7 }
         float z = sqrt(max(0.0, 1.0 - r2));
         vec3 nrm = normalize(vec3(p * 0.85, z * 1.25));
 
-        vec3 q = nrm * 2.35 + vec3(vSeed, vSeed * 0.37, vSeed * 1.7);
+        // Pass 156: the lobe field was sprite-relative, so a 600-1250 m horizon
+        // puff showed cells 1.5-2.5x wider than a near one and read as a flat
+        // sheet. Normalise by sprite world size (clamped) so every puff carries
+        // the same world-scale cauliflower; 700 is the mildest rung that reads.
+        float cloudDet = clamp(vCloudScale / 700.0, 1.0, 2.8);
+        vec3 q = nrm * 2.35 * cloudDet + vec3(vSeed, vSeed * 0.37, vSeed * 1.7);
         float d = fbm(q);
         // billowing lobes: multi-scale cumulus cauliflower detail + flat condensation base
         // Push the lobe field away from its mean so billow cells keep an edge
