@@ -280,6 +280,10 @@ the bar. `#9c8a80` / `#a38b76` / `#aa8c6c` moved 0 / 0 / 0 px > 24 in `02` (max 
 accepted: 0.34 stayed under the bar (186 / 63 / 0 px > 24, max 32 / 28 / 24), 0.28 moved 5,029 / 12,606 / 1,427 px > 24 in `01`-`03` (max 49 / 46 / 40; 63,538 / 77,592 / 22,492 > 8),
 0.22 moved 19,462 / 34,258 / 10,130 but spreads the veil until the cloud reads out of focus. Canary (hard cut 0.485-0.515) 11,189 / 16,368 / 5,759; restore exact 0 in all four. `04` 0 at every rung
 (the look cameras' clouds all sit in `01`-`03`). At 1:1 the curled inner edge stays crisp and the outer 15-20 px feather reads as haze, not defocus; visible at preview | deployed; bench 25.1 ms median, 39.8 fps headed, 398 calls, 6,317,773 tris |
+| 150 | cloud `baseAO` floor `0.40` → 0.36 / 0.30 / 0.24 (runtime A/B only, no source change) | 149 closed silhouette and 148 closed hue, so this pass took the
+value lever the 148 finding named: the shade side is `uShade * baseAO`, so the floor was dropped toward black | rejected: the composite caps it. 0.36 / 0.30 / 0.24 moved 0 / 0 / 0 px > 24
+(max 4 / 10 / 16; 0 / 2,414 / 79,137 > 8 in `01`, 0 / 4,283 / 194,633 in `02`). The canary at 0.10 - a near-black base - reached only 7,472 / 31,122 / 5,499 px > 24 (max 31), i.e. only a
+storm-coloured cloud clears the bar; `04` 0; restore exact 0 in all four. `baseAO` scales the shade before the `uMid` mix, so most visible puff area never sees it | not deployed |
 
 ## Findings
 
@@ -959,6 +963,9 @@ accepted: 0.34 stayed under the bar (186 / 63 / 0 px > 24, max 32 / 28 / 24), 0.
 - **Cloud A/B must run in one page (149).** Re-loading the page per variant reseeds the cloud field: the first 149 run had a "restore" that moved 7,350 / 5,483 / 16,397 px,
   and every later variant shared a 454 px offset in `04`. Patching the live `clouds` ShaderMaterial with a unique `customProgramCacheKey` per variant made restore exactly 0.
   Any future shader A/B that reloads must prove restore = 0 before its ladder means anything.
+
+- **Cloud shade is capped on both axes (150).** Hue tops out at 21 levels (148) and the `baseAO` value floor at 16 (150); even a near-black base only reaches 31, because the shade is
+  multiplied before the `uMid` mix and most visible puff pixels are lit side. The next cloud lever has to move the mix curve between shade and mid (the `lit` response), not either endpoint.
 
 ## Current assessment
 
