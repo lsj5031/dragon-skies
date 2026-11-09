@@ -1069,6 +1069,8 @@ Verification: re-profile put `inspectUncached` at 4.84 -> 1.2 ms/step; the rest 
 
 Remaining budget: 4.9 ms/step means 9.8 ms of the 16.7 ms frame at 60 fps, plus ~6 ms GPU. Further gains require cutting dragon geometry authoring, not shadows or fill.
 
+Live check after deploy: the production build reports 83 fps in its own HUD at 3200x1800 (DPR 2, `?q=high`). Production does not expose the bench handles, so the HUD is the readout on the live site.
+
 ## Current assessment
 
 Rubric (1–5, acceptance ~4.5): terrain silhouette 3.1, vegetation structure
