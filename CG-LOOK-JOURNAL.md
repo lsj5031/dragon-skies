@@ -284,6 +284,10 @@ accepted: 0.34 stayed under the bar (186 / 63 / 0 px > 24, max 32 / 28 / 24), 0.
 value lever the 148 finding named: the shade side is `uShade * baseAO`, so the floor was dropped toward black | rejected: the composite caps it. 0.36 / 0.30 / 0.24 moved 0 / 0 / 0 px > 24
 (max 4 / 10 / 16; 0 / 2,414 / 79,137 > 8 in `01`, 0 / 4,283 / 194,633 in `02`). The canary at 0.10 - a near-black base - reached only 7,472 / 31,122 / 5,499 px > 24 (max 31), i.e. only a
 storm-coloured cloud clears the bar; `04` 0; restore exact 0 in all four. `baseAO` scales the shade before the `uMid` mix, so most visible puff area never sees it | not deployed |
+| 151 | cloud shade→mid mix curve: `smoothstep(-0.06, 0.60, ...)` upper edge → 0.48 / 0.40 / 0.32 (runtime A/B only) | 148/150 closed hue and value, so the last lever
+was the curve that decides where shade becomes mid | rejected: 0 / 55 / 2,388 px > 24 (max 12 / 17 / 31); `02` 0 / 0 / 1, `03` 0 / 0 / 105, `04` 0. The lit term is bimodal, so almost
+no area sits in the transition band. Canary 0.12 - shade effectively removed - moved 70,068 / 124,121 / 48,187 (max 63), and at 0.32 the crops show the puff flattened into a cream
+sheet, which costs form. Restore exact 0 in all four | not deployed |
 
 ## Findings
 
@@ -966,6 +970,9 @@ storm-coloured cloud clears the bar; `04` 0; restore exact 0 in all four. `baseA
 
 - **Cloud shade is capped on both axes (150).** Hue tops out at 21 levels (148) and the `baseAO` value floor at 16 (150); even a near-black base only reaches 31, because the shade is
   multiplied before the `uMid` mix and most visible puff pixels are lit side. The next cloud lever has to move the mix curve between shade and mid (the `lit` response), not either endpoint.
+
+- **Cloud shading is closed (151).** Silhouette (149), hue (148), value (150) and the mix curve (151) are all measured. The cloud is a flat-lit composite: shade and mid meet on a
+  narrow bimodal rim, so only removing the shade side entirely moves a real area, and that flattens the puff. Further cloud work has to replace the composite, not tune it.
 
 ## Current assessment
 
