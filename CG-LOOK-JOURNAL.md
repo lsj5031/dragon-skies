@@ -1071,6 +1071,14 @@ Remaining budget: 4.9 ms/step means 9.8 ms of the 16.7 ms frame at 60 fps, plus 
 
 Live check after deploy: the production build reports 83 fps in its own HUD at 3200x1800 (DPR 2, `?q=high`). Production does not expose the bench handles, so the HUD is the readout on the live site.
 
+## Perf guard and retina validation (2026-11-09)
+
+`npm run perf:check` now runs the headed live loop and exits nonzero on regression: DPR 1 median > 12 ms, DPR 2 median > 20 ms or p95 > 25 ms, or any frame over 25 ms. On the shipped build it passes: DPR 1 median 8.30 ms, DPR 2 median 15.20 ms (p95 19.00), 0/180 over 25 ms at both densities.
+
+CPU margin: `--throttle=4` (CDP CPU throttling) gives median ~125 ms at both densities and 19.8-20.3 ms/step. 60 fps is therefore a current-hardware bar; CPUs several times slower than this Mac would need a quality step (pixel ratio or shadow budget), not more hand tuning of the same path.
+
+Retina look: `LOOK_DPR=2 node tools/look-shots.mjs` captures 3200x1800. Parent `08509aa` (4x MSAA) and HEAD (2x) shot the same four poses; 1:1 center crops of the side and hero views show no visible stair-stepping on wing membranes, neck scales or horns, so the 2x retina MSAA is kept. Geometry shifts by the known one-tick display lag, so this is a visual edge check, not a pixel diff.
+
 ## Current assessment
 
 Rubric (1–5, acceptance ~4.5): terrain silhouette 3.1, vegetation structure

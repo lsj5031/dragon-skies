@@ -1,5 +1,6 @@
 // Deterministic look captures: same pose, same camera, same time every run.
 //   node tools/look-shots.mjs /tmp/look-before
+//   LOOK_DPR=2 node tools/look-shots.mjs /tmp/look-retina
 import { spawn } from 'node:child_process';
 import { mkdirSync } from 'node:fs';
 import puppeteer from 'puppeteer-core';
@@ -35,7 +36,7 @@ const browser = await puppeteer.launch({
 const report = { shots: [], errors: [] };
 try {
   const page = await browser.newPage();
-  await page.setViewport({ width: 1600, height: 900, deviceScaleFactor: 1 });
+  await page.setViewport({ width: 1600, height: 900, deviceScaleFactor: Number(process.env.LOOK_DPR ?? 1) });
   page.on('pageerror', (e) => report.errors.push(e.message));
   await page.goto(`http://127.0.0.1:${PORT}/?q=high`,
     { waitUntil: 'domcontentloaded', timeout: 120000 });

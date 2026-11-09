@@ -5,14 +5,21 @@
  * visible window, with the simulation running, on the shipped quality path.
  * The forced-sync audit is CPU-bound on this driver, so it cannot answer it.
  *
- *   node tools/perf-live.mjs [frames]
+ *   node tools/perf-live.mjs [frames] [--check] [--throttle=4]
+ *
+ * --check fails the run when the shipped path regresses past the 60 fps budget
+ * (DPR 1 median 12 ms, DPR 2 p95 25 ms, no frame over 25 ms). --throttle slows
+ * the CPU via CDP to estimate older hardware; --check is skipped while throttled.
  */
 import { spawn } from 'node:child_process';
 import puppeteer from 'puppeteer-core';
 import { mkdirSync, writeFileSync } from 'node:fs';
 
 const CHROME = '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
-const frames = Number(process.argv[2] ?? 180);
+const args = process.argv.slice(2);
+const frames = Number(args.find((a) => /^\d+$/.test(a)) ?? 180);
+const check = args.includes('--check');
+const throttle = Number(args.find((a) => a.startsWith('--throttle='))?.slice(11) ?? 0);
 const port = Number(process.env.PORT ?? 5191);
 const out = process.env.OUT;
 if (out) mkdirSync(out, { recursive: true });
@@ -33,6 +40,10 @@ const rows = [];
 try {
   for (const dpr of [1, 2]) {
     const page = await browser.newPage();
+    if (throttle > 0) {
+      const client = await page.createCDPSession();
+      await client.send('Emulation.setCPUThrottlingRate', { rate: throttle });
+    }
     await page.setViewport({ width: 1600, height: 900, deviceScaleFactor: dpr });
     page.on('pageerror', (e) => console.error('pageerror:', e.message));
     await page.goto(`http://127.0.0.1:${port}/?q=high`, { waitUntil: 'domcontentloaded' });
@@ -61,6 +72,25 @@ try {
     if (out) writeFileSync(`${out}/live.json`, JSON.stringify(rows, null, 2));
     await page.close();
     await new Promise((r) => setTimeout(r, 1000));
+  }
+
+  if (check && throttle === 0) {
+    const fail = [];
+    const byDpr = (d) => rows.find((r) => r.dpr === d);
+    const d1 = byDpr(1), d2 = byDpr(2);
+    if (!d1 || d1.raf.medianMs > 12) fail.push(`dpr 1 median ${d1?.raf.medianMs ?? 'missing'} > 12 ms`);
+    if (!d2 || d2.raf.medianMs > 20) fail.push(`dpr 2 median ${d2?.raf.medianMs ?? 'missing'} > 20 ms`);
+    if (!d2 || d2.raf.p95Ms > 25) fail.push(`dpr 2 p95 ${d2?.raf.p95Ms ?? 'missing'} > 25 ms`);
+    if ((d1?.raf.over25Ms ?? 1) > 0) fail.push(`dpr 1 frames over 25 ms: ${d1?.raf.over25Ms}`);
+    if ((d2?.raf.over25Ms ?? 1) > 0) fail.push(`dpr 2 frames over 25 ms: ${d2?.raf.over25Ms}`);
+    if (fail.length) {
+      console.log('perf check: FAIL — ' + fail.join('; '));
+      process.exitCode = 1;
+    } else {
+      console.log('perf check: PASS');
+    }
+  } else if (check) {
+    console.log(`perf check: skipped (CPU throttled ${throttle}x)`);
   }
 } finally {
   await browser.close();

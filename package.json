@@ -8,6 +8,8 @@
     "build": "node tools/build.mjs",
     "preview": "vite preview --host 127.0.0.1 --port 4173",
     "shot": "node tools/shot.mjs",
+    "perf": "node tools/perf-live.mjs",
+    "perf:check": "node tools/perf-live.mjs --check",
     "deploy": "cf deploy"
   },
   "dependencies": {
