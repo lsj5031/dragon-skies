@@ -210,6 +210,10 @@ the same Fresnel term to the head material | accepted: ladder against off. 0.5 /
 1,725 / 2,214 / 2,522 / 3,232 in `03`, 2 / 4 / 5 / 6 in `04`; restore 0 in `02`-`04` and 348 px drift in `01`. At 1:1 the snout's top edge and the jaw carry the same cream line as the
 neck, so the hero's lit silhouette is continuous and the mouth line stays an edge, not a glow. Bench 49.9 ms median, 20 fps, 58.3 p95, 398 calls, 6317773 tris.
 Deployed `28591dad`, `index-WkoNqaC0.js` + `dragon-o1Mifnbk.js` |
+| 139 | `src/world/map.js` beach wet contact band (`contactWet` 2.0-14.0 m to 1.5-7.0 m) | 04's beach reads as a mud wash reaching into the grass, and the contact darkening reached 14 m
+inland | accepted: ladder against 2.0-14.0 m. 1.5-7.0 / 1.5-10.0 / 1.0-4.5 / canary 0.5-40.0 m moved 11,749 / 696 / 23,690 / 10,336 px > 24 in `04`, 1 / 0 / 212 / 336 in `02`,
+55 px in `01`, 0 in `03`; restore 0. At 1:1 the brown wash retreats and more dry sand shows above the waterline; 1.0-4.5 m leaves too little wet sand and 1.5-10.0 m is still the old smear.
+Bench 50 ms median, 20 fps, 58.3 p95, 401 calls, 6319358 tris. Deployed `0dff6387`, `index-Cg0rMVad.js` + `index-Cg0rMVad.js` |
 world-projected frame, masked to dry flat ground and gated by `uGrain` | rejected: at 0.87 m tiles full strength moved 5 px > 24 in
 shot 04's ground box (1,291 > 8); at 4.5 m tiles 252 > 24 / 6,087 > 8, and the 3.0 canary only 3,632 > 24 / 57,240 > 8. `01` is exactly 0
 and `02` moves 0-12, so the term lives only on the woodland floor and never crosses the bar. Restore exact; reverted, no code commit |
@@ -890,10 +894,13 @@ placement, not shading. Reverted. |
 - **The hero's lit edge has to be continuous.** A 1.0 rim on the head adds ~2.2k px > 24 in `03` and closes the seam 137 left. The head's area is small, but the eye follows the
   edge across the neck, so it is decisive at 1:1 - the same test pass 110 failed because no edge was visible at all.
 
+- **The mud on the beach is the damp-drift band, not the contact band.** Tightening `contactWet` to 7 m exposes more dry sand and cleans the waterline, but the brown smear above it
+  survives because it comes from `beachMask`'s 0.30 brown drift (`vec3(0.30, 0.23, 0.09)`). Attack that tint next; the contact band is now sized correctly.
+
 ## Current assessment
 
 Rubric (1–5, acceptance ~4.5): terrain silhouette 3.1, vegetation structure
-3.2, ground/coast material 3.1, water 3.9, lighting/atmosphere 3.8, hero
+3.2, ground/coast material 3.2, water 3.9, lighting/atmosphere 3.8, hero
 asset 4.1 — about **4.0 overall** (pass 111 deepened the mid-tones, so the
 lighting read moved; the rest is unchanged). The cloud layer now carries the horizon
 instead of leaving a flat pastel sheet, the puffs hold lobe structure at 1:1 and split into a lit crown
