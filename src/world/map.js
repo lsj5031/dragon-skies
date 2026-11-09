@@ -524,7 +524,7 @@ export function createMap({ quality = 'high' } = {}) {
   });
   // One world-meter bank material, not more smoothing or uniform grain.
   // Share the settled CC0 rock textures; leave inland lighting untouched.
-  terrainMat.customProgramCacheKey = () => 'terrain-bank-pbr-v9';
+  terrainMat.customProgramCacheKey = () => 'terrain-bank-pbr-v10-wetband';
   const bankTextures = getRockPbrTextures();
   terrainMat.onBeforeCompile = (shader) => {
     shader.uniforms.uBankTexture = { value: bankTextures.diffuse };
@@ -622,7 +622,9 @@ export function createMap({ quality = 'high' } = {}) {
         // Alpha packs 40 m of distance linearly, so the band is sized in
         // meters here instead of in texture thresholds.
         float waterDist = (1.0 - waterline) * 40.0;
-        contactWet = (1.0 - smoothstep(2.0, 14.0, waterDist)) * vShoreContact;
+        // 7 m, not 14: the band should hug the waterline instead of reaching
+        // into the grass as a mud wash (accept pass 139).
+        contactWet = (1.0 - smoothstep(1.5, 7.0, waterDist)) * vShoreContact;
         float contactLine = (1.0 - smoothstep(0.0, 3.5, waterDist)) * vShoreContact;
         diffuseColor.rgb *= mix(vec3(1.0), vec3(0.52, 0.53, 0.51), contactWet * 0.85);
         diffuseColor.rgb *= mix(vec3(1.0), vec3(0.74, 0.76, 0.74), contactLine * 0.70);
