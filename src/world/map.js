@@ -524,7 +524,7 @@ export function createMap({ quality = 'high' } = {}) {
   });
   // One world-meter bank material, not more smoothing or uniform grain.
   // Share the settled CC0 rock textures; leave inland lighting untouched.
-  terrainMat.customProgramCacheKey = () => 'terrain-bank-pbr-v10-wetband';
+  terrainMat.customProgramCacheKey = () => 'terrain-bank-pbr-v11-shelf';
   const bankTextures = getRockPbrTextures();
   terrainMat.onBeforeCompile = (shader) => {
     shader.uniforms.uBankTexture = { value: bankTextures.diffuse };
@@ -692,6 +692,10 @@ export function createMap({ quality = 'high' } = {}) {
     ).replace(
       '#include <roughnessmap_fragment>',
       /* glsl */ `#include <roughnessmap_fragment>
+      {
+        float be = (1.0 - smoothstep(3.2, 4.6, vWPos.y + sin(vWPos.x * 0.11 + vWPos.z * 0.07) * 0.30)) * vShoreContact * 0.55;
+        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.90, 0.84, 0.68), be);
+      }
       if (bank > 0.001) {
         float grainRoughness = texture2D(uBankArm, bankUv).g;
         roughnessFactor = mix(roughnessFactor, 0.82 + grainRoughness * 0.17, bank);
