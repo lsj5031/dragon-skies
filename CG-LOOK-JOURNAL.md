@@ -229,6 +229,9 @@ proved the damp drift is not the cause | accepted at 0.55: ladder against off. 0
 (`mix(1.0, 0.90, ...)`) to see whether landform read could be lifted without geometry | rejected: no rung reaches the bar. 0.20 / 0.30 / 0.40 moved 0 / 0 / 0 px > 24 in `04` (max 4 / 8 / 11),
 canary 0.90 moved 170 (max 33); `02` max 8, `03` 0, `01` 312 px (first-frame artifact); restore 0. At 1:1 nothing changes: the visible land is either vegetated or seen flat-on, so the steep term has
 almost no reach in these four framings |
+| 144 | `src/world/map.js` baked canopy-shadow mask (experimental, reverted) | vegetation structure is 3.2 and 04 reads as trees standing on a bright floor, so this pass baked the placed crowns
+into a 512x512 density texture and darkened the terrain under them | rejected: the mask tops out near half density. 0.35 / 0.55 / 0.75 moved 0 / 0 / 163 px > 24 in `04` (max 13 / 20 / 29),
+canary 1.40 moved 23,623 (max 65); `02` and `03` 0, `01` 63 px (first-frame artifact); restore matches 0.55 exactly. At 1:1 the shade reads as faint mottling, not canopy shadow | reverted, not deployed |
 world-projected frame, masked to dry flat ground and gated by `uGrain` | rejected: at 0.87 m tiles full strength moved 5 px > 24 in
 shot 04's ground box (1,291 > 8); at 4.5 m tiles 252 > 24 / 6,087 > 8, and the 3.0 canary only 3,632 > 24 / 57,240 > 8. `01` is exactly 0
 and `02` moves 0-12, so the term lives only on the woodland floor and never crosses the bar. Restore exact; reverted, no code commit |
@@ -923,6 +926,9 @@ placement, not shading. Reverted. |
 
 - **Terrain silhouette will not come from shading (143).** The steep-face term barely moves the four looks (0 px > 24 at 0.40; canary 170), so value separation cannot lift the 3.1. Raising it
   needs a landform feature - a ridge silhouette or aerial perspective - not another shader constant. Close this thread.
+
+- **A baked canopy mask needs denser splats (144).** At a 7.5 m splat radius and 512 resolution the mask peaks near 0.5, so 0.75 shade still moves only 163 px > 24 and reads as mottling. The next
+  attempt should splat crown-scaled radii (or both tree sets), or use a real shadow map; do not ship the current mask.
 
 ## Current assessment
 
