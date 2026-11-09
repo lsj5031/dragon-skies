@@ -276,6 +276,10 @@ placement, not shading. Reverted. |
 | 148 | cloud `uShade` hue toward warm grey (runtime A/B only, no source change) | the remaining mauve in 03 is the shade colour `#997691`, so the shade was walked to warm grey | rejected: below
 the bar. `#9c8a80` / `#a38b76` / `#aa8c6c` moved 0 / 0 / 0 px > 24 in `02` (max 13 / 16 / 21) and `03` (max 12 / 16 / 21); canary `#8f7bb0` 0 (max 16); `04` 0;
 `01` 331 px artifact at every rung including restore. The shade is composited through `uMid`/`uLit` and `baseAO`, which caps a pure hue swap at 21 levels; warming further turns the puffs brown-orange | not deployed |
+| 149 | `85b6cce` | cloud alpha low edge `0.40` → `0.28` (`smoothstep(0.28, 0.60, density)`) | the 0.20-wide density band cut the puffs to a stencil edge at 1:1, so this pass widened only the low edge to give the silhouette a soft outer skirt |
+accepted: 0.34 stayed under the bar (186 / 63 / 0 px > 24, max 32 / 28 / 24), 0.28 moved 5,029 / 12,606 / 1,427 px > 24 in `01`-`03` (max 49 / 46 / 40; 63,538 / 77,592 / 22,492 > 8),
+0.22 moved 19,462 / 34,258 / 10,130 but spreads the veil until the cloud reads out of focus. Canary (hard cut 0.485-0.515) 11,189 / 16,368 / 5,759; restore exact 0 in all four. `04` 0 at every rung
+(the look cameras' clouds all sit in `01`-`03`). At 1:1 the curled inner edge stays crisp and the outer 15-20 px feather reads as haze, not defocus; visible at preview | deployed; bench 25.1 ms median, 39.8 fps headed, 398 calls, 6,317,773 tris |
 
 ## Findings
 
@@ -951,6 +955,10 @@ the bar. `#9c8a80` / `#a38b76` / `#aa8c6c` moved 0 / 0 / 0 px > 24 in `02` (max 
 
 - **Cloud colour is capped (148).** The shade hue can only reach 21 levels because it is mixed into `uMid`/`uLit` and `baseAO`; the mauve read is structural in the composite, not one palette value.
   The cloud-form lever that did clear the bar was the density fill (147). Colour passes on the puffs are exhausted; leave the palette as is.
+
+- **Cloud A/B must run in one page (149).** Re-loading the page per variant reseeds the cloud field: the first 149 run had a "restore" that moved 7,350 / 5,483 / 16,397 px,
+  and every later variant shared a 454 px offset in `04`. Patching the live `clouds` ShaderMaterial with a unique `customProgramCacheKey` per variant made restore exactly 0.
+  Any future shader A/B that reloads must prove restore = 0 before its ladder means anything.
 
 ## Current assessment
 
