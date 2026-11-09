@@ -221,6 +221,10 @@ restore 0. At 1:1 the smear survives every rung because the tint is only a 0.30 
 | 141 | `src/world/map.js` beach damp-drift strength (runtime A/B only, no source change) | 140's finding said the mud read is coverage, so this pass weakened the drift mix constant in `damp * beachMask * 0.30`
 while holding tint and mask fixed | rejected: weakening is a no-op at the bar. 0.20 / 0.12 / 0.06 moved 0 / 0 / 147 px > 24 in `04` (max 13 / 23 / 32), canary 1.00 moved 14,869 (max 58);
 `01` 53-55 px, `02` max 6, `03` 0; restore 0. At 1:1 the smear does not change at all, which disproves 139: the brown band is not `beachMask` |
+| 142 | `src/world/map.js` dry-sand shelf on the shore band | 04's beach carries a wide olive smear where the pale sand vertex colour blends into dark green across one mesh cell, and 140-141
+proved the damp drift is not the cause | accepted at 0.55: ladder against off. 0.35 / 0.55 / 0.75 / canary 1.0 moved 55,933 / 58,123 / 58,935 / 59,543 px > 24 in `04` (max 123 / 153 / 172 / 186),
+2,727 / 2,880 / 2,957 / 3,023 in `02`, 0 in `03`, `01` 333 px (first-frame artifact); restore 0. At 1:1 the shelf replaces the olive smear with a cream ribbon that ends before the grass;
+0.75 paints sand up to the tree line, 0.35 still leaves the smear. Bench 50 ms median, 20 fps, 58.4 p95, 401 calls, 6319358 tris. Deployed `2164430e`, `index-BakWKrpq.js` |
 world-projected frame, masked to dry flat ground and gated by `uGrain` | rejected: at 0.87 m tiles full strength moved 5 px > 24 in
 shot 04's ground box (1,291 > 8); at 4.5 m tiles 252 > 24 / 6,087 > 8, and the 3.0 canary only 3,632 > 24 / 57,240 > 8. `01` is exactly 0
 and `02` moves 0-12, so the term lives only on the woodland floor and never crosses the bar. Restore exact; reverted, no code commit |
@@ -910,10 +914,13 @@ placement, not shading. Reverted. |
 - **The damp drift is not the beach mud (141).** Weakening `beachMask`'s drift to 0.06 moves 147 px > 24 and the smear survives unchanged, so 139's guess was wrong. The brown band above the
   sand is the terrain's sand-to-grass vertex-colour blend on the slope, not the shader drift. Read that colour ramp next rather than re-tuning beachMask.
 
+- **The beach mud was the vertex-colour ramp (142).** A shader-side height band at 3.2-4.6 m, mixed toward pale sand at 0.55, resolves the smear that 139-141 chased in `beachMask`; the fix
+  needed no geometry or vertex-colour change. This closes the 139-141 thread - the damp drift and contact band are now both correctly sized and the shelf defines the beach edge.
+
 ## Current assessment
 
 Rubric (1–5, acceptance ~4.5): terrain silhouette 3.1, vegetation structure
-3.2, ground/coast material 3.2, water 3.9, lighting/atmosphere 3.8, hero
+3.2, ground/coast material 3.3, water 3.9, lighting/atmosphere 3.8, hero
 asset 4.1 — about **4.0 overall** (pass 111 deepened the mid-tones, so the
 lighting read moved; the rest is unchanged). The cloud layer now carries the horizon
 instead of leaving a flat pastel sheet, the puffs hold lobe structure at 1:1 and split into a lit crown
