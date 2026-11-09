@@ -1022,6 +1022,28 @@ sheet, which costs form. Restore exact 0 in all four | not deployed |
 - **Dragon materials are unnamed, and the body cannot carry the bar alone (161).** All 18 materials report an empty name, so exclusion masks by name silently tint everything;
   target the skin by its program key instead. Even a 0.90 rust canary moves only 32 px > 24 in the hero frame, so body recolour must be judged at 1:1, never by the area bar.
 
+## Performance phase (started 2026-11-09, target 60 fps)
+
+Measured on Apple M5, Chrome headless, ANGLE Metal, 1600x900, `?q=high`:
+
+| condition | median frame | mean | p95 | draws | tris |
+|---|---|---|---|---|---|
+| paused, high | 16.7 ms (60) | 16.7 | 16.7 | 236 | 6.25M |
+| live flight, high (DPR 1) | 50.0 ms (20) | 46.4 | 66.6 | 236 | 6.32M |
+| live, shadows off | 33.4 ms (30) | 41.7 | 50.1 | - | 3.39M |
+| live, low quality | 16.7 ms (60) | 16.7 | 16.8 | 124 | 2.58M |
+
+CPU is not the limit: submission 3.13 ms/frame, sim 2.67 ms/step. `?q=low` already holds a stable 60; `?q=high` live is ~3x over budget. The shadow pass is ~17 ms of the live frame (50 -> 33.4 with `sun.castShadow=false`). Resolution scaling at 0.75 did not recover time in the same run, but that run was invalid: toggling `renderer.shadowMap.needsUpdate` froze the shadow map for later variants and the machine throttled (one variant read 116 ms). Treat the 0.75 number as unmeasured, not as evidence.
+
+Next, in order:
+1. Fix the perf rig before believing more numbers: never toggle `shadowMap.needsUpdate` inside an A/B, randomise variant order, cap runs at ~60 s, and read GPU time with a timer query rather than vsync-quantised RAF intervals.
+2. Shadow cost: move the sun shadow to a fixed cadence (every 2nd frame) or a smaller map, and re-measure; 17 ms is the largest single identified block.
+3. Fill rate: re-test render scale in a clean run (0.85 / 0.75), then add adaptive resolution targeting 16.7 ms with a floor.
+4. Static world: the 04 island is 6.3M tris; instancing/LOD on canopy batches is the next block if 2 and 3 fall short.
+5. Verify on a Retina-sized buffer (DPR 2 = 4x pixels); the current `setPixelRatio(min(dpr,2))` is the worst case and is untested live.
+
+Note: pass 162 (reference palette audit) was abandoned before it measured anything - the frame path it needed was gone - so it has no journal row. The look loop stays closed at pass 161's state.
+
 ## Current assessment
 
 Rubric (1–5, acceptance ~4.5): terrain silhouette 3.1, vegetation structure
