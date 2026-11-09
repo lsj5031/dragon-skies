@@ -21,6 +21,28 @@ Production build:
 npm run build && npm run preview
 ```
 
+## Deploy
+
+The game is a Cloudflare Worker (`dragon-skies`). Deploy the current tree with:
+
+```bash
+npm run build                        # writes dist/ and the worker bundle
+cf build                             # builds .cloudflare/output
+node tools/prune-deploy-assets.mjs   # drops unshipped acquired assets
+cf deploy --prebuilt                 # uploads without rebuilding
+```
+
+The prune step prints what it removed; it currently drops the unselected
+34 MiB coast scan. The Worker serves `.cloudflare/output/v0/workers/default/assets`
+at `/assets/*`. Check the live bundle against the same 60 fps budget:
+
+```bash
+node tools/perf-live.mjs --url='https://dragon-skies.8scms9knt8xcaev53874.workers.dev/?q=high' --check
+```
+
+That mode samples requestAnimationFrame and the HUD's fps on the production
+bundle, because production builds exclude the dev-only `__bench*` diagnostics.
+
 | key | |
 | --- | --- |
 | `W` / `S` | dive / climb |
