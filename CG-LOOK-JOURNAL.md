@@ -273,6 +273,9 @@ z -797..492 and project to NDC y 1.15-1.86 or x 2.7-4.4 at shot 04 - every one i
 is 0 px > 8 at every strength. The unconditional full-land canary moved 250,925 px > 24 (106,181 forest, 65,836
 meadow, max 34) and restore 0, so the multiply is live on the terrain and on both tree materials; the lever is
 placement, not shading. Reverted. |
+| 148 | cloud `uShade` hue toward warm grey (runtime A/B only, no source change) | the remaining mauve in 03 is the shade colour `#997691`, so the shade was walked to warm grey | rejected: below
+the bar. `#9c8a80` / `#a38b76` / `#aa8c6c` moved 0 / 0 / 0 px > 24 in `02` (max 13 / 16 / 21) and `03` (max 12 / 16 / 21); canary `#8f7bb0` 0 (max 16); `04` 0;
+`01` 331 px artifact at every rung including restore. The shade is composited through `uMid`/`uLit` and `baseAO`, which caps a pure hue swap at 21 levels; warming further turns the puffs brown-orange | not deployed |
 
 ## Findings
 
@@ -945,6 +948,9 @@ placement, not shading. Reverted. |
 
 - **The mauve blobs are not the sky veil (146).** Dialling the HDRI veil to 0.06 changes the 03 sky by 2 levels, so the blotches come from the cloud meshes (`src/world/clouds.js`), not the dome.
   Read that cloud layer next instead of the sky shader.
+
+- **Cloud colour is capped (148).** The shade hue can only reach 21 levels because it is mixed into `uMid`/`uLit` and `baseAO`; the mauve read is structural in the composite, not one palette value.
+  The cloud-form lever that did clear the bar was the density fill (147). Colour passes on the puffs are exhausted; leave the palette as is.
 
 ## Current assessment
 
