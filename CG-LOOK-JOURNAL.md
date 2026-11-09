@@ -232,6 +232,9 @@ almost no reach in these four framings |
 | 144 | `src/world/map.js` baked canopy-shadow mask (experimental, reverted) | vegetation structure is 3.2 and 04 reads as trees standing on a bright floor, so this pass baked the placed crowns
 into a 512x512 density texture and darkened the terrain under them | rejected: the mask tops out near half density. 0.35 / 0.55 / 0.75 moved 0 / 0 / 163 px > 24 in `04` (max 13 / 20 / 29),
 canary 1.40 moved 23,623 (max 65); `02` and `03` 0, `01` 63 px (first-frame artifact); restore matches 0.55 exactly. At 1:1 the shade reads as faint mottling, not canopy shadow | reverted, not deployed |
+| 145 | `src/world/sky.js` mist sun-side warmth (runtime A/B only, no source change) | lighting/atmosphere is 3.8 and the mist bank is one flat colour, so this pass warmed the sun-facing azimuth
+with a uSunDir-driven side factor | rejected: the bank's alpha caps the change below the bar. 0.25 / 0.45 / 0.70 moved 0 / 0 / 0 px > 24 in `02` (max 6 / 10 / 14) and `03` (max 5 / 9 / 14),
+canary 1.00 reached only max 19; `04` 0, `01` 310 px (first-frame artifact); restore 0 |
 world-projected frame, masked to dry flat ground and gated by `uGrain` | rejected: at 0.87 m tiles full strength moved 5 px > 24 in
 shot 04's ground box (1,291 > 8); at 4.5 m tiles 252 > 24 / 6,087 > 8, and the 3.0 canary only 3,632 > 24 / 57,240 > 8. `01` is exactly 0
 and `02` moves 0-12, so the term lives only on the woodland floor and never crosses the bar. Restore exact; reverted, no code commit |
@@ -929,6 +932,9 @@ placement, not shading. Reverted. |
 
 - **A baked canopy mask needs denser splats (144).** At a 7.5 m splat radius and 512 resolution the mask peaks near 0.5, so 0.75 shade still moves only 163 px > 24 and reads as mottling. The next
   attempt should splat crown-scaled radii (or both tree sets), or use a real shadow map; do not ship the current mask.
+
+- **Mist warmth cannot reach 24 levels (145).** The warm tint shifts the low-alpha bank by under 20 levels even at canary because alpha, not hue, carries the band; stop tinting the mist. Its form
+  has to come from alpha or geometry.
 
 ## Current assessment
 
