@@ -289,6 +289,7 @@ was the curve that decides where shade becomes mid | rejected: 0 / 55 / 2,388 px
 no area sits in the transition band. Canary 0.12 - shade effectively removed - moved 70,068 / 124,121 / 48,187 (max 63), and at 0.32 the crops show the puff flattened into a cream
 sheet, which costs form. Restore exact 0 in all four | not deployed |
 | 152 | `a3a43a9` | membrane chord response: `diffuseColor.rgb *= mix(vec3(0.70,0.52,0.40), vec3(1.10,1.05,0.99), smoothstep(0.05,0.95,uv.y))`, cache key v7→v8 | 149-151 closed the clouds, and the wing was still one flat tan fill; the journal named the baked sheet as the next material target | accepted: runtime A/B moved 5,936 / 1,403 / 15,708 px > 24 (max 77 / 75 / 85; the mild rung at 5,262 / 1,336 / 14,104), the magenta canary 42,879 / 19,767 / 116,489 and restore exact 0. The real build shows a warm inner chord and pale trailing edge at 1:1, and 20,118 px > 12 survive a 1024 px preview. Albedo is live again now that 116 removed the constant span lift, so pass 93's dead-albedo result no longer holds. Bench parity: HEAD 41.7 ms / 24.0 fps vs 41.5 / 24.1, 398 calls, 6,317,773 tris (high machine load, both runs in one session) | deployed |
+| 153 | — | beach sand grain: sample the settled CC0 rock map over the dry sand between the tide strip and the meadow, laddered at 0.625 m tiles (0.12/0.22/0.36) and at 4.5 m and 9 m tiles (0.36/0.70/0.70) | 152 reopened albedo, and the dry beach is the largest unfed albedo area in 04 (the inland grain fades below 3.2 m) | rejected: the 0.625 m tiles moved max 4/7/12 levels (0 px > 24), the 4.5 m tile 13/26 (33 px > 24) and the 9 m tile 27 (66 px > 24) — monotone but capped, and the 1:1 crops are indistinguishable. The canary paints 103,485 px > 24 (max 144) in 04 and 4,390 in 02, restore is 0, so the mask is wide and the shader live; the binding limit is the source map's contrast at 50+ m, not strength. A sand pass needs a procedural full-contrast field or a nearer camera |
 
 ## Findings
 
@@ -977,6 +978,10 @@ sheet, which costs form. Restore exact 0 in all four | not deployed |
 
 - **The membrane's albedo came back to life (152).** Pass 93 measured a colour band at exactly 0 px while the same band in `outgoingLight` moved 6,278; after 116 removed the constant span
   lift, a chord multiply moves 5.9k/1.4k/15.7k px > 24. A dead albedo was a property of the self-lit sheet, not of the material. Re-test albedo before treating a surface as unlit.
+
+- **The dry beach is tone-capped like the clouds (153).** A canary proves the beach mask covers 100k px, but sand grain from the
+  CC0 map saturates around 27 levels even at 9 m tiles: mip averaging at look range leaves the cream ribbon one flat tone. More strength
+  cannot recover contrast the source no longer carries.
 
 ## Current assessment
 
