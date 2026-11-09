@@ -291,6 +291,7 @@ sheet, which costs form. Restore exact 0 in all four | not deployed |
 | 152 | `a3a43a9` | membrane chord response: `diffuseColor.rgb *= mix(vec3(0.70,0.52,0.40), vec3(1.10,1.05,0.99), smoothstep(0.05,0.95,uv.y))`, cache key v7→v8 | 149-151 closed the clouds, and the wing was still one flat tan fill; the journal named the baked sheet as the next material target | accepted: runtime A/B moved 5,936 / 1,403 / 15,708 px > 24 (max 77 / 75 / 85; the mild rung at 5,262 / 1,336 / 14,104), the magenta canary 42,879 / 19,767 / 116,489 and restore exact 0. The real build shows a warm inner chord and pale trailing edge at 1:1, and 20,118 px > 12 survive a 1024 px preview. Albedo is live again now that 116 removed the constant span lift, so pass 93's dead-albedo result no longer holds. Bench parity: HEAD 41.7 ms / 24.0 fps vs 41.5 / 24.1, 398 calls, 6,317,773 tris (high machine load, both runs in one session) | deployed |
 | 153 | — | beach sand grain: sample the settled CC0 rock map over the dry sand between the tide strip and the meadow, laddered at 0.625 m tiles (0.12/0.22/0.36) and at 4.5 m and 9 m tiles (0.36/0.70/0.70) | 152 reopened albedo, and the dry beach is the largest unfed albedo area in 04 (the inland grain fades below 3.2 m) | rejected: the 0.625 m tiles moved max 4/7/12 levels (0 px > 24), the 4.5 m tile 13/26 (33 px > 24) and the 9 m tile 27 (66 px > 24) — monotone but capped, and the 1:1 crops are indistinguishable. The canary paints 103,485 px > 24 (max 144) in 04 and 4,390 in 02, restore is 0, so the mask is wide and the shader live; the binding limit is the source map's contrast at 50+ m, not strength. A sand pass needs a procedural full-contrast field or a nearer camera |
 | 154 | — | sun-side crown warmth: tint only the normals facing the low sun (`mix(diffuseColor, diffuseColor * vec3(1.30,1.04,0.58), dot(n,sun) * k)`) on both instanced species, laddered 0.25/0.45/0.65 with a magenta canary | vegetation is 3.2 and the canopy still reads as one flat green carpet; a directional albedo tint would give lit and shaded foliage without 132's per-tree hue confetti | rejected: 0 px > 24 at every rung in `04` (max 6/10/14), 0 px in `02`/`03` and a fixed 70 px artifact in `01`; at 1024 preview 0/0/358 px > 12 and the native crops are identical. The canary moves 151,782 px > 24 (max 153), so the varying and snippet are live — the 04 camera looks down on crowns while the sun sits at 18.7°, so visible top surfaces only reach dot(n,sun) ~0.3 and the term cannot paint an area. Restore 0. Directional foliage form is the light rig's, not albedo's |
+| 155 | `a954489` | cloud silhouette: the fragment alpha was clipped by the quad's inscribed circle (`if (r2 > 1.0) discard`), so every sprite — including the 600-1250 m horizon bank — read as a geometric ellipse; warp the radius with two seeded angular lobes, `r2 *= 1 + uWob*(0.55 sin(3*ang+seed) + 0.45 sin(5*ang-seed))`, shipped 0.28 | 149 closed the alpha skirt, but `02`/`03`'s giant puffs still read as flat lavender disks with perfect rims | accepted: runtime A/B in one page moved 5,471 / 9,857 / 3,006 px > 24 at 0.10, 13,326 / 20,660 / 7,481 at 0.18 and 21,767 / 31,662 / 12,503 at 0.28 (max 185 / 94 / 91); canary 1.2 63,029 / 78,118 / 37,480; restore 60 / 0 / 0 / 0. Preview >12 totals 50,755 at 0.28. At 1:1, 0.18 is still a clean ellipse and 0.28 breaks the underside into billow lumps without starfishing, so 0.28 ships; `04` is 0 (no cloud in frame), and 0.10 would have been the smallest rung if the bar were the only test. Fresh-load capture vs the probe baseline moves 29,313 / 36,943 / 29,485 > 24 with different cloud drift, not a like-for-like. Bench 20 fps, 50 ms median, 401 calls, 6,319,358 tris |
 
 ## Findings
 
@@ -988,6 +989,10 @@ sheet, which costs form. Restore exact 0 in all four | not deployed |
   visible top faces get dot(n,sun) ~0.3 and a warm albedo tint peaks at 14 levels even at 0.65. Like the steep faces (143) and the contact AO (109-110),
   the frame offers the term almost no reach: the flat look is the light rig's doing, not a missing albedo direction.
 
+- **The puff's rim was its quad (155).** The alpha was discarded on the quad's inscribed circle before the density field could end it,
+  so no lobe, shade or alpha work could break the ellipse: the near bank was always a clean lavender disk. Warping the radius by two seeded
+  angular lobes fixed the silhouette without new noise, and the rung that reads at 1:1 (0.28) is stronger than the rung the bar alone would pass.
+
 ## Current assessment
 
 Rubric (1–5, acceptance ~4.5): terrain silhouette 3.1, vegetation structure
@@ -995,7 +1000,7 @@ Rubric (1–5, acceptance ~4.5): terrain silhouette 3.1, vegetation structure
 asset 4.1 — about **4.0 overall** (pass 111 deepened the mid-tones, so the
 lighting read moved; the rest is unchanged). The cloud layer now carries the horizon
 instead of leaving a flat pastel sheet, the puffs hold lobe structure at 1:1 and split into a lit crown
-over a shadowed base,
+over a shadowed base, their rims now breaking into billows instead of clean ellipses (155),
 their bases thicken into the haze, and the sea under the near bank takes a
 soft cool shadow, its chop now stretches across the wind into streaks instead of round blobs, and the dry floor carries soil/grass mottling at 1:1, the beach above the tide carries damp sheets, and the
 waterline carries a soft surf band instead of a hairline cut, and the wing
