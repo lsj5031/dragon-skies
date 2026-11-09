@@ -225,6 +225,10 @@ while holding tint and mask fixed | rejected: weakening is a no-op at the bar. 0
 proved the damp drift is not the cause | accepted at 0.55: ladder against off. 0.35 / 0.55 / 0.75 / canary 1.0 moved 55,933 / 58,123 / 58,935 / 59,543 px > 24 in `04` (max 123 / 153 / 172 / 186),
 2,727 / 2,880 / 2,957 / 3,023 in `02`, 0 in `03`, `01` 333 px (first-frame artifact); restore 0. At 1:1 the shelf replaces the olive smear with a cream ribbon that ends before the grass;
 0.75 paints sand up to the tree line, 0.35 still leaves the smear. Bench 50 ms median, 20 fps, 58.4 p95, 401 calls, 6319358 tris. Deployed `2164430e`, `index-BakWKrpq.js` |
+| 143 | `src/world/map.js` steep-face darkening (runtime A/B only, no source change) | terrain silhouette is the lowest rubric at 3.1, so this pass tested stronger value separation on steep faces
+(`mix(1.0, 0.90, ...)`) to see whether landform read could be lifted without geometry | rejected: no rung reaches the bar. 0.20 / 0.30 / 0.40 moved 0 / 0 / 0 px > 24 in `04` (max 4 / 8 / 11),
+canary 0.90 moved 170 (max 33); `02` max 8, `03` 0, `01` 312 px (first-frame artifact); restore 0. At 1:1 nothing changes: the visible land is either vegetated or seen flat-on, so the steep term has
+almost no reach in these four framings |
 world-projected frame, masked to dry flat ground and gated by `uGrain` | rejected: at 0.87 m tiles full strength moved 5 px > 24 in
 shot 04's ground box (1,291 > 8); at 4.5 m tiles 252 > 24 / 6,087 > 8, and the 3.0 canary only 3,632 > 24 / 57,240 > 8. `01` is exactly 0
 and `02` moves 0-12, so the term lives only on the woodland floor and never crosses the bar. Restore exact; reverted, no code commit |
@@ -916,6 +920,9 @@ placement, not shading. Reverted. |
 
 - **The beach mud was the vertex-colour ramp (142).** A shader-side height band at 3.2-4.6 m, mixed toward pale sand at 0.55, resolves the smear that 139-141 chased in `beachMask`; the fix
   needed no geometry or vertex-colour change. This closes the 139-141 thread - the damp drift and contact band are now both correctly sized and the shelf defines the beach edge.
+
+- **Terrain silhouette will not come from shading (143).** The steep-face term barely moves the four looks (0 px > 24 at 0.40; canary 170), so value separation cannot lift the 3.1. Raising it
+  needs a landform feature - a ridge silhouette or aerial perspective - not another shader constant. Close this thread.
 
 ## Current assessment
 
