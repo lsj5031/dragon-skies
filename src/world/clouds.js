@@ -219,7 +219,11 @@ export function createCloudLayer({ count = 90, sunDir, radius = 2600, seed = 7 }
         // Perturb normal with billow gradient for 3D volumetric lobe relief
         vec3 billowN = normalize(nrm + vec3((lobes - 0.5) * 0.42, (d - 0.5) * 0.36, (micro - 0.5) * 0.25));
 
-        float alpha = smoothstep(0.40, 0.60, density);
+        // Pass 149: the 0.20-wide band cut the puffs to a stencil edge. Dropping
+        // only the low edge to 0.28 gives them a soft outer skirt that reads as
+        // atmosphere at 1:1 while the curled inner silhouette stays crisp; 0.22
+        // spreads the same veil so wide the cloud reads out of focus.
+        float alpha = smoothstep(0.28, 0.60, density);
         alpha *= 1.0 - smoothstep(0.80, 1.0, r2);
         if (alpha < 0.004) discard;
 
