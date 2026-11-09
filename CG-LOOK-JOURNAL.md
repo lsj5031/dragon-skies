@@ -235,6 +235,9 @@ canary 1.40 moved 23,623 (max 65); `02` and `03` 0, `01` 63 px (first-frame arti
 | 145 | `src/world/sky.js` mist sun-side warmth (runtime A/B only, no source change) | lighting/atmosphere is 3.8 and the mist bank is one flat colour, so this pass warmed the sun-facing azimuth
 with a uSunDir-driven side factor | rejected: the bank's alpha caps the change below the bar. 0.25 / 0.45 / 0.70 moved 0 / 0 / 0 px > 24 in `02` (max 6 / 10 / 14) and `03` (max 5 / 9 / 14),
 canary 1.00 reached only max 19; `04` 0, `01` 310 px (first-frame artifact); restore 0 |
+| 146 | `src/world/sky.js` HDRI veil strength (runtime A/B only, no source change) | 03's mauve cloud blobs looked like the HDRI veil modulating the upper sky, so this pass dialled the veil
+strength at the dome | rejected: the veil is inert in these frames. 0.32 / 0.18 / 0.06 moved 0 / 0 / 0 px > 24 in `02` (max 2 / 3 / 4) and `03` (max 1 / 1 / 2), canary 1.50 max 7; `04` 0,
+`01` 331-338 px (first-frame artifact); restore 0. The blobs are not on the sky dome | not deployed |
 world-projected frame, masked to dry flat ground and gated by `uGrain` | rejected: at 0.87 m tiles full strength moved 5 px > 24 in
 shot 04's ground box (1,291 > 8); at 4.5 m tiles 252 > 24 / 6,087 > 8, and the 3.0 canary only 3,632 > 24 / 57,240 > 8. `01` is exactly 0
 and `02` moves 0-12, so the term lives only on the woodland floor and never crosses the bar. Restore exact; reverted, no code commit |
@@ -935,6 +938,9 @@ placement, not shading. Reverted. |
 
 - **Mist warmth cannot reach 24 levels (145).** The warm tint shifts the low-alpha bank by under 20 levels even at canary because alpha, not hue, carries the band; stop tinting the mist. Its form
   has to come from alpha or geometry.
+
+- **The mauve blobs are not the sky veil (146).** Dialling the HDRI veil to 0.06 changes the 03 sky by 2 levels, so the blotches come from the cloud meshes (`src/world/clouds.js`), not the dome.
+  Read that cloud layer next instead of the sky shader.
 
 ## Current assessment
 
