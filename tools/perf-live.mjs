@@ -94,7 +94,7 @@ try {
           maxMs: sorted.at(-1), over25Ms: intervals.filter((ms) => ms > 25).length });
       }
       requestAnimationFrame(sample);
-    }), frames) : await page.evaluate((n) => window.__benchRaf(n), frames);
+    }), frames) : await page.evaluate((n) => (window.__drawRaf ?? window.__benchRaf)(n), frames);
     const row = { dpr, ...info, raf: { medianMs: raf.medianMs, meanMs: raf.meanMs, p95Ms: raf.p95Ms,
       p99Ms: raf.p99Ms, over25Ms: raf.over25Ms, frames: raf.frames } };
     let extra = '| live production bundle';

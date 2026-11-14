@@ -9,6 +9,10 @@ export function createDragonDisplay({dragon,scene,collision,sources,terrain=null
   scene.remove(d.group);
   d._displayGroup=new THREE.Group();
   let ready=false,world=null,slots=null,front=-1,certifiedBounds=null,failed=false,certifiedMeshes=null,certifiedSkin=0;
+  // A teleport has no continuous sweep. Certifying the old and new poses as one
+  // box makes it span the whole world, so the commit is rejected and the scene
+  // stays at the old side. One direct commit breaks that false sweep.
+  let directPose=false;
   collision.assetsReady.then(()=>{ready=true;});
   const collect=root=>{const a=[];root.traverse(o=>a.push(o));return a;};
   const bytes=g=>Object.values(g.attributes).reduce((n,a)=>n+a.array.byteLength,0)+(g.index?.array.byteLength??0);
@@ -147,13 +151,13 @@ export function createDragonDisplay({dragon,scene,collision,sources,terrain=null
     for(let nodeIndex=0;nodeIndex<p.nodes.length;nodeIndex++){
       const node=p.nodes[nodeIndex];if(!node.isMesh)continue;
       const swept=p.meshBounds[meshIndex].clone().translate(offset);
-      if(certifiedMeshes)swept.union(certifiedMeshes[meshIndex]);
+      if(certifiedMeshes&&!directPose)swept.union(certifiedMeshes[meshIndex]);
       meshIndex++;
-      const skin=Math.max(p.skin,certifiedSkin);
+      const skin=directPose?p.skin:Math.max(p.skin,certifiedSkin);
       swept.expandByScalar(skin);
       if(!clear(swept,budget))return false;
       if(ground?.mayReach(swept.min.x,swept.max.x,swept.min.z,swept.max.z,swept.min.y)){
-        const prior=slots?slots[front].nodes[nodeIndex]:node;
+        const prior=directPose?node:(slots?slots[front].nodes[nodeIndex]:node);
         if(!terrainClear(node,prior,offset,skin,budget))return false;
       }
     }
@@ -206,7 +210,15 @@ export function createDragonDisplay({dragon,scene,collision,sources,terrain=null
     return true;
   }
   let posed=false,transactions=false;
+  // Teleport commit: certify the arrived pose on its own, with no previous-pose
+  // sweep. The caller has already resolved collision for this pose.
+  function sync(){
+    if(!slots)return false;
+    directPose=true;inspectKey=null;
+    try{return commit();}finally{directPose=false;}
+  }
   return {
+    sync,
     step(dt){
       if(failed)return false;
       inspectKey=null;

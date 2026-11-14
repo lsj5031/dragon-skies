@@ -1,5 +1,8 @@
 node_modules/
 dist/
+# one-file artifact (npm run single): build output, not source
+.single/
+dist-single/
 .DS_Store
 
 # Generated capture frames: 395 debug renders, ~228 MB. Keep only the four the

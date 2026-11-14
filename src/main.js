@@ -17,14 +17,18 @@ import { createInput } from './dragon/input.js';
 import { createTour } from './tour.js';
 import { createAudio } from './audio.js';
 import { createDragonDisplay } from './dragon/display.js';
+import { pickLook } from './look.js';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 
 const params = new URLSearchParams(location.search);
+// One table owns the sun, sky, fog, lights and post chain; ?look=prev,
+// ?look=0, ?sun= and ?fx= override it for an A/B capture (src/look.js).
+const LOOK = pickLook(Object.fromEntries(params));
 const QUALITY = params.get('q') ?? 'high';
-const SUN_DIR = new THREE.Vector3(-0.78, 0.30, 0.42).normalize();
+const SUN_DIR = new THREE.Vector3(...LOOK.sun.dir).normalize();
 
 const canvas = document.getElementById('scene');
 // Rejected coverage remains opt-in. Isolate its canvas-compositing boundary,
@@ -43,7 +47,17 @@ const renderer = new THREE.WebGLRenderer({
   alpha: false,
   stencil: false,
 });
-const PIXEL_RATIO = Math.min(devicePixelRatio, QUALITY === 'low' ? 1 : 2);
+// The drawing buffer, not the CSS window, is the cost: 1600x900 at DPR 2 is
+// 5.8 MP and holds 60; 2560x1440 at DPR 2 is 14.7 MP and ran 36 fps. Cap the
+// buffer and let the ratio fall on a large window, never below 1.
+const MAX_BUFFER_PIXELS = QUALITY === 'low' ? 1_440_000 : 5_800_000;
+const bufferDpr = () => Math.min(devicePixelRatio, 2,
+  Math.max(1, Math.sqrt(MAX_BUFFER_PIXELS / Math.max(1, innerWidth * innerHeight))));
+let PIXEL_RATIO = bufferDpr();
+// A 120 Hz display mixed 8.3 and 16.6 ms callbacks at 5.8 MP (75 fps average,
+// 157/240 frames at 60), which reads as judder. On a heavy buffer, render every
+// other tick so the cadence is a consistent 60.
+let paced60 = innerWidth * innerHeight * PIXEL_RATIO * PIXEL_RATIO > 3_000_000;
 renderer.setPixelRatio(PIXEL_RATIO);
 renderer.setSize(innerWidth, innerHeight, false);
 renderer.outputColorSpace = THREE.SRGBColorSpace;
@@ -51,7 +65,7 @@ renderer.toneMapping = THREE.ACESFilmicToneMapping;
 // ACES at 1.12 put the sea, sand and hide at the top of the shoulder, where a
 // 10% change moves 0 px > 24 and every ground pass drowns. 1.12 -> 0.80 moved
 // 812,592 px at shot 04 and the frames read deeper on all three cameras.
-renderer.toneMappingExposure = 0.80;
+renderer.toneMappingExposure = LOOK.exposure;
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 renderer.setClearColor(new THREE.Color(PAL.sky.mid));
@@ -60,7 +74,7 @@ renderer.setClearColor(new THREE.Color(PAL.sky.mid));
 renderer.info.autoReset = false;
 
 const scene = new THREE.Scene();
-scene.fog = new THREE.Fog(new THREE.Color(PAL.sky.horizon), 180, 1800);
+scene.fog = new THREE.Fog(new THREE.Color(PAL.sky.horizon), LOOK.fog.near, LOOK.fog.far);
 
 const camera = new THREE.PerspectiveCamera(35, innerWidth / innerHeight, 0.5, 12000);
 camera.position.set(0, 26, -44);
@@ -70,18 +84,40 @@ scene.add(camera);
 // split of cool shadows against warm highlights, so the frame reads as one
 // image instead of a set of evenly-lit flat surfaces.
 const gradePass = new ShaderPass({
-  uniforms: { tDiffuse: { value: null }, uVignette: { value: 0.22 }, uSplit: { value: 0.55 },
-    uGamma: { value: 1.20 } },
+  uniforms: { tDiffuse: { value: null }, uVignette: { value: LOOK.grade.vignette },
+    uSplit: { value: LOOK.grade.split }, uGamma: { value: LOOK.grade.gamma },
+    uGlow: { value: LOOK.glow.strength }, uGlowThreshold: { value: LOOK.glow.threshold },
+    uGlowRadius: { value: LOOK.glow.radius }, uRes: { value: new THREE.Vector2(1, 1) } },
   vertexShader: /* glsl */ `
     varying vec2 vUv;
     void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }
   `,
   fragmentShader: /* glsl */ `
     uniform sampler2D tDiffuse;
-    uniform float uVignette, uSplit, uGamma;
+    uniform float uVignette, uSplit, uGamma, uGlow, uGlowThreshold, uGlowRadius;
+    uniform vec2 uRes;
     varying vec2 vUv;
     void main() {
       vec3 c = texture2D(tDiffuse, vUv).rgb;
+      // Scene-referred glow. The pass runs on the half-float HDR buffer, so
+      // the sun, glints and cloud rims are still above 1.0 here; a ring in the
+      // display pass only sees clipped 1.0 pixels, which is why pass 162's
+      // halation was inert. The loop is skipped entirely at strength 0.
+      if (uGlow > 0.0) {
+        vec3 glow = vec3(0.0);
+        float wsum = 0.0;
+        for (int i = 0; i < 12; i++) {
+          float a = float(i) * 2.39996323;
+          float r = mix(0.35, 1.0, fract(float(i) * 0.6180339)) * uGlowRadius;
+          vec3 s = texture2D(tDiffuse, vUv + vec2(cos(a), sin(a)) * r / uRes).rgb;
+          float sl = dot(s, vec3(0.2126, 0.7152, 0.0722));
+          float k = smoothstep(uGlowThreshold, uGlowThreshold * 1.45, sl);
+          glow += s * k;
+          wsum += k;
+        }
+        glow /= max(wsum, 1.0);
+        c += glow * vec3(1.04, 0.985, 0.93) * uGlow;
+      }
       // Mid-tone contrast in linear light, before ACES. 1.0 is the accepted look.
       c = pow(max(c, vec3(0.0)), vec3(1.0 / max(uGamma, 0.1)));
       float l = dot(c, vec3(0.2126, 0.7152, 0.0722));
@@ -101,7 +137,7 @@ const gradePass = new ShaderPass({
 // samples and the frame turns GPU-bound (~24 ms); 2x at retina density is the
 // same edge quality as 4x at 1x, and keeps the retinas at 60 fps.
 const gradeTarget = new THREE.WebGLRenderTarget(innerWidth, innerHeight,
-  { type: THREE.HalfFloatType, samples: PIXEL_RATIO > 1.5 ? 2 : 4 });
+  { type: THREE.HalfFloatType, samples: PIXEL_RATIO > 1.15 ? 2 : 4 });
 const composer = new EffectComposer(renderer, gradeTarget);
 composer.setSize(innerWidth, innerHeight);
 composer.addPass(new RenderPass(scene, camera));
@@ -110,31 +146,120 @@ composer.addPass(new OutputPass());
 // Pass 130: colour separation after the tone map. A channel multiply before
 // ACES compresses to a few levels (pass 129); this pass runs on display values,
 // so cool shadows and warm light can actually separate. Shipped at 1.8; 0 is inert.
+// Display-space finish: split-tone, a warm halation around highlights (film
+// bleed, not a bloom pass), and optional grain. Halation samples the framed
+// image on a golden-angle ring, so it needs no extra target and no second
+// scene render; the loop is skipped entirely when the term is 0.
 const lookPass = new ShaderPass({
-  uniforms: { tDiffuse: { value: null }, uLookSplit: { value: 1.8 } },
+  uniforms: {
+    tDiffuse: { value: null }, uLookSplit: { value: LOOK.post.split },
+    uContrast: { value: LOOK.post.contrast }, uSat: { value: LOOK.post.sat },
+    uClarity: { value: LOOK.post.clarity },
+    uGrain: { value: LOOK.post.grain }, uHalation: { value: LOOK.post.halation },
+    uHaloThreshold: { value: LOOK.post.haloThreshold }, uHaloWarm: { value: LOOK.post.haloWarm },
+    uHaloRadius: { value: LOOK.post.haloRadius }, uRes: { value: new THREE.Vector2(1, 1) },
+    uSeed: { value: 0 },
+  },
   vertexShader: /* glsl */ `
     varying vec2 vUv;
     void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }
   `,
   fragmentShader: /* glsl */ `
     uniform sampler2D tDiffuse;
-    uniform float uLookSplit;
+    uniform float uLookSplit, uContrast, uSat, uClarity, uGrain, uHalation, uHaloThreshold, uHaloWarm, uHaloRadius, uSeed;
+    uniform vec2 uRes;
     varying vec2 vUv;
+
+    float hash(vec2 p) {
+      p = fract(p * vec2(443.897, 441.423));
+      p += dot(p, p + 19.19);
+      return fract(p.x * p.y);
+    }
+
     void main() {
-      vec3 c = texture2D(tDiffuse, vUv).rgb;
+      vec2 uv = vUv;
+      vec3 c = texture2D(tDiffuse, uv).rgb;
+      // Clarity: a 1-device-pixel unsharp mask. The painterly materials are
+      // soft by design, so this restores edge definition on the membrane,
+      // scales, foam and cloud lobes without moving composition. 0 is inert.
+      if (uClarity != 0.0) {
+        vec2 px = 1.0 / uRes;
+        vec3 blur = texture2D(tDiffuse, uv + vec2(px.x, 0.0)).rgb
+                  + texture2D(tDiffuse, uv + vec2(-px.x, 0.0)).rgb
+                  + texture2D(tDiffuse, uv + vec2(0.0, px.y)).rgb
+                  + texture2D(tDiffuse, uv + vec2(0.0, -px.y)).rgb;
+        c += (c - blur * 0.25) * uClarity;
+      }
       float l = dot(c, vec3(0.2126, 0.7152, 0.0722));
       vec3 split = mix(vec3(0.90, 0.97, 1.10), vec3(1.08, 1.00, 0.94),
         smoothstep(0.06, 0.86, l));
       c *= mix(vec3(1.0), split, uLookSplit);
+
+      // Power curve in display space (the wok table's lookPower): it keeps
+      // white at white and moves the mid-tones, where an S-curve on this pale
+      // frame dies in the shoulder. 0 is inert.
+      if (uContrast != 0.0) c = pow(max(c, vec3(0.0)), vec3(1.0 + uContrast));
+      if (uSat != 1.0) {
+        float sl2 = dot(c, vec3(0.2126, 0.7152, 0.0722));
+        c = mix(vec3(sl2), c, uSat);
+      }
+
+      // Halation: only already-bright pixels contribute, and the ring is
+      // weighted by their brightness so the glow fades instead of tiling.
+      if (uHalation > 0.0) {
+        vec3 halo = vec3(0.0);
+        float wsum = 0.0;
+        for (int i = 0; i < 12; i++) {
+          float a = float(i) * 2.39996323;
+          float r = mix(0.35, 1.0, fract(float(i) * 0.6180339)) * uHaloRadius;
+          vec3 s = texture2D(tDiffuse, uv + vec2(cos(a), sin(a)) * r / uRes).rgb;
+          float sl = dot(s, vec3(0.2126, 0.7152, 0.0722));
+          float k = smoothstep(uHaloThreshold, uHaloThreshold + 0.35, sl);
+          halo += s * k;
+          wsum += k;
+        }
+        halo /= max(wsum, 1.0);
+        vec3 tint = mix(vec3(1.0), vec3(1.06, 0.98, 0.90), uHaloWarm);
+        c += halo * tint * uHalation;
+      }
+
+      if (uGrain > 0.0) c += (hash(gl_FragCoord.xy + uSeed) - 0.5) * uGrain;
       gl_FragColor = vec4(c, 1.0);
     }
   `,
 });
 composer.addPass(lookPass);
 window.__look = lookPass;
+// The finish works in device pixels: grain is per physical pixel and the halo
+// ring is authored in CSS px, so both follow the drawing buffer and DPR.
+const syncLookSize = () => {
+  const size = renderer.getDrawingBufferSize(new THREE.Vector2());
+  lookPass.uniforms.uRes.value.set(size.x, size.y);
+  lookPass.uniforms.uHaloRadius.value = LOOK.post.haloRadius * renderer.getPixelRatio();
+  gradePass.uniforms.uRes.value.set(size.x, size.y);
+  gradePass.uniforms.uGlowRadius.value = LOOK.glow.radius * renderer.getPixelRatio();
+};
+syncLookSize();
+// One place to change the finish from the console during a pass, in the same
+// spirit as ?fx=: the ladder runs on one compiled program, no reload.
+window.__lookSet = (over = {}) => {
+  const u = lookPass.uniforms;
+  const map = { lookSplit: u.uLookSplit, contrast: u.uContrast, sat: u.uSat, clarity: u.uClarity, grain: u.uGrain, halation: u.uHalation,
+    haloThreshold: u.uHaloThreshold, haloWarm: u.uHaloWarm, haloRadius: u.uHaloRadius };
+  for (const [k, v] of Object.entries(over)) {
+    if (Number.isFinite(+v) && map[k]) map[k].value = +v;
+    if (Number.isFinite(+v) && gradePass.uniforms['u' + k[0].toUpperCase() + k.slice(1)]) {
+      gradePass.uniforms['u' + k[0].toUpperCase() + k.slice(1)].value = +v;
+    }
+  }
+  return { look: Object.fromEntries(Object.entries(u).filter(([k]) => k !== 'tDiffuse')
+    .map(([k, x]) => [k, x.value?.isVector2 ? x.value.toArray() : x.value])),
+    grade: Object.fromEntries(Object.entries(gradePass.uniforms).filter(([k]) => k !== 'tDiffuse')
+      .map(([k, x]) => [k, x.value])) };
+};
 
 // ---------------------------------------------------------------- lighting
-const sun = new THREE.DirectionalLight(new THREE.Color('#ffe2b4'), 2.85);
+const sun = new THREE.DirectionalLight(new THREE.Color(LOOK.sun.color), LOOK.sun.intensity);
 sun.position.copy(SUN_DIR).multiplyScalar(400);
 // Ground the hero: one tight cascade that follows the animal, not the origin.
 sun.castShadow = true;
@@ -157,16 +282,16 @@ scene.add(sun.target);
 
 // The sea's green is easy to overdo: at full strength the ground colour paints
 // every pale surface (belly, jaw, membrane) a mint that fights the rust hide.
-const hemi = new THREE.HemisphereLight(new THREE.Color('#f7d8e4'), new THREE.Color('#b3a894'), 1.5);
+const hemi = new THREE.HemisphereLight(new THREE.Color(LOOK.hemi.sky), new THREE.Color(LOOK.hemi.ground), LOOK.hemi.intensity);
 scene.add(hemi);
 
 // a cool bounce from the sea, keeps the belly from going muddy
-const bounce = new THREE.DirectionalLight(new THREE.Color('#e4e0cc'), 0.42);
+const bounce = new THREE.DirectionalLight(new THREE.Color(LOOK.bounce.color), LOOK.bounce.intensity);
 bounce.position.set(0.2, -1, 0.3).multiplyScalar(300);
 scene.add(bounce);
 
 // warm rim from the opposite side so the shadowed flank still glows
-const rim = new THREE.DirectionalLight(new THREE.Color('#ffcf9a'), 0.85);
+const rim = new THREE.DirectionalLight(new THREE.Color(LOOK.rim.color), LOOK.rim.intensity);
 rim.position.set(0.9, 0.25, -0.5).multiplyScalar(300);
 scene.add(rim);
 
@@ -212,7 +337,7 @@ const camRig = {
 
 /** put the cinematic rig straight behind the dragon, no spring travel */
 function snapCamera() {
-  if (!dragon || !dragon.instance._displayState) return;
+  if (!dragon) return;
   subjectCamera?.reset();
   const st = dragon.state;
   const q = new THREE.Quaternion().setFromAxisAngle(Y_AXIS, st.heading ?? 0);
@@ -226,6 +351,11 @@ function snapCamera() {
   camRig.lookVel.set(0, 0, 0);
   camRig.mode = 'cinematic';
   updateCamera(1 / 60, dragon);
+  // updateCamera waits for the first display commit; the boot/travel snap must
+  // not leave the lens at the default camera while that copy catches up.
+  camera.position.copy(camRig.pos);
+  camera.up.set(0, 1, 0);
+  camera.lookAt(camRig.look);
 }
 
 function updateCamera(dt, dragon) {
@@ -470,6 +600,7 @@ function render() {
   if (dragon?.instance._displayLocked && !coastShadows?.update(camera)) map.updateShadow?.(dragon);
   sky.update(0, camera);
   renderer.info.reset();
+  lookPass.uniforms.uSeed.value = simTime * 24;
   composer.render();
 }
 
@@ -487,6 +618,8 @@ function advance(realDt) {
 
 // ---------------------------------------------------------------- loop
 let last = performance.now();
+let lastDraw = 0;
+const drawTimes = [];
 let fpsT = 0, fpsN = 0;
 const fpsEl = document.getElementById('fps');
 const modeEl = document.getElementById('mode');
@@ -495,6 +628,13 @@ const syncModeLabel = () => {
 };
 
 function frame(now) {
+  requestAnimationFrame(frame);
+  if (paced60 && now - lastDraw < 15) return;
+  lastDraw = now;
+  if (import.meta.env.DEV) {
+    drawTimes.push(now);
+    if (drawTimes.length > 1024) drawTimes.shift();
+  }
   audio.setPaused(paused || !!hud?.atlasOpen);
   const dt = Math.min(0.05, (now - last) / 1000);
   last = now;
@@ -507,14 +647,22 @@ function frame(now) {
     syncModeLabel();
     fpsT = 0; fpsN = 0;
   }
-  requestAnimationFrame(frame);
 }
 
 addEventListener('resize', () => {
   camera.aspect = innerWidth / innerHeight;
   camera.updateProjectionMatrix();
+  // A window that grows must not grow the buffer past the budget: maximizing
+  // a 1280x720 window to 2560x1440 would otherwise quadruple the fill.
+  const next = bufferDpr();
+  if (next !== PIXEL_RATIO) {
+    PIXEL_RATIO = next;
+    renderer.setPixelRatio(next);
+  }
+  paced60 = innerWidth * innerHeight * PIXEL_RATIO * PIXEL_RATIO > 3_000_000;
   renderer.setSize(innerWidth, innerHeight, false);
   composer.setSize(innerWidth, innerHeight);
+  syncLookSize();
 });
 
 addEventListener('keydown', (e) => {
@@ -561,9 +709,33 @@ addEventListener('keyup', (e) => {
 });
 
 // ---------------------------------------------------------------- fast travel
+/** Highest landmark or rock within `radius` of (x,z), not just terrain. */
+function solidTopNear(x, z, radius = 40) {
+  let top = -Infinity;
+  const v = new THREE.Vector3();
+  const visit = (root) => {
+    if (!root?.traverse) return;
+    root.updateMatrixWorld(true);
+    root.traverse((o) => {
+      if (!o.isMesh || !o.geometry?.attributes?.position) return;
+      const p = o.geometry.attributes.position;
+      for (let i = 0; i < p.count; i++) {
+        v.fromBufferAttribute(p, i).applyMatrix4(o.matrixWorld);
+        if (Math.abs(v.x - x) <= radius && Math.abs(v.z - z) <= radius) top = Math.max(top, v.y);
+      }
+    });
+  };
+  visit(marks?.group);
+  visit(rocks?.mesh);
+  return Number.isFinite(top) ? top : -Infinity;
+}
+
 /** Arrive near a canonical landmark, not on a 150m fly-in. */
 function travelTo(place) {
-  if(dragon?.instance._displayLocked)return null; // Explicit rebootstrap, not a cross-world display lease.
+  // `_displayLocked` is the normal steady state after the fixed-layout display
+  // copies bootstrap, not a reason to disable travel; the next display step
+  // certifies the arrived pose. The old guard made every destination fail once
+  // the first frame had committed.
   place = PLACES.find(p => p.id === (typeof place === 'string' ? place : place?.id));
   if (!dragon || !place) return null;
   const f = dragon.instance.flight;
@@ -590,6 +762,10 @@ function travelTo(place) {
   for (let dx = -60; dx <= 60; dx += 5) {
     for (let dz = -60; dz <= 60; dz += 5) high = Math.max(high, map.heightAt(x + dx, z + dz));
   }
+  // The glacier palace rises 160 m while the terrain under it is 77 m; a
+  // terrain-only +62 m put the arrival inside the spires. Clear the tallest
+  // solid near the arrival as well, or the display cannot certify the pose.
+  high = Math.max(high, solidTopNear(x, z));
   tour?.stop();
   input?.reset({ holdCourse: true });
   actions?.reset();
@@ -599,6 +775,9 @@ function travelTo(place) {
   f._snapshot();
   dragon.instance.repose(0);
   collision.lastEnvelope = collision.protectObject(dragon.instance.group, f);
+  // The display's cached previous pose belongs to the old side of the world;
+  // commit the arrival directly so the render and camera do not stay behind.
+  dragonDisplay?.sync();
   actions?.update(0, simTime);
   // Travel may discover the destination, but never grabs an egg.
   const discovered = hud?.checkDiscovery(f.position, eggs?.collected ?? 0);
@@ -612,6 +791,28 @@ function travelTo(place) {
 }
 
 // ---------------------------------------------------------------- boot
+/**
+ * A fresh open-water start each load: a random point on a ring outside the
+ * island, facing inward so the coast is always in the opening frame. Reject
+ * land, sea stacks and landmarks so neither the animal nor the chase lens
+ * starts inside a rock. The old southern point is the fallback.
+ */
+function spawnPose() {
+  for (let attempt = 0; attempt < 24; attempt++) {
+    const angle = Math.random() * Math.PI * 2;
+    const radius = 700 + Math.random() * 140;
+    const x = Math.sin(angle) * radius;
+    const z = Math.cos(angle) * radius;
+    if (map.heightAt(x, z) > 1) continue;
+    if (solidTopNear(x, z, 80) > -Infinity) continue;
+    return {
+      start: new THREE.Vector3(x, 100 + Math.random() * 30, z),
+      heading: Math.atan2(-x, -z) + (Math.random() - 0.5) * 0.5,
+    };
+  }
+  return { start: new THREE.Vector3(60, 145, 820), heading: Math.PI };
+}
+
 if (params.get('dragon') !== '0') {
   const { createDragon } = await import('./dragon/dragon.js');
   const headParam = params.get('head');
@@ -625,9 +826,7 @@ if (params.get('dragon') !== '0') {
     count: QUALITY === 'low' ? 1 : 3,
     ground: map.heightAt,
     collision,
-    // start off the southern coast, pointed north at the island
-    start: new THREE.Vector3(60, 145, 820),
-    heading: Math.PI,
+    ...spawnPose(),
     headGlb,
   });
   dragon.group.traverse(o => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } });
@@ -719,6 +918,7 @@ if (import.meta.env.DEV) {
 window.__ready = true;
 window.__three = { scene, camera, renderer, dragon, camRig, THREE };
 window.__grade = gradePass;
+window.__lookCfg = LOOK;
 window.__coastShadows = coastShadows;
 window.__world = { map, marks, eggs, hud, actions, places: PLACES, regions: REGIONS, ocean, rocks, tour, input, audio, collision };
 window.__advanceFrame = dt => { advance(dt); render(); return simTime; };
@@ -909,6 +1109,23 @@ window.__benchCpu = (frames = 1200) => {
   return { msPerStep: (performance.now() - start) / frames, frames };
 };
 /** Samples the running frame loop, not a synchronous submission loop. */
+/** Rendered frames, not display ticks: after the 60 cap, rAF runs at 120 while
+ * the loop deliberately draws every other tick. */
+window.__drawRaf = (frames = 180) => new Promise(resolve => {
+  drawTimes.length = 0;
+  const tick = () => {
+    if (drawTimes.length < frames + 1) { requestAnimationFrame(tick); return; }
+    const times = drawTimes.slice(0, frames + 1);
+    const intervals = times.slice(1).map((t, i) => t - times[i]);
+    const sorted = intervals.slice().sort((a, b) => a - b);
+    const percentile = p => sorted[Math.min(sorted.length - 1, Math.ceil(p * sorted.length) - 1)];
+    resolve({ frames, intervals, meanMs: intervals.reduce((a, b) => a + b, 0) / intervals.length,
+      medianMs: percentile(0.5), p95Ms: percentile(0.95), p99Ms: percentile(0.99),
+      maxMs: sorted.at(-1), over25Ms: intervals.filter(ms => ms > 25).length });
+  };
+  tick();
+});
+
 window.__benchRaf = (frames = 180) => new Promise(resolve => {
   const intervals = [];
   let prev = null, background = document.hidden;

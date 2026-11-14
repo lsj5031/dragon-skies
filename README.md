@@ -21,6 +21,15 @@ Production build:
 npm run build && npm run preview
 ```
 
+One-file artifact (default world, opens from `file://`, no server):
+
+```bash
+npm run single   # -> dist-single/dragon-skies.html
+```
+
+What transferred from wok-ing-dead, and what was measured and rejected:
+`docs/wok-lessons.md`.
+
 ## Deploy
 
 The game is a Cloudflare Worker (`dragon-skies`). Deploy the current tree with:
@@ -67,7 +76,10 @@ runs the moods then follows your input. Release holds a neutral course for
 another 0.6 seconds).
 
 URL flags: `?q=low` (lighter terrain, fewer trees, one distant dragon instead of
-three) and `?dragon=0` for the world on its own. `?slice=coastal` starts a
+three) and `?dragon=0` for the world on its own. Look-development flags read
+`src/look.js`: `?look=0` renders the raw composer, `?look=prev` the pre-pass
+table, `?sun=x,y,z[,intensity]` moves the key, and `?fx=contrast:0.18,sat:1.18`
+overrides one finish knob. `?slice=coastal` starts a
 continuous three-minute flight along the southern/eastern coast and outer
 reefs, driven by the normal flight model, then hands control back. `T` restarts
 that route on this URL. It does not teleport or promise timed landmark arrivals.
@@ -663,6 +675,8 @@ normal updates remain intact; broad speculative rig pooling was not added.
 ## Dev tools
 
 ```
+node tools/look-loop.mjs --out shots/look --ladder "contrast:0,contrast:0.18" --labels base,c018
+node tools/look-diff.mjs shots/look/base shots/look/c018 --diff --out shots/look/diff
 node tools/shot.mjs shots/x.png --time 20 --w 1600 --h 900 --q high
 node tools/shot.mjs shots/x.png --time 20 --view hero --dist 16        # parked camera
 node tools/shot.mjs shots/x.png --time 20 --at 120,70,400,3.14         # move the dragon

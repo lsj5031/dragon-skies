@@ -298,8 +298,27 @@ sheet, which costs form. Restore exact 0 in all four | not deployed |
 | 159 | dappled sunflecks on the forest floor: additive warm patches keyed to the terrain's `broad`/`mid` fields, masked to dry land above the beach (`diffuseColor.rgb += vec3(0.20,0.21,0.14) * gapN * mask * k`) (runtime A/B only) | 109/110 rejected the contact field on area, so this tested the complementary cue - light patches instead of darker ground - on the same floor | rejected: the floor is behind its own canopy at `04`. 0.25/0.40/0.55 moved 0/15/1,055 px > 24 (max 17/25/33; 4,404/9,702/12,730 > 8); the canary at 0.90 - a bright additive field - reached only 6,298 px > 24 (max 51, 16,971 > 8), and 0.55 survives 3,628 px > 12 in a 1024 preview. Restore 0 in `04` and 0 in `01`-`03` either way (the 86 px in `01` is the known first-frame artifact). The visible ground between crowns is too small a fraction of the frame for any strength to reach a real area, confirming 109/110 from the light side | not deployed |
 | 160 | dragon albedo chroma: luminance-preserving saturation lift on every dragon material's diffuse, `mix(vec3(lum), diffuseColor.rgb, uSat)` at `#include <color_fragment>`, laddered 1.15/1.30/1.45 against `reference/dragon.png` (runtime A/B only) | item 4: the painting's body is rust (#c8662a chest, #a35a32 back) while the hero renders pale sand | rejected: 1.15/1.30/1.45 moved 85/2,034/16,507 px > 24 in `01`, 372/5,590/10,662 in `02`, 5/5,474/35,374 in `03` (max 186/56/73); canary 2.2 49,340/30,551/133,136; restore 43/0/0. At 1:1 the lift warms the membrane from cream to orange - away from the reference, whose membrane is cream - while the body barely moves, so chroma is the wrong axis. (The first run used an undeclared uSat and returned four identical rungs; the canary rule caught it and the re-run declares the uniform.) | not deployed |
 | 161 | per-surface rust on the body: luminance-preserving hue shift toward rust on every dragon material except wing/membrane/eye/horn by name, `mix(diffuse, vec3(lum) * vec3(1.45,0.78,0.48), k)`, laddered 0.20/0.35/0.50 (runtime A/B only) | 160 showed global chroma is the wrong axis; this tested the body alone against `reference/dragon.png` | rejected: 0.20/0.35/0.50 moved 0/1/156 px > 24 in `02` and 0/1/4 in `03` (max 15/29/45 and 13/35/48); the canary at 0.90 - a near-total rust recolor - reached 32 px > 24 in `03` (max 72) and 1,707 in `02`. The body is a minority of the hero frame, so a per-surface body recolor cannot clear the area bar at these cameras. The name mask also could not run: all 18 dragon materials report `name === ''`, so every one was tinted. The skin is a distinct MeshPhysicalMaterial whose program key is `dragon-cg-skin-v8-rim`, the only reliable handle for a future per-surface pass | not deployed |
+| 162 | — | display-space halation: a 12-tap golden-angle ring around already-bright pixels (`uHalation`) | rejected, twice. Threshold 0.62 sits under this frame's sky/water display luminance, so 0.25 lifted the whole picture to milk (821k / 958k / 880k px >24). Raised to 0.95 and laddered 0.15-1.5, and **every rung was pixel-identical** (2,571 / 1,596 / 2,397 / 0) because the only pixels above 0.95 are already clipped at 255, where added light cannot move a value. Ships at 0; a glow needs a scene-referred bright pass, not a display-space one |
+| 163 | — | sun direction (`?sun=`): ahead-low, ahead-right, near head-on | rejected: the wok backlit-street lesson does not transfer. Ahead-low (`-0.78,0.22,-0.55`) moved 148k / 85k / 127k / 212k px >24 but the 1:1 hero crop is nearly indistinguishable from the shipped light; ahead-right (`0.78,0.22,-0.42`) warms the hero and shifts the palette; head-on (`-0.2,0.35,-0.92`) flattens the cloud layer to cream and erases the 155/156 silhouette work. The hero is already effectively front/side lit and its pale membrane does not turn into a silhouette. Shipped direction kept |
+| 164 | `src/look.js` + `src/main.js` display-space contrast (`uContrast`, shipped 0.18) | accepted after the S-curve failed: `c*c*(3-2c)` at 0.18 / 0.28 moved a mean 3.9 / 6.0 levels and 0 px >24 because the frame lives in its bright shoulder. `pow(c, 1+k)` is the lever that reaches the mid-tones: 0.10 / 0.18 / 0.28 moved 1.39M px >8 at every rung, max 9 / 16 / 24, and 0.18 deepens the sea and canopy while keeping the pastel key. 0.28 removes that key. Accepted at 0.18 even though it does not cross 24 alone |
+| 165 | `src/look.js` display-space saturation (`uSat`, shipped 1.18) | accepted: 1.10 moved 0 px >8 (max 7), 1.18 moved 83,516 >8 in the hero (max 17), 1.26 moved 322k >8 and 2,429 >16 (max 24); the 1.8 canary moved 445k >24, i.e. candy. 1.18 is the mildest rung that reads as richer water without leaving the palette |
+| 166 | `src/look.js` accepted combination (contrast 0.18 + sat 1.18) | accepted: each lever alone peaked under the 24-level bar (max 16 / 17), but together they clear it where it matters: 22,668 / 13,809 / **66,768** / 2,484 px >24 against the pre-pass capture (max 28-31). At 1000 px the sea holds a deeper teal, the sun path warms, and the cloud lobes keep their silhouette. Bench parity: 381 calls, 6,273,895 tris, 5.47 ms submit, 60 fps rAF, 0/120 frames over 25 ms; `npm run build` passes |
+| 167 | `src/look.js` + `src/main.js` scene-referred glow in the linear grade pass (`uGlow`, 12-tap golden-angle ring, threshold 1.0) | rejected: the hypothesis was that 162 failed only because it ran after ACES on clipped pixels, while the half-float grade target still carries the sun, glints and foam above 1.0. The hook binds - 0.35 / 0.7 at threshold 1.0 move `02` 36,115 / 43,427 px >24 (max 185 / 197), and 0.7 at threshold 0.8 moves 126,667 - but the look is a wash. At 1:1 the change lands on the broad foam sheets and the sun band, softening crest detail instead of adding a light source; `01` / `03` move only 154-457 px and `04` is 0. The frame's above-1.0 energy is low-frequency, so a compact ring has nothing to bloom and only veils what it samples. Ships at strength 0 (branch skipped); a real bloom needs a downsampled bright-pass chain and a scene with compact highlights |
+| 168 | `src/look.js` grade vignette 0.22 -> 0.30 / 0.38 (runtime A/B, no source change) | rejected: the frame is evenly lit into the corners, so this tested whether a stronger photographic edge adds focus. 0.30 moved 8,152-15,083 px >8 but max 12; 0.38 moved 113,883-165,132 >8 and max 23-24 with 0 px >24. The gradient is smooth and broad (only 11,714-21,528 >16), a corner darkening rather than a decisive shape, and under the 24-level bar at every rung. Shipped 0.22 kept |
+| 169 | `src/look.js` + `src/main.js` display-space clarity (1-px unsharp mask, `uClarity`) | tested, not shipped: 0.15 moved max 21-24 levels (0 px >24), 0.30 moved 69-181 px >24 (max 42-49), 0.50 moved 529-1,797 (max 65-71). At 1:1 the hero membrane and scale edges gain only slight definition at 0.30 and begin to halo at 0.50; four extra taps per pixel were not worth it while the frame was being paced for lag. Ships 0; the lever is available |
+
+## Look table and loop (2026-11-15)
+
+- `src/look.js` is now the one owner of the sun, lights, exposure, fog, grade and post finish. `?look=prev` is the pre-pass table, `?look=0` renders the raw composer, `?sun=x,y,z[,intensity]` moves the key, and `?fx=contrast:0.18,sat:1.18` overrides one flat name. `window.__lookSet({...})` applies a rung to the live page.
+- `node tools/look-loop.mjs --out DIR --ladder "contrast:0,contrast:0.18" --labels base,c018 --crops` captures the same four lenses at every rung **in one page, on one compiled program**, which is what makes a rung comparison honest. The DOM overlay is hidden by default (`--hud` restores it): the fps readout was contributing a constant ~2.5k px >24 to every diff.
+- `node tools/look-diff.mjs A B` reports mean, >8 / >16 / >24 and max with no image dependency (Chrome canvas). `--diff` writes amplified PNGs.
+- Raw-vs-grade is one flag: with the neutral path corrected, `?look=0` against the shipped look moves 624,735 / 738,817 / 674,062 / 85,705 px >24 in `01`-`04` (max 48-49), so the finish is a frame-wide grade rather than a micro-tone. The first measurement (1.16-1.22M) was taken while `?look=0` still carried the accepted contrast and saturation: the neutral table had been cloned from the updated one. A baseline flag is only as honest as its neutral state.
 
 ## Findings
+
+- **A display-space bright pass cannot bloom clipped highlights.** Above the threshold the pixels are already 255, so a ladder changes nothing; below it, the whole pale sky contributes and the term veils the frame. Halation needs a scene-referred bright pass before the tone map, not a post-ACES ring.
+- **A ring glow needs compact highlights, and this frame has none.** The scene's above-1.0 energy is broad foam sheets and the pale sky band, so a 12-tap ring averages across a sheet and returns a uniform lift: it softens the crests and adds milk instead of light. Moving the same ring before ACES (pass 167) only changes which values feed it; the filter, not the space, is the limit. A bloom here needs a downsampled bright-pass plus a scene with small bright sources.
+- **Two sub-threshold grade levers can compound past the bar.** Contrast 0.18 alone peaked at 16 levels and saturation 1.18 at 17, yet together they move 66,768 px >24 in the hero: the power curve darkens the mid-tone, then saturation spends the chroma that darkening leaves behind. Grade these together, not one at a time.
 
 - **Altitude kills small detail.** At ~96 m over 26 m water, sub-10 m detail
   does not clear the bar; only large-area changes do.
@@ -1079,6 +1098,35 @@ CPU margin: `--throttle=4` (CDP CPU throttling) gives median ~125 ms at both den
 
 Retina look: `LOOK_DPR=2 node tools/look-shots.mjs` captures 3200x1800. Parent `08509aa` (4x MSAA) and HEAD (2x) shot the same four poses; 1:1 center crops of the side and hero views show no visible stair-stepping on wing membranes, neck scales or horns, so the 2x retina MSAA is kept. Geometry shifts by the known one-tick display lag, so this is a visual edge check, not a pixel diff.
 
+## Buffer budget and pacing (2026-11-15)
+
+The headed loop exposed two separate problems behind "a bit laggy":
+
+- **A large window multiplied fill.** `PIXEL_RATIO` was capped at 2 but scaled
+  with CSS size, so 2560x1440 at DPR 2 is a 14.7 MP buffer: median 25.8 ms, p95
+  33.1, 138/240 frames over 25 ms, 36 fps. The 1600x900@2 buffer (5.8 MP) held
+  60.
+- **The 120 Hz display mixed cadences on a heavy buffer.** At 1600x900@2 the
+  loop alternated 8.3 and 16.6 ms callbacks: median 16.4, mean 13.9, 157/240 at
+  60, HUD 75. The average hid a 120/60 mix, which reads as judder.
+
+Policy: `MAX_BUFFER_PIXELS` 5.8M (the 1600x900@2 buffer), a `bufferDpr()` cap
+recomputed on resize, 2x MSAA once DPR > 1.15, and on buffers over 3 MP the
+loop draws every other 120 Hz tick. The dev-only `__drawRaf` samples rendered
+frames (rAF still ticks 120), and `tools/perf-live.mjs` now uses it, so the
+guard measures the paced cadence rather than the display tick.
+
+| case | before | after |
+|---|---|---|
+| 1600x900 @2 | 75 fps, 120/60 mix, mean 13.9 | 60 paced, median 16.7, mean 16.9, 0/240 >25 |
+| 2560x1440 @2 | 36 fps, 138/240 >25 | buffer 3211x1806, 60, 0/240 >25 |
+| 2560x1440 @1.25 | 62 fps, 3/240 >25 | 60 paced, 0/240 >25 |
+| 1600x900 @1 | 120 fps | 120 fps |
+| `perf:check` | PASS (rAF) | PASS (draw: 8.3 / 16.7, p95 21.6, 0/180 >25) |
+
+The one-file artifact was rebuilt after the change: 19.9 MB, 60 fps at both
+1600x900@2 and 2560x1440@2 from `file://`, 0 console errors, 0 failed requests.
+
 ## Current assessment
 
 Rubric (1–5, acceptance ~4.5): terrain silhouette 3.1, vegetation structure
@@ -1101,7 +1149,9 @@ look cameras, passes 109-110), not more tree parameters.
 
 1. Sun-anchored water cues are off-camera: the forward look is 42 deg from the
    sun with a 35 deg lens, so the mirror point lands at NDC x 1.5. Either
-   reframe one look toward the sun or drop the glitter road.
+   reframe one look toward the sun or drop the glitter road. Pass 167 confirms
+   this from the other side: the in-frame above-1.0 energy is foam and the pale
+   sky band, not a mirror point, so a ring glow has nothing compact to catch.
 2. Terrain silhouette is set by the heightfield: the land is a narrow strip
    within 40 m of the sea, so only geometry or a crest at its own edge moves it.
 3. Contact AO cannot be put in frame at the four look cameras (passes 109-110:
@@ -1116,3 +1166,7 @@ look cameras, passes 109-110), not more tree parameters.
 6. Re-run one ground probe under the new grade: the floor now sits lower on the
    curve, so the pass-109 multiply that moved at most 31 levels is worth one
    more A/B before committing to a camera reframe.
+7. The single-knob finish is at a plateau: 164/165 took contrast and
+   saturation, while 167 (scene-referred glow) and 168 (vignette) failed on
+   look or the 24-level bar. The next visual move is compositional (a look that
+   faces the sun) or a real bright-pass bloom chain, not another post knob.

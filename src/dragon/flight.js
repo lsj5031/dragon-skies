@@ -43,6 +43,13 @@ export function createControls(overrides = {}) {
   }, overrides);
 }
 
+/**
+ * Manual-flight thrust trim. Cruise equilibrium scales as cbrt(thrust), so
+ * 4.5 vs 3.0 raises the player's level cruise ~14% (14.3 -> 16.3 m/s) and
+ * sprint ~15% (19.1 -> 21.9), while autopilot and the 34 m/s cap stay put.
+ */
+const PLAYER_THRUST = 4.5;
+
 export class FlightController {
   constructor({
     seed = 1,
@@ -559,9 +566,10 @@ export class FlightController {
     const thrust = (this.mode === MODE.SWOOP ? 3.5 : 12.5)
       * lerp(lerp(0.55, 1.0, clamp(c.flapAmp * 1.4, 0, 1)), 0.9, tuck)
       * (tuck ? 1.35 : 1)
-      // At level cruise drag balances thrust / speed: thrust must exceed
-      // 0.0105 * 13.5^3 = 25.8 to sustain 13.5m/s, not the old ~12.
-      * lerp(1, 3.0, this.manualBlend);
+      // At level cruise thrust balances 0.0105 * v^3. The base thrust sustains
+      // ~9.9 m/s on autopilot; the manual trim (PLAYER_THRUST) is what the
+      // player feels, and 4.5 puts that equilibrium at ~16.3 m/s.
+      * lerp(1, PLAYER_THRUST, this.manualBlend);
     const gravity = 9.81 * Math.sin(this.pitch) * 0.55;
     this.speed += (thrust / Math.max(6, this.speed) - drag / Math.max(6, this.speed) * this.speed - gravity) * dt * 3.2;
     this.speed = clamp(this.speed, 8.5, 34);
