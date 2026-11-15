@@ -297,7 +297,9 @@ scene.add(rim);
 
 // ---------------------------------------------------------------- world
 const sky = createSky({ sunDir: SUN_DIR });
-const cloudCount = QUALITY === 'low' ? 60 : 84;
+// Each authored puff draws a second lobe now; keep the billboard budget near
+// the pre-lobe density instead of doubling the cloud cover along with it.
+const cloudCount = QUALITY === 'low' ? 42 : 60;
 const clouds = createCloudLayer({ count: cloudCount, sunDir: SUN_DIR, seed: 12 });
 const ocean = createOcean({ sunDir: SUN_DIR, segments: QUALITY === 'low' ? 300 : 460 });
 ocean.setCloudShadows(clouds.shadows);
@@ -308,6 +310,17 @@ const surf = createSurf({ rocks: rocks.mesh });
 scene.add(sky.mesh, sky.mist, clouds.mesh, ocean.mesh, rocks.mesh, surf.mesh, map.group, marks.group);
 // Terrain and vegetation ground each other; the sea stays unshadowed.
 map.group.traverse(o => { if (o.isMesh) { o.receiveShadow = true; o.castShadow = true; } });
+// Keep the forest colour and silhouette, but drop its shadow casters. At the
+// shipped cameras the canopy hides most of its own floor shadow: same-frame
+// A/Bs of the understorey/tufts and the two canopy layers moved 389 and 1,569
+// px >24 in 1.44M, while those casters cost ~5.5 ms of shadow-pass time at
+// retina density. Terrain, rocks, landmarks and the dragon still cast.
+const shadowlessLayers = new Set(['forest', 'broadleaf', 'understorey', 'meadow-tufts']);
+map.group.traverse(o => {
+  if (o.isMesh && (shadowlessLayers.has(o.name) || o.name.endsWith('-chunk')
+    || o.name.endsWith('-chunk-far')))
+    o.castShadow = false;
+});
 // the solid world the height field does not know: landmark batches and rock
 // spires. Foliage (trees), surf, ocean, clouds, eggs and beams stay passable.
 const collision = createCollision({ sources: [marks.group, rocks.mesh], terrain: map.terrain });
@@ -574,16 +587,21 @@ let dragonAssetTrial = null;
 const audio = createAudio({ button: document.getElementById('audio-state') });
 
 function step(dt) {
+  const probe = import.meta.env.DEV ? window.__stepStages : null;
+  const t0 = probe ? performance.now() : 0;
   simTime += dt;
   input?.update(dt);
   // The tour writes flight intent for this frame, or hands the keyboard layer
   // back mid-step if the player has taken over.
   tour?.update(dt);
+  const t1 = probe ? performance.now() : 0;
   ocean.update(dt, camera);
   clouds.update(dt);
   surf.update(dt);
-  map.update(dt);
+  map.update(dt, camera);
   marks.update(dt);
+  const t2 = probe ? performance.now() : 0;
+  let displayStart = 0, postStart = 0;
   if (dragon) {
     // Keep the shadow frustum on the animal, not on the world origin. Bias the
     // focus downward so the ground under the wings is inside the box; moving
@@ -592,22 +610,34 @@ function step(dt) {
     sun.target.position.copy(shadowFocus);
     sun.position.copy(shadowFocus).addScaledVector(SUN_DIR, 400);
     sun.target.updateMatrixWorld();
+    displayStart = probe ? performance.now() : 0;
     const displayed = dragonDisplay.step(dt);
+    if (probe) probe.display += performance.now() - displayStart;
     if (displayed) actions?.update(dt, simTime);
+    postStart = probe ? performance.now() : 0;
     audio.update(dragon.instance.flight, dragon.instance.controls,
       map.heightAt(dragon.state.position.x, dragon.state.position.z));
     eggs?.update(dt);
     hud?.checkDiscovery(dragon.state.position, eggs?.collected ?? 0);
     hud?.update(dt, dragon.state.position, dragon.state.heading);
     if(dragon.instance._displayLocked)map.updateShadow?.(dragon);
+    if (probe) probe.post += performance.now() - postStart;
   } else {
     hud?.update(dt, null, 0);
   }
+  const t5 = probe ? performance.now() : 0;
   updateCamera(dt, dragon);
+  if (probe) {
+    probe.input += t1 - t0;
+    probe.world += t2 - t1;
+    probe.other += (displayStart || postStart || t5) - t2;
+    probe.camera += performance.now() - t5;
+  }
 }
 
 function render() {
   dragonAssetTrial?.update(simTime);
+  dragon?.updateDetail(camera);
   if (dragon?.instance._displayLocked && !coastShadows?.update(camera)) map.updateShadow?.(dragon);
   sky.update(0, camera);
   renderer.info.reset();
@@ -649,8 +679,39 @@ function frame(now) {
   audio.setPaused(paused || !!hud?.atlasOpen);
   const dt = Math.min(0.05, (now - last) / 1000);
   last = now;
+  // Dev-only frame probe: enough to tell a simulation stall from a render or
+  // upload stall without changing the measured loop.
+  const frameLog = import.meta.env.DEV ? window.__frameLog : null;
+  if (frameLog) {
+    window.__stepStages = { input: 0, world: 0, display: 0, post: 0, other: 0, camera: 0 };
+    window.__displayStages = { begin: 0, update: 0, flight: 0, pose: 0, certify: 0, terrain: 0, clear: 0, protect: 0, commit: 0 };
+  }
+  const frameStart = frameLog ? performance.now() : 0;
   advance(dt);
+  const stepEnd = frameLog ? performance.now() : 0;
   render();
+  if (frameLog) {
+    const frameEnd = performance.now();
+    frameLog.push({
+      t: Math.round(frameEnd * 10) / 10,
+      dt: Math.round(dt * 10000) / 10000,
+      step: Math.round((stepEnd - frameStart) * 100) / 100,
+      draw: Math.round((frameEnd - stepEnd) * 100) / 100,
+      stages: window.__stepStages ? { ...window.__stepStages } : null,
+      displayStages: window.__displayStages ? { ...window.__displayStages } : null,
+      pos: dragon?.state.position.toArray().map((v) => Math.round(v * 10) / 10) ?? null,
+      speed: dragon?.state.speed ?? null,
+      index: tour?.state.index ?? null,
+      tourActive: !!tour?.active,
+      calls: renderer.info.render.calls,
+      tris: renderer.info.render.triangles,
+      programs: renderer.info.programs?.length ?? 0,
+      textures: renderer.info.memory.textures,
+      geometries: renderer.info.memory.geometries,
+      heap: performance.memory?.usedJSHeapSize ?? null,
+    });
+    if (frameLog.length > 30000) frameLog.shift();
+  }
 
   fpsT += dt; fpsN++;
   if (fpsT > 0.5) {
@@ -863,7 +924,16 @@ if (params.get('dragon') !== '0') {
     ...spawnPose(),
     headGlb,
   });
-  dragon.group.traverse(o => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } });
+  // Eyes, teeth, tongue and claws still light and self-shadow, but they do not
+  // cast into the shared shadow map. On the hero those 31 casters cost 31
+  // shadow draws and 16,880 tris; the frame difference is at most 6/255 at
+  // head range and 0 px >8. Display clones copy these flags.
+  const microShadowless = /eye|pupil|lid|glint|tooth|teeth|claw|nostril|tongue|mouth|commissure/i;
+  dragon.group.traverse(o => {
+    if (!o.isMesh) return;
+    o.castShadow = !microShadowless.test(o.name);
+    o.receiveShadow = true;
+  });
   dragonDisplay = createDragonDisplay({dragon,scene,collision,
     sources:[marks.group,rocks.mesh,map.terrain.userData.solidAssets?.group],terrain:map.terrain});
   eggs = createEggs({ heightAt: map.heightAt });

@@ -139,11 +139,12 @@ export function createTour({ dragon, map, places, playerInput, actions = null, o
     if (state.grace <= 0 && playerInput.manual) { stop('Free flight'); return; }
 
     let target = current();
+    let dx = 0, dz = 0, dist = 0;
     input.turn = 0;
     for (let guard = 0; guard < 2; guard++) {
-      const dx = target.x - flight.position.x;
-      const dz = target.z - flight.position.z;
-      const dist = Math.hypot(dx, dz);
+      dx = target.x - flight.position.x;
+      dz = target.z - flight.position.z;
+      dist = Math.hypot(dx, dz);
       const err = wrap(Math.atan2(dx, dz) - flight.heading);
 
       // Arrive *inside* the discovery radius: the tour is also the easiest way
@@ -162,14 +163,25 @@ export function createTour({ dragon, map, places, playerInput, actions = null, o
       if (!target) return;
     }
 
-    // Altitude is held against the landmark's own ground, not the ground below:
-    // a sea-level beacon and an ice palace on a 200 m shelf want the same
-    // clearance, and 62 m is above every spire on the route. Computed after the
-    // route check so a skipped landmark cannot leave one frame of pitch aimed
-    // at the place we are no longer going to.
+    // Altitude is held against the landmark's own ground, not just the ground
+    // below: a sea-level beacon and an ice palace on a 200 m shelf want the same
+    // clearance, and 62 m is above every spire on the route. Sample the leg
+    // ahead as well. Looking only at the two endpoints misses a ridge between
+    // them until the pose guard rejects the step; the animal then burns seconds
+    // against terrain instead of climbing over it.
     const altHere = map.heightAt(flight.position.x, flight.position.z);
     const altThere = map.heightAt(target.x, target.z);
-    const aimAlt = Math.max(altHere, altThere, 4) + state.altitude;
+    const span = Math.min(dist, 600);
+    let altAhead = altHere;
+    if (span > 0) {
+      const ux = dx / dist, uz = dz / dist;
+      const samples = Math.max(1, Math.ceil(span / 40));
+      for (let i = 0; i <= samples; i++) {
+        const d = span * i / samples;
+        altAhead = Math.max(altAhead, map.heightAt(flight.position.x + ux * d, flight.position.z + uz * d));
+      }
+    }
+    const aimAlt = Math.max(altHere, altThere, altAhead, 4) + state.altitude;
     input.pitch = clamp((aimAlt - flight.position.y) * 0.030, -0.85, 0.85);
     input.sprint = false;
     input.manual = true;

@@ -1398,6 +1398,21 @@ export class Dragon {
       this.legs.push({ tube: t, mesh, toes, claws });
     }
 
+    // The far-LOD flock is scenery. Its 22 claw cones disappear beyond 180 m;
+    // the 9 facial micro meshes hold until 500 m, where they are subpixel in
+    // the orbit views but still cost one draw each. Keep every mesh so a close
+    // pass can restore it.
+    this.microMeshes = [];
+    this.headMicroMeshes = [];
+    if (!fine) this.group.traverse((o) => {
+      if (!o.isMesh) return;
+      if (/claw/i.test(o.name)) this.microMeshes.push(o);
+      else if (/eye|pupil|lid|glint|tooth|teeth|nostril|tongue|mouth|commissure/i.test(o.name))
+        this.headMicroMeshes.push(o);
+    });
+    this.microVisible = true;
+    this.headMicroVisible = true;
+
     this._memOpts = {
       scallop: 0.15, lagLambda: 42, sag: 0.46, ripple: 0.40,
       cNear: C(PAL.dragon.membrane), cFar: C(PAL.dragon.membraneDeep),
@@ -1677,12 +1692,31 @@ export class Dragon {
   /** re-run the rig + mesh writes at the current control values */
   repose(dt = 1 / 120) { this._applyPose(dt); }
 
+  /** Toggle the subpixel far-LOD details without rebuilding the actor. */
+  setMicroDetail(visible) {
+    if (this.microVisible === visible) return;
+    this.microVisible = visible;
+    for (const mesh of this.microMeshes) mesh.visible = visible;
+  }
+
+  /** Facial LOD is a separate, more conservative distance tier. */
+  setHeadMicroDetail(visible) {
+    if (this.headMicroVisible === visible) return;
+    this.headMicroVisible = visible;
+    for (const mesh of this.headMicroMeshes) mesh.visible = visible;
+  }
+
   update(dt, { captureEvaluation = false } = {}) {
     this._poseEvaluation = null;
+    const probe = import.meta.env.DEV ? window.__displayStages : null;
+    const flightStart = probe ? performance.now() : 0;
     const state = this.flight.update(dt);
+    if (probe) probe.flight += performance.now() - flightStart;
     if (this.flight.collision?.usesAcceptedPoseTransaction?.(this.flight))
       this.flight.collision.beginPose(this);
+    const poseStart = probe ? performance.now() : 0;
     this._applyPose(dt, captureEvaluation);
+    if (probe) probe.pose += performance.now() - poseStart;
     return state;
   }
 
@@ -3097,6 +3131,10 @@ const TAIL_RAMP = [
 ];
 
 // ------------------------------------------------------------------ entry
+const _lodFrustum = new THREE.Frustum();
+const _lodViewProjection = new THREE.Matrix4();
+const _lodSphere = new THREE.Sphere();
+
 export function createDragon({ scene, sunDir, quality = 'high', count = quality === 'low' ? 2 : 5, ground = null, collision = null, start = null, heading = 0.35, headGlb = null } = {}) {
   setMembraneSun(sunDir);
   const flock = [];
@@ -3133,8 +3171,17 @@ export function createDragon({ scene, sunDir, quality = 'high', count = quality 
       collision,
     });
     d.group.scale.setScalar(0.55 + (i % 3) * 0.12);
+    // One conservative local sphere per background animal. The wing stroke
+    // changes the exact silhouette, so 25% padding keeps the whole animal
+    // visible whenever any of it could enter the frustum. The near hero is
+    // never culled: it is the subject and owns the display/collision path.
+    d.group.updateMatrixWorld(true);
+    const box = new THREE.Box3().setFromObject(d.group, true);
+    const sphere = box.getBoundingSphere(new THREE.Sphere());
+    const boundCenter = d.group.worldToLocal(sphere.center.clone());
+    const boundRadius = sphere.radius / d.group.scale.x * 1.25 + 0.5;
     scene.add(d.group);
-    flock.push({ d, main: false });
+    flock.push({ d, main: false, boundCenter, boundRadius });
   }
 
   let t = 0, pending = 0, pendingInput = null, fixedBusy = false;
@@ -3148,6 +3195,35 @@ export function createDragon({ scene, sunDir, quality = 'high', count = quality 
       if (fixedBusy || pending || main._advancingFixed) throw new Error('Finish isolated fixed advancement before ordinary update');
       t += dt;
       for (const f of flock) f.d.update(dt);
+    },
+    /** Cull whole off-screen background animals, then hide their subpixel claws up close. */
+    updateDetail(camera) {
+      if (!camera) return;
+      camera.updateMatrixWorld();
+      _lodViewProjection.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
+      _lodFrustum.setFromProjectionMatrix(_lodViewProjection);
+      const cp = camera.position;
+      for (const f of flock) {
+        if (f.main) continue;
+        const g = f.d.group, p = g.position, s = g.scale.x;
+        _lodSphere.center.copy(f.boundCenter).applyQuaternion(g.quaternion).multiplyScalar(s).add(p);
+        _lodSphere.radius = f.boundRadius * s;
+        g.visible = _lodFrustum.intersectsSphere(_lodSphere);
+        const dx = p.x - cp.x, dy = p.y - cp.y, dz = p.z - cp.z;
+        const d2 = dx * dx + dy * dy + dz * dz;
+        const limit = f.detailClose ? 220 : 180;
+        const close = d2 < limit * limit;
+        if (close !== f.detailClose) {
+          f.detailClose = close;
+          f.d.setMicroDetail(close);
+        }
+        const headLimit = f.headDetailClose ? 560 : 500;
+        const headClose = d2 < headLimit * headLimit;
+        if (headClose !== f.headDetailClose) {
+          f.headDetailClose = headClose;
+          f.d.setHeadMicroDetail(headClose);
+        }
+      }
     },
     /**
      * Explicit isolated caller, not the gameplay clock: count must be zero.

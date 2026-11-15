@@ -855,8 +855,11 @@ export function createMap({ quality = 'high' } = {}) {
 
   // ---- forests: multi-tier asymmetric fluted conifers with buttressed roots & branches
   const rng = mulberry(91);
-  const treeGeo = (() => {
-    const trunk = new THREE.CylinderGeometry(0.16, 0.56, 3.6, 12, 6);
+  function makeConiferGeometry({
+    trunkRadial = 12, trunkHeight = 6, branchRadial = 8, branchHeight = 3,
+    boughRadial = 18, boughHeight = 5,
+  } = {}) {
+    const trunk = new THREE.CylinderGeometry(0.16, 0.56, 3.6, trunkRadial, trunkHeight);
     trunk.translate(0, 1.75, 0);
     const tp = trunk.attributes.position;
     const trunkCols = new Float32Array(tp.count * 3);
@@ -884,7 +887,7 @@ export function createMap({ quality = 'high' } = {}) {
     trunk.setAttribute('color', new THREE.BufferAttribute(trunkCols, 3));
 
     const makeBranch = (len, r0, r1, y0, angY, tiltZ) => {
-      const br = new THREE.CylinderGeometry(r1, r0, len, 8, 3);
+      const br = new THREE.CylinderGeometry(r1, r0, len, branchRadial, branchHeight);
       br.translate(0, len * 0.5, 0);
       br.rotateZ(tiltZ);
       br.rotateY(angY);
@@ -903,7 +906,7 @@ export function createMap({ quality = 'high' } = {}) {
     const br3 = makeBranch(0.70, 0.11, 0.04, 1.42, -1.7, -1.00);
 
     const makeBough = (r, h, yLift, ox, oz, rx, rz, ry, baseMul, topMul, flutes = 6) => {
-      const geo = new THREE.ConeGeometry(r, h, 18, 5);
+      const geo = new THREE.ConeGeometry(r, h, boughRadial, boughHeight);
       const p = geo.attributes.position;
       const cols = new Float32Array(p.count * 3);
       const hHalf = h * 0.5;
@@ -953,7 +956,15 @@ export function createMap({ quality = 'high' } = {}) {
     const merged = mergeGeometries(parts);
     for (const g of parts) g.dispose();
     return merged;
-  })();
+  }
+  const treeGeo = makeConiferGeometry();
+  // A canopy 650 m away is roughly 22 px high at the shipped lens; its 18-sided
+  // boughs and segmented trunk cannot resolve. Keep the same six-tier profile
+  // and vertex colours, but spend far fewer segments on the same silhouette.
+  const treeFarGeo = makeConiferGeometry({
+    trunkRadial: 6, trunkHeight: 2, branchRadial: 4, branchHeight: 1,
+    boughRadial: 8, boughHeight: 2,
+  });
 
   // Canopy AO: two octaves of world-space value noise darken the crowns, so the
   // forest reads as a lit volume instead of one evenly lit green cushion. It is
@@ -1091,9 +1102,9 @@ float canopyNoise(vec3 x) {
   // ---- broadleaf rainforest crowns: a second silhouette so the canopy is not
   // one repeated conifer. Its own InstancedMesh, so the sealed compaction that
   // owns `trees` (and its instance buffer) is untouched.
-  const broadleafGeo = (() => {
+  function makeBroadleafGeometry({ trunkRadial = 7, trunkHeight = 3, blobDetail = 1 } = {}) {
     const parts = [];
-    const trunk = new THREE.CylinderGeometry(0.16, 0.44, 4.6, 7, 3);
+    const trunk = new THREE.CylinderGeometry(0.16, 0.44, 4.6, trunkRadial, trunkHeight);
     trunk.translate(0, 2.3, 0);
     const tp = trunk.attributes.position;
     const tc = new Float32Array(tp.count * 3);
@@ -1109,7 +1120,7 @@ float canopyNoise(vec3 x) {
       [0.35, 6.9, -0.95, 1.75], [-0.55, 7.2, 0.85, 1.55], [1.65, 6.6, 1.05, 1.25],
     ];
     for (const [ox, oy, oz, r] of blobs) {
-      const g = new THREE.IcosahedronGeometry(r, 1);
+      const g = new THREE.IcosahedronGeometry(r, blobDetail);
       const p = g.attributes.position;
       for (let i = 0; i < p.count; i++) {
         const jx = p.getX(i), jy = p.getY(i), jz = p.getZ(i);
@@ -1138,7 +1149,15 @@ float canopyNoise(vec3 x) {
     for (const g of normalized) g.dispose();
     merged.computeVertexNormals();
     return merged;
-  })();
+  }
+  const broadleafGeo = makeBroadleafGeometry();
+  // A broadleaf crown beyond 650 m is also about 20 px high; six 80-face
+  // icosahedra and a three-segment trunk cannot resolve. Keep the same six
+  // lobes, their jitter and their colour ramp on a 20-face sphere and a
+  // single trunk segment.
+  const broadleafFarGeo = makeBroadleafGeometry({
+    trunkRadial: 4, trunkHeight: 1, blobDetail: 0,
+  });
   const broadleafCount = quality === 'low' ? 120 : 380;
   const broadleaf = new THREE.InstancedMesh(broadleafGeo, new THREE.MeshStandardMaterial({
     vertexColors: true, roughness: 0.90, metalness: 0, flatShading: true,
@@ -1380,6 +1399,86 @@ float canopyNoise(vec3 x) {
       if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
     }
   }
+
+  // The conifer layer is 1700 instances over the whole island. A single
+  // InstancedMesh has a map-wide bounding sphere, so the chase camera submits
+  // all ~4.8M tree triangles even over open water. Split tree layers into
+  // world-space chunks; the hidden conifer source remains available for the
+  // coastal compaction below, and is re-chunked when that async owner settles.
+  const FOREST_LOD_ENTER = 650, FOREST_LOD_EXIT = 590;
+  const forestLOD = [];
+  function makeSpatialChunks(source, cell, prefix, farGeometry = null) {
+    const buckets = new Map();
+    const matrix = new THREE.Matrix4(), color = new THREE.Color();
+    for (let i = 0; i < source.count; i++) {
+      source.getMatrixAt(i, matrix);
+      const key = `${Math.floor(matrix.elements[12] / cell)},${Math.floor(matrix.elements[14] / cell)}`;
+      let items = buckets.get(key);
+      if (!items) buckets.set(key, items = []);
+      const item = { matrix: new THREE.Matrix4().copy(matrix) };
+      if (source.instanceColor) { source.getColorAt(i, color); item.color = color.clone(); }
+      items.push(item);
+    }
+    const root = new THREE.Group();
+    root.name = `${prefix}-chunks`;
+    for (const items of buckets.values()) {
+      const makeChunk = (geometry, name, visible) => {
+        const mesh = new THREE.InstancedMesh(geometry, source.material, items.length);
+        mesh.name = name;
+        mesh.instanceMatrix.setUsage(THREE.StaticDrawUsage);
+        items.forEach(({ matrix, color }, i) => {
+          mesh.setMatrixAt(i, matrix);
+          if (color) mesh.setColorAt(i, color);
+        });
+        mesh.instanceMatrix.needsUpdate = true;
+        if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
+        mesh.computeBoundingSphere();
+        mesh.frustumCulled = true;
+        mesh.castShadow = false;
+        mesh.receiveShadow = true;
+        mesh.visible = visible;
+        root.add(mesh);
+        return mesh;
+      };
+      const near = makeChunk(source.geometry, `${prefix}-chunk`, true);
+      if (farGeometry) {
+        const far = makeChunk(farGeometry, `${prefix}-chunk-far`, false);
+        forestLOD.push({ near, far, sphere: near.boundingSphere });
+      }
+    }
+    return root;
+  }
+  function updateForestLOD(camera) {
+    for (const { near, far, sphere } of forestLOD) {
+      // Only simplify a chunk when all of it is beyond the threshold, not just
+      // its centre; a chunk straddling the camera must keep every near tree.
+      const distance = Math.max(0, camera.position.distanceTo(sphere.center) - sphere.radius);
+      const useFar = far.visible ? distance > FOREST_LOD_EXIT : distance > FOREST_LOD_ENTER;
+      if (useFar !== far.visible) {
+        far.visible = useFar;
+        near.visible = !useFar;
+      }
+    }
+  }
+  let forestChunks = null;
+  function buildForestChunks() {
+    if (forestChunks) {
+      group.remove(forestChunks);
+      forestChunks.traverse(o => { if (o.isInstancedMesh) o.dispose(); });
+    }
+    forestLOD.length = 0;
+    forestChunks = makeSpatialChunks(trees, 320, 'forest', treeFarGeo);
+    group.add(forestChunks);
+    trees.visible = false;
+  }
+  buildForestChunks();
+
+  // The broadleaf layer is smaller but also map-wide. A coarser 640 m grid is
+  // enough to cull its off-camera rainforest crowns without adding many draws;
+  // unlike the conifers it has no async compaction owner.
+  const broadleafChunks = makeSpatialChunks(broadleaf, 640, 'broadleaf', broadleafFarGeo);
+  group.add(broadleafChunks);
+  broadleaf.visible = false;
 
   // ---- fallen deadwood: pale broken trunks on the forest floor, the detail
   // that makes a canopy read as a place something happened in.
@@ -1651,6 +1750,8 @@ float canopyNoise(vec3 x) {
         mesh.computeBoundingSphere();
       }
       terrain.castShadow = true; terrain.receiveShadow = true;
+      // The coast loader compacts the source tree buffer in place.
+      buildForestChunks();
     }).catch(() => {});
   }
   // Local-only studies own their temporary visibility, materials and solids.
@@ -1736,6 +1837,6 @@ float canopyNoise(vec3 x) {
     landness: (x, z) => landness(x, z) > 0.2,
     treeCount: placed,
     updateShadow,
-    update() {},
+    update(_dt, camera) { if (camera) updateForestLOD(camera); },
   };
 }

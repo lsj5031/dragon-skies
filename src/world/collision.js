@@ -357,7 +357,11 @@ export function createTerrainEnvelope(mesh, cell = 12) {
     const ny = (t[5]-t[2])*(t[6]-t[0])-(t[3]-t[0])*(t[8]-t[2]);
     const nz = (t[3]-t[0])*(t[7]-t[1])-(t[4]-t[1])*(t[6]-t[0]);
     if (Math.abs(ny) < 1e-12) continue;
-    t.push(-nx/ny, -nz/ny, Math.max(t[1],t[4],t[7]));
+    const sx = -nx / ny, sz = -nz / ny;
+    // Cache the plane gradient's norm with the immutable triangle. The floor
+    // and sweep queries both need it on every visit; deriving it once here
+    // removes a hypot from their per-triangle hot loops.
+    t.push(sx, sz, Math.max(t[1], t[4], t[7]), Math.hypot(sx, 1, sz));
     for (let x = Math.floor(Math.min(t[0],t[3],t[6])/cell); x <= Math.floor(Math.max(t[0],t[3],t[6])/cell); x++)
       for (let z = Math.floor(Math.min(t[2],t[5],t[8])/cell); z <= Math.floor(Math.max(t[2],t[5],t[8])/cell); z++) {
         const k = key(x,z);
@@ -416,6 +420,7 @@ export function createTerrainEnvelope(mesh, cell = 12) {
     return false;
   };
   const floor = (p, r) => {
+    const r2 = r * r + 1e-9;
     let top = -Infinity;
     for (let x = Math.floor((p.x-r)/cell); x <= Math.floor((p.x+r)/cell); x++)
       for (let z = Math.floor((p.z-r)/cell); z <= Math.floor((p.z+r)/cell); z++) {
@@ -426,7 +431,7 @@ export function createTerrainEnvelope(mesh, cell = 12) {
           const node = nodes[n];
           const bx = Math.max(node.minX-p.x,0,p.x-node.maxX);
           const bz = Math.max(node.minZ-p.z,0,p.z-node.maxZ);
-          if ((node.maxY+r < p.y && top < p.y) || bx*bx+bz*bz > r*r+1e-9) {
+          if ((node.maxY+r < p.y && top < p.y) || bx*bx+bz*bz > r2) {
             n = node.next; continue;
           }
           n++;
@@ -436,8 +441,8 @@ export function createTerrainEnvelope(mesh, cell = 12) {
             if (t[11] + r < p.y && top < p.y) continue;
             const bx=Math.max(Math.min(t[0],t[3],t[6])-p.x,0,p.x-Math.max(t[0],t[3],t[6]));
             const bz=Math.max(Math.min(t[2],t[5],t[8])-p.z,0,p.z-Math.max(t[2],t[5],t[8]));
-            if (bx*bx+bz*bz > r*r+1e-9) continue;
-            const sx = t[9], sz = t[10], norm = Math.hypot(sx,1,sz);
+            if (bx*bx+bz*bz > r2) continue;
+            const sx = t[9], sz = t[10], norm = t[12];
             // Unconstrained maximum of terrainY + lower-hemisphere height.
             const qx = p.x + r*sx/norm, qz = p.z + r*sz/norm;
             let positive = false, negative = false;
@@ -472,21 +477,24 @@ export function createTerrainEnvelope(mesh, cell = 12) {
       }
     return top;
   };
+  // A linear sphere sweep against a vertex/edge is quadratic. Keep this
+  // helper out of sweep's per-triangle closure so each query does not allocate
+  // a new function in the collision hot path.
+  const quadraticHit = (x,y,z,vx,vy,vz,ar,dr,lo=0,hi=1) => {
+    const A=vx*vx+vy*vy+vz*vz-dr*dr;
+    const B=2*(x*vx+y*vy+z*vz-ar*dr);
+    const C=x*x+y*y+z*z-ar*ar;
+    const at=t=>(A*t+B)*t+C;
+    let min=Math.min(at(lo),at(hi));
+    if (A>1e-14) min=Math.min(min,at(THREE.MathUtils.clamp(-B/(2*A),lo,hi)));
+    return min < -1e-9;
+  };
   // Continuous sphere/triangle contact with linearly changing centre/radius.
   // Face contacts are linear; edge/vertex distance minus radius is quadratic.
   const sweep = (a, ar, b, br) => {
     const dx=b.x-a.x,dy=b.y-a.y,dz=b.z-a.z,dr=br-ar,r=Math.max(ar,br);
     const minX=Math.min(a.x,b.x)-r-1e-8,maxX=Math.max(a.x,b.x)+r+1e-8;
     const minZ=Math.min(a.z,b.z)-r-1e-8,maxZ=Math.max(a.z,b.z)+r+1e-8,minY=Math.min(a.y,b.y);
-    const quadraticHit = (x,y,z,vx,vy,vz,lo=0,hi=1) => {
-      const A=vx*vx+vy*vy+vz*vz-dr*dr;
-      const B=2*(x*vx+y*vy+z*vz-ar*dr);
-      const C=x*x+y*y+z*z-ar*ar;
-      const at=t=>(A*t+B)*t+C;
-      let min=Math.min(at(lo),at(hi));
-      if (A>1e-14) min=Math.min(min,at(THREE.MathUtils.clamp(-B/(2*A),lo,hi)));
-      return min < -1e-9;
-    };
     for (let x=Math.floor((Math.min(a.x,b.x)-r)/cell);x<=Math.floor((Math.max(a.x,b.x)+r)/cell);x++)
       for (let z=Math.floor((Math.min(a.z,b.z)-r)/cell);z<=Math.floor((Math.max(a.z,b.z)+r)/cell);z++) {
         const bucket = grid.get(key(x,z));
@@ -500,15 +508,16 @@ export function createTerrainEnvelope(mesh, cell = 12) {
           if (node.end-node.start > 32) continue;
           for (let i = node.start; i < node.end; i++) {
             const t = bucket[i];
-            if (t[11]+r < Math.min(a.y,b.y)) continue;
+            if (t[11]+r < minY) continue;
             if (Math.max(t[0],t[3],t[6])<Math.min(a.x,b.x)-r-1e-8 ||
               Math.min(t[0],t[3],t[6])>Math.max(a.x,b.x)+r+1e-8 ||
               Math.max(t[2],t[5],t[8])<Math.min(a.z,b.z)-r-1e-8 ||
               Math.min(t[2],t[5],t[8])>Math.max(a.z,b.z)+r+1e-8) continue;
-            const norm=Math.hypot(t[9],1,t[10]),nx=-t[9]/norm,ny=1/norm,nz=-t[10]/norm;
+            const norm=t[12],nx=-t[9]/norm,ny=1/norm,nz=-t[10]/norm;
             const distance=(a.x-t[0])*nx+(a.y-t[1])*ny+(a.z-t[2])*nz;
             const velocity=dx*nx+dy*ny+dz*nz;
-            for (const time of [0,1]) {
+            for (let ti=0;ti<2;ti++) {
+              const time=ti;
               const d=distance+velocity*time;
               if (Math.abs(d)>=ar+dr*time-1e-8) continue;
               const qx=a.x+dx*time-d*nx,qz=a.z+dz*time-d*nz;
@@ -520,7 +529,8 @@ export function createTerrainEnvelope(mesh, cell = 12) {
               }
               if (!(positive&&negative)) return false;
             }
-            for (const side of [-1,1]) {
+            for (let si=0;si<2;si++) {
+              const side=si?1:-1;
               const den=velocity-side*dr;
               if (Math.abs(den)<1e-14) continue;
               const time=(side*ar-distance)/den;
@@ -538,7 +548,7 @@ export function createTerrainEnvelope(mesh, cell = 12) {
             for (let j=0;j<3;j++) {
               const u=j*3,v=((j+1)%3)*3;
               const px=a.x-t[u],py=a.y-t[u+1],pz=a.z-t[u+2];
-              if (quadraticHit(px,py,pz,dx,dy,dz)) return false;
+              if (quadraticHit(px,py,pz,dx,dy,dz,ar,dr)) return false;
               const ex=t[v]-t[u],ey=t[v+1]-t[u+1],ez=t[v+2]-t[u+2];
               const length2=ex*ex+ey*ey+ez*ez;
               const start=(px*ex+py*ey+pz*ez)/length2,rate=(dx*ex+dy*ey+dz*ez)/length2;
@@ -550,7 +560,7 @@ export function createTerrainEnvelope(mesh, cell = 12) {
                 hi=Math.min(1,Math.max(-start/rate,(1-start)/rate));
               }
               if (lo<=hi && quadraticHit(px-ex*start,py-ey*start,pz-ez*start,
-                dx-ex*rate,dy-ey*rate,dz-ez*rate,lo,hi)) return false;
+                dx-ex*rate,dy-ey*rate,dz-ez*rate,ar,dr,lo,hi)) return false;
             }
           }
         }
@@ -1798,16 +1808,23 @@ export function createCollision({
     }
 
     const nearSolid = nearest(f.position, 24) >= 0;
+    // The root proximity gate is deliberately wider than the animal. A tall
+    // landmark can put its nearest point inside that 24 m root radius while
+    // every posed mesh is still above it. The nearest solid point outside the
+    // posed AABB proves the body cannot touch that solid; do not build and
+    // solve the complete cover in that case.
+    group.updateMatrixWorld(true);
+    const solidReachesBody = nearSolid &&
+      new THREE.Box3().setFromObject(group, true).expandByScalar(0.25).containsPoint(_point);
     // A 20 m root-centred terrain halo made every low pass pay for the full
     // posed-cover solve even when every rendered mesh was still 15-20 m clear.
     // The display's presentation gate still certifies the actual swept mesh
     // bounds against terrain on every step; this only skips the redundant
     // cover solve while the root is comfortably above its local terrain.
-    if (!nearSolid && !ground?.near(f.position, 12)) {
+    if (!solidReachesBody && !ground?.near(f.position, 12)) {
       pendingPoses.delete(f);
       return { ms: performance.now() - started, spheres: 0, pushes: 0 };
     }
-    group.updateMatrixWorld(true);
     let coverCount = 0, maxRadius = 0;
     let history = histories.get(f);
     if (!history) histories.set(f, history = { meshes: new WeakMap(), position: f.position.clone(),
