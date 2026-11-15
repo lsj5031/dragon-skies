@@ -339,14 +339,20 @@ const camRig = {
 function snapCamera() {
   if (!dragon) return;
   subjectCamera?.reset();
-  const st = dragon.state;
-  const q = new THREE.Quaternion().setFromAxisAngle(Y_AXIS, st.heading ?? 0);
-  const back = 9.0 + (st.speed ?? 0) * 0.28;
+  const st = dragon.state, f = dragon.instance?.flight;
+  // Travel has already committed the new pose, but `state` can still be the
+  // previous display frame for a beat. Snap the lens from the live flight
+  // heading/position so a fast arrival cannot put the camera behind the wrong
+  // shoulder and hide the landmark.
+  const position = f?.position ?? st.position;
+  const heading = f?.heading ?? st.heading ?? 0;
+  const q = new THREE.Quaternion().setFromAxisAngle(Y_AXIS, heading);
+  const back = 9.0 + (f?.speed ?? st.speed ?? 0) * 0.28;
   const framing = import.meta.env.DEV && camRig.framing39;
-  camRig.pos.copy(st.position).add((framing ? new THREE.Vector3(-9, 4.5, -14) :
+  camRig.pos.copy(position).add((framing ? new THREE.Vector3(-9, 4.5, -14) :
     new THREE.Vector3(-3.9, 1.7, -back)).applyQuaternion(q));
-  camRig.look.copy(st.position);
-  camRig.focus = st.position.clone();
+  camRig.look.copy(position);
+  camRig.focus = position.clone();
   camRig.vel.set(0, 0, 0);
   camRig.lookVel.set(0, 0, 0);
   camRig.mode = 'cinematic';
@@ -370,6 +376,11 @@ function updateCamera(dt, dragon) {
     // Close-up on the skull while the animal flies. The rig is locked to the
     // head's own transform, so a banking turn swings the camera with it, and
     // sits in the front hemisphere where the neck and wings can't clip it.
+    // The cinematic 35-degree lens was too tight here: the near wing filled the
+    // edge of the frame and the head read as a crop. A slightly wider lens and
+    // a little more stand-off keep the skull large without the wing cutting in.
+    camera.fov += (42 - camera.fov) * (1 - Math.exp(-6 * dt));
+    camera.updateProjectionMatrix();
     const group = dragon?.group, head = group?.getObjectByName('head');
     if (!head) return;
     orbit.enabled = false;
@@ -382,9 +393,9 @@ function updateCamera(dt, dragon) {
     const aim = hp.clone().addScaledVector(fwd, 0.45).add(new THREE.Vector3(0, 0.12, 0));
     const sweep = Math.sin(cam.t * 0.5);
     const desired = hp.clone()
-      .addScaledVector(fwd, 3.8)
-      .addScaledVector(right, sweep * 2.2)
-      .add(new THREE.Vector3(0, 0.85 + Math.cos(cam.t * 0.31) * 0.16, 0));
+      .addScaledVector(fwd, 4.4)
+      .addScaledVector(right, sweep * 1.4)
+      .add(new THREE.Vector3(0, 1.2 + Math.cos(cam.t * 0.31) * 0.12, 0));
     // Rigid, not sprung: a close rig that lags a 17 m/s animal by even a
     // tenth of a second ends up behind its own subject. The head is already
     // stabilised by the rig, so following it exactly is smooth enough.
@@ -741,9 +752,20 @@ function travelTo(place) {
   const f = dragon.instance.flight;
   const heading = Number.isFinite(f.heading) ? f.heading : Math.PI;
   let arrival = null;
+  // The glacier citadel owns a 160 m shelf. A centre arrival cleared the
+  // tallest spire by 62 m, which left the palace far below and behind the
+  // chase lens. Arrive 80 m short on the current heading, facing the palace;
+  // the arrival still sits above every solid, but the destination has scale.
+  if (place.id === 'glacier') {
+    const x = place.x - Math.sin(heading) * 80;
+    const z = place.z - Math.cos(heading) * 80;
+    const clear = !PLACES.some(p => p !== place &&
+      Math.hypot(x - p.x, z - p.z) < p.r + 8);
+    if (clear) arrival = { x, z };
+  }
   // Delta and Mud Den overlap. Find a nearby point belonging only to the
   // requested footprint, including the first second of neutral flight.
-  for (const radius of [0, 20, 40, 60]) {
+  if (!arrival) for (const radius of [0, 20, 40, 60]) {
     for (let i = 0; i < (radius ? 16 : 1); i++) {
       const angle = i * Math.PI / 8;
       const x = place.x + Math.sin(angle) * radius, z = place.z + Math.cos(angle) * radius;
@@ -762,14 +784,23 @@ function travelTo(place) {
   for (let dx = -60; dx <= 60; dx += 5) {
     for (let dz = -60; dz <= 60; dz += 5) high = Math.max(high, map.heightAt(x + dx, z + dz));
   }
-  // The glacier palace rises 160 m while the terrain under it is 77 m; a
-  // terrain-only +62 m put the arrival inside the spires. Clear the tallest
-  // solid near the arrival as well, or the display cannot certify the pose.
-  high = Math.max(high, solidTopNear(x, z));
+  // Clear solids directly under the arrival on every destination. For the
+  // glacier, only inspect the touchdown footprint: the old 40 m probe caught
+  // the palace crown from the nearby approach and forced the dragon level with
+  // the spires, so the chase lens looked straight over the destination.
+  const probe = place.id === 'glacier' ? 15 : 40;
+  high = Math.max(high, solidTopNear(x, z, probe));
+  const glacierTop = place.id === 'glacier' ? solidTopNear(place.x, place.z, 80) : -Infinity;
+  // Arrive below the crown but well clear of the mountain ledge. At 80 m short
+  // the footprint is already outside the palace, so the old crown+18 floor only
+  // put the camera above the iced spires and hid the landmark beneath it.
+  const arrivalY = place.id === 'glacier'
+    ? Math.max(high + 28, glacierTop - 25)
+    : high + 62;
   tour?.stop();
   input?.reset({ holdCourse: true });
   actions?.reset();
-  f.arrive(new THREE.Vector3(x, high + 62, z), heading);
+  f.arrive(new THREE.Vector3(x, arrivalY, z), heading);
   collision.beginStep(f);
   collision.resolve(f, 0);
   f._snapshot();
@@ -779,9 +810,12 @@ function travelTo(place) {
   // commit the arrival directly so the render and camera do not stay behind.
   dragonDisplay?.sync();
   actions?.update(0, simTime);
-  // Travel may discover the destination, but never grabs an egg.
-  const discovered = hud?.checkDiscovery(f.position, eggs?.collected ?? 0);
-  if (!discovered) hud?.toast(place.name);
+  // Travel may discover the destination, but never grabs an egg. Announce the
+  // destination after the discovery check even when it is already known; the
+  // old region toast otherwise stayed on screen and labelled the glacier as
+  // the place the player just left.
+  hud?.checkDiscovery(f.position, eggs?.collected ?? 0);
+  hud?.toast(place.name);
   hud?.update(1 / 15, f.position, heading);
   hud?.setAtlas(false);
   acc = 0;
@@ -937,6 +971,10 @@ window.__teleport = (x, y, z, heading) => {
   collision.beginStep(f);
   dragon.update(1 / 120);
   collision.lastEnvelope = collision.protectObject(dragon.instance.group, f);
+  // A teleport has no continuous sweep. Commit the display at the new pose
+  // before the next ordinary step, or the presentation gate will union the
+  // old and new mesh bounds and spend a frame certifying the whole world.
+  dragonDisplay?.sync();
   actions?.update(1 / 120, simTime);
   snapCamera();
   render();

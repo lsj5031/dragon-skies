@@ -672,6 +672,11 @@ export function createMap({ quality = 'high' } = {}) {
         // darker than flats, and let the low ground read as holding moisture.
         float basinField = sin(q.x * 0.031 + sin(q.y * 0.024) * 2.1)
                          * sin(q.y * 0.027 + sin(q.x * 0.021) * 1.7);
+        // A finer meter-scale clump breaks the last flat green fill without
+        // introducing a texture fetch or a new draw.
+        float clump = sin(q.x * 1.9 + sin(q.y * 1.3) * 1.8)
+                    * sin(q.y * 2.2 - q.x * 0.7);
+        diffuseColor.rgb *= 1.0 + clump * 0.060 * inland;
         float formAmp = 0.45;
         diffuseColor.rgb *= 1.0 + basinField * formAmp;
         diffuseColor.rgb *= mix(1.0, 0.90, smoothstep(0.20, 0.55, steep) * 0.85);
@@ -1171,6 +1176,130 @@ float canopyNoise(vec3 x) {
   if (broadleaf.instanceColor) broadleaf.instanceColor.needsUpdate = true;
   broadleaf.frustumCulled = false;
   group.add(broadleaf);
+
+  // ---- understorey and meadow tufts. The aerial camera made the meadow read
+  // as a green carpet between clone-stamped trunks; these two cheap instanced
+  // layers put a break at the scale the chase lens actually sees. Both are
+  // built from the same low-poly vocabulary as the conifers, not imported assets.
+  const shrubGeo = (() => {
+    const parts = [];
+    const srng = mulberry(617);
+    for (const [ox, oy, oz, r] of [
+      [0, 0.55, 0, 0.78], [-0.55, 0.38, 0.18, 0.55],
+      [0.48, 0.32, -0.20, 0.62], [0.05, 0.85, 0.12, 0.42],
+    ]) {
+      const g = new THREE.IcosahedronGeometry(r, 0);
+      const p = g.attributes.position, cols = new Float32Array(p.count * 3);
+      for (let i = 0; i < p.count; i++) {
+        const j = 0.82 + srng() * 0.34;
+        let vx = p.getX(i) * j, vy = p.getY(i) * j, vz = p.getZ(i) * j;
+        p.setXYZ(i, vx, vy * 0.72, vz);
+        const t = clamp((vy / (r * 1.4)) * 0.5 + 0.5, 0, 1);
+        const h = 0.92 + srng() * 0.16;
+        cols[i * 3] = (0.16 + 0.16 * t) * h;
+        cols[i * 3 + 1] = (0.31 + 0.22 * t) * h;
+        cols[i * 3 + 2] = (0.13 + 0.10 * t) * h;
+      }
+      g.setAttribute('color', new THREE.BufferAttribute(cols, 3));
+      g.translate(ox, oy, oz);
+      parts.push(g);
+    }
+    const merged = mergeGeometries(parts);
+    for (const g of parts) g.dispose();
+    merged.computeVertexNormals();
+    return merged;
+  })();
+  const shrubCount = quality === 'low' ? 220 : 520;
+  const shrubs = new THREE.InstancedMesh(shrubGeo, new THREE.MeshStandardMaterial({
+    vertexColors: true, roughness: 0.92, metalness: 0, flatShading: true,
+  }), shrubCount);
+  shrubs.name = 'understorey';
+  shrubs.receiveShadow = true;
+  const urng = mulberry(613), uEuler = new THREE.Euler();
+  let us = 0, ua = 0;
+  while (us < shrubCount && ua < shrubCount * 40) {
+    ua++;
+    const x = x0 + urng() * w, z = z0 + urng() * d;
+    const y = heightAt(x, z);
+    if (y < 4.5 || y > 100) continue;
+    if (slopeAt(x, z) > 0.70) continue;
+    if (sandAt(x, z) > 0.50) continue;
+    if (riverDistance(x, z).d < 7) continue;
+    if (isNearPlace(x, z, 7)) continue;
+    if (rainAt(x, z) < 0.26 && fbm(x * 0.028, z * 0.028, 2) < 0.42) continue;
+    const s = 0.62 + urng() * 1.10;
+    v3.set(x, y - 0.10, z);
+    q.setFromEuler(uEuler.set(0, urng() * Math.PI * 2, 0));
+    s3.set(s * (0.82 + urng() * 0.34), s * (0.68 + urng() * 0.38), s * (0.82 + urng() * 0.34));
+    m4.compose(v3, q, s3);
+    shrubs.setMatrixAt(us, m4);
+    shrubs.setColorAt(us, tint.setRGB(0.78 + urng() * 0.26, 0.86 + urng() * 0.22, 0.72 + urng() * 0.24));
+    us++;
+  }
+  shrubs.count = us;
+  shrubs.instanceMatrix.needsUpdate = true;
+  if (shrubs.instanceColor) shrubs.instanceColor.needsUpdate = true;
+  shrubs.frustumCulled = false;
+  group.add(shrubs);
+
+  const tuftGeo = (() => {
+    const parts = [];
+    const trng = mulberry(731);
+    for (let i = 0; i < 7; i++) {
+      const h = 0.34 + trng() * 0.40;
+      const g = new THREE.ConeGeometry(0.052, h, 3, 1);
+      g.translate(0, h * 0.5, 0);
+      g.rotateZ((trng() - 0.5) * 0.85);
+      g.rotateX((trng() - 0.5) * 0.85);
+      g.rotateY(trng() * Math.PI * 2);
+      g.translate((trng() - 0.5) * 0.34, 0, (trng() - 0.5) * 0.34);
+      const p = g.attributes.position, cols = new Float32Array(p.count * 3);
+      for (let v = 0; v < p.count; v++) {
+        const t = clamp(p.getY(v) / h, 0, 1);
+        cols[v * 3] = 0.18 + 0.22 * t;
+        cols[v * 3 + 1] = 0.30 + 0.27 * t;
+        cols[v * 3 + 2] = 0.10 + 0.09 * t;
+      }
+      g.setAttribute('color', new THREE.BufferAttribute(cols, 3));
+      parts.push(g);
+    }
+    const merged = mergeGeometries(parts);
+    for (const g of parts) g.dispose();
+    merged.computeVertexNormals();
+    return merged;
+  })();
+  const tuftCount = quality === 'low' ? 420 : 1100;
+  const tufts = new THREE.InstancedMesh(tuftGeo, new THREE.MeshStandardMaterial({
+    vertexColors: true, roughness: 0.96, metalness: 0, flatShading: true,
+  }), tuftCount);
+  tufts.name = 'meadow-tufts';
+  tufts.receiveShadow = true;
+  const trng = mulberry(733);
+  let tp = 0, ta = 0;
+  while (tp < tuftCount && ta < tuftCount * 40) {
+    ta++;
+    const x = x0 + trng() * w, z = z0 + trng() * d;
+    const y = heightAt(x, z);
+    if (y < 4.4 || y > 72) continue;
+    if (slopeAt(x, z) > 0.58) continue;
+    if (sandAt(x, z) > 0.48) continue;
+    if (riverDistance(x, z).d < 5) continue;
+    if (isNearPlace(x, z, 5)) continue;
+    if (fbm(x * 0.055, z * 0.055, 2) < 0.46) continue;
+    const s = 0.70 + trng() * 0.65;
+    v3.set(x, y - 0.04, z);
+    q.setFromEuler(uEuler.set(0, trng() * Math.PI * 2, 0));
+    s3.set(s, s * (0.82 + trng() * 0.40), s);
+    m4.compose(v3, q, s3);
+    tufts.setMatrixAt(tp, m4);
+    tufts.setColorAt(tp, tint.setRGB(0.82 + trng() * 0.22, 0.88 + trng() * 0.18, 0.70 + trng() * 0.22));
+    tp++;
+  }
+  tufts.count = tp;
+  tufts.instanceMatrix.needsUpdate = true;
+  if (tufts.instanceColor) tufts.instanceColor.needsUpdate = true;
+  tufts.frustumCulled = false;
+  group.add(tufts);
 
   // Crown shade: splat both species' placed crowns into one coarse density
   // grid, then spend it twice. The floor underneath darkens, so the forest

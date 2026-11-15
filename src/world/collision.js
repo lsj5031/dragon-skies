@@ -1798,7 +1798,12 @@ export function createCollision({
     }
 
     const nearSolid = nearest(f.position, 24) >= 0;
-    if (!nearSolid && !ground?.near(f.position, 20)) {
+    // A 20 m root-centred terrain halo made every low pass pay for the full
+    // posed-cover solve even when every rendered mesh was still 15-20 m clear.
+    // The display's presentation gate still certifies the actual swept mesh
+    // bounds against terrain on every step; this only skips the redundant
+    // cover solve while the root is comfortably above its local terrain.
+    if (!nearSolid && !ground?.near(f.position, 12)) {
       pendingPoses.delete(f);
       return { ms: performance.now() - started, spheres: 0, pushes: 0 };
     }

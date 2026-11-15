@@ -98,12 +98,34 @@ export function createCloudLayer({ count = 90, sunDir, radius = 2600, seed = 7 }
   // Far clouds first (they are behind), they also get a lavender haze tint.
   clouds.sort((a, b) => Math.hypot(b.x, b.z) - Math.hypot(a.x, a.z));
 
+  // One camera-facing quad is still a cut-out, however good its fbm. Give each
+  // authored puff a second, smaller lobe at a different world offset and seed:
+  // the silhouettes cross, so the cluster has a broken edge and reveals a new
+  // lit/shaded face as the camera moves. It remains one instanced draw.
+  const puffs = [];
+  for (const c of clouds) {
+    puffs.push({ ...c, shade: 1 });
+    const lower = rng() < 0.58;
+    const lobeScale = 0.45 + rng() * 0.12;
+    const x = c.x + (rng() - 0.5) * c.sx * 0.26;
+    const z = c.z + (rng() - 0.5) * c.sx * 0.18;
+    let y = c.y + (lower ? -1 : 1) * c.sy * 0.04 + (rng() - 0.5) * c.sy * 0.06;
+    let sy = c.sy * (0.58 + rng() * 0.12);
+    const top = y + sy * 0.5;
+    sy = Math.min(sy, top - 40);
+    y = top - sy * 0.5;
+    puffs.push({ x, y, z, sx: c.sx * lobeScale, sy,
+      seed: c.seed + 1.7 + rng() * 0.8, rot: c.rot + (rng() - 0.5) * 0.35,
+      band: c.band, shade: 1 });
+  }
+  puffs.sort((a, b) => Math.hypot(b.x, b.z) - Math.hypot(a.x, a.z));
+
   const lit = toLinearVec3(PAL.cloud.lit);
   const mid = toLinearVec3(PAL.cloud.mid);
   const shade = toLinearVec3(PAL.cloud.shade);
   const far = toLinearVec3(PAL.cloud.far);
 
-  clouds.forEach((c, i) => {
+  puffs.forEach((c, i) => {
     offsets[i * 3 + 0] = c.x;
     offsets[i * 3 + 1] = c.y;
     offsets[i * 3 + 2] = c.z;
@@ -113,7 +135,7 @@ export function createCloudLayer({ count = 90, sunDir, radius = 2600, seed = 7 }
     seeds[i] = c.seed;
     rot[i] = c.rot;
     const hazeT = Math.min(1, Math.hypot(c.x, c.z) / (radius * 1.15));
-    const t = new THREE.Color(...mid).lerp(new THREE.Color(...far), hazeT);
+    const t = new THREE.Color(...mid).lerp(new THREE.Color(...far), hazeT).multiplyScalar(c.shade);
     tints[i * 3 + 0] = t.r;
     tints[i * 3 + 1] = t.g;
     tints[i * 3 + 2] = t.b;
@@ -124,7 +146,7 @@ export function createCloudLayer({ count = 90, sunDir, radius = 2600, seed = 7 }
   geo.setAttribute('iSeed', new THREE.InstancedBufferAttribute(seeds, 1));
   geo.setAttribute('iTint', new THREE.InstancedBufferAttribute(tints, 3));
   geo.setAttribute('iRot', new THREE.InstancedBufferAttribute(rot, 1));
-  geo.instanceCount = count;
+  geo.instanceCount = puffs.length;
   geo.boundingSphere = new THREE.Sphere(new THREE.Vector3(), radius * 2.4);
 
   const uniforms = {
@@ -241,7 +263,9 @@ export function createCloudLayer({ count = 90, sunDir, radius = 2600, seed = 7 }
         // atmosphere at 1:1 while the curled inner silhouette stays crisp; 0.22
         // spreads the same veil so wide the cloud reads out of focus.
         float alpha = smoothstep(0.28, 0.60, density);
-        alpha *= 1.0 - smoothstep(0.80, 1.0, r2);
+        // A softer outer 26% lets the two authored lobes overlap without
+        // drawing a second visible billboard circle through the first.
+        alpha *= 1.0 - smoothstep(0.71, 1.0, r2);
         if (alpha < 0.004) discard;
 
         // Beer-Powder volumetric light transport + silver-lining forward scatter
@@ -257,8 +281,10 @@ export function createCloudLayer({ count = 90, sunDir, radius = 2600, seed = 7 }
 
         vec3 col = mix(uShade * baseAO, uMid, smoothstep(-0.06, 0.60, lit * (0.78 + 0.22 * powder)));
         col = mix(col, uLit, smoothstep(0.54, 1.02, lit));
-        // Sunward crown highlight + silver-lining rim
-        col = mix(col, uLit * 1.08, smoothstep(0.32, 0.95, billowN.y) * 0.32);
+        // Sunward crown highlight + silver-lining rim. The second lobe gives
+        // the cluster its silhouette; a slightly stronger crown keeps the
+        // overlapping faces from merging into one lavender mass.
+        col = mix(col, uLit * 1.08, smoothstep(0.32, 0.95, billowN.y) * 0.36);
         col += uLit * silverRim;
         // The shade side otherwise resolves to one flat lavender. A second
         // value term keyed to the billow field breaks it into self-shadow

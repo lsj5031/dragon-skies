@@ -76,7 +76,7 @@ export function createCgSkinMaterial() {
       '#include <begin_vertex>',
       '#include <begin_vertex>\n  vBodyUv = uv;\n  vSkin = aSkin;\n  vSkinPos = position;'
     );
-    shader.fragmentShader = 'varying vec2 vBodyUv;\nvarying vec3 vSkin;\nvarying vec3 vSkinPos;\n' + shader.fragmentShader
+    shader.fragmentShader = 'float hideHeight = 0.0;\nvarying vec2 vBodyUv;\nvarying vec3 vSkin;\nvarying vec3 vSkinPos;\n' + shader.fragmentShader
       .replace(
         '#include <color_fragment>',
         /* glsl */ `#include <color_fragment>
@@ -101,8 +101,23 @@ export function createCgSkinMaterial() {
           // ---- Broad organic toning (fades cleanly to 0 at neck seam)
           float blotch = sin(arc * 19.0 + turn * 2.0) * sin(sp.y * 17.0 - arc * 7.0);
           diffuseColor.rgb *= 1.0 + blotch * 0.03 * joinFade;
+
+          // A soft mosaic, not the rejected lacquered scale grid: broad enough
+          // to survive at chase distance, only a few percent of value, and
+          // faded by screen derivatives where it would alias.
+          float plateAA = 1.0 - smoothstep(0.22, 0.70, fwidth(arc * 5.0 + turn * 18.0));
+          float prow = arc * 5.0;
+          float pcol = turn * 18.0 + floor(prow) * 0.55
+            + sin(arc * 2.7 + turn * 5.0) * 0.75;
+          vec2 pcell = vec2(fract(prow) - 0.5, fract(pcol) - 0.5);
+          float pseam = smoothstep(0.34, 0.50, max(abs(pcell.x), abs(pcell.y)));
+          float pmask = smoothstep(0.04, 0.30, abs(vBodyUv.y - 0.5)) * joinFade;
+          float pshade = (0.046 - 0.078 * pseam) * pmask * plateAA;
+          diffuseColor.rgb *= 1.0 + pshade;
+          hideHeight = pshade * 0.050;
         }`
-      );
+      ).replace('#include <normal_fragment_maps>',
+        '#include <normal_fragment_maps>\n' + HIDE_NORMAL_CG);
     // Rim: a warm Fresnel edge on the body and legs so the hero reads as a lit
     // volume against the sea (accept pass 137 at 1.0; 1.6 blows the dorsal ridge).
     shader.uniforms.uRim = { value: 1.0 };
@@ -146,7 +161,7 @@ export function createCgSkinHeadMaterial() {
       '#include <begin_vertex>',
       '#include <begin_vertex>\n  vHeadPos = position;'
     );
-    shader.fragmentShader = 'varying vec3 vHeadPos;\n' + shader.fragmentShader
+    shader.fragmentShader = 'float hideHeight = 0.0;\nvarying vec3 vHeadPos;\n' + shader.fragmentShader
       .replace(
         '#include <color_fragment>',
         /* glsl */ `#include <color_fragment>
@@ -156,11 +171,25 @@ export function createCgSkinHeadMaterial() {
           float back = 1.0 - smoothstep(-0.14, 0.02, hp.z);
           float mask = 1.0 - back;
 
-          // Whisper-soft organic toning over the vertex paint (no relief, no grid)
+          // Whisper-soft organic toning over the vertex paint (no grid)
           float bl = sin(hp.z * 9.0 + hp.y * 13.0) * sin(hp.x * 17.0 - hp.z * 6.0);
           diffuseColor.rgb *= 1.0 + bl * 0.03 * mask;
+
+          // The skull had no surface break between the sculpted ridges. A
+          // low-contrast plate mosaic catches the key at head-camera distance
+          // without turning the face into wallpaper.
+          float headAA = 1.0 - smoothstep(0.20, 0.65, fwidth(hp.z * 24.0 + hp.x * 16.0));
+          float hrow = hp.z * 24.0 + sin(hp.x * 9.0 + hp.y * 5.0) * 0.45;
+          float hcol = hp.x * 16.0 + hp.y * 11.0 + floor(hrow) * 0.55
+            + sin(hp.z * 12.0 + hp.y * 7.0) * 0.55;
+          vec2 hcell = vec2(fract(hrow) - 0.5, fract(hcol) - 0.5);
+          float hseam = smoothstep(0.34, 0.50, max(abs(hcell.x), abs(hcell.y)));
+          float hshade = (0.026 - 0.045 * hseam) * mask * headAA;
+          diffuseColor.rgb *= 1.0 + hshade;
+          hideHeight = hshade * 0.020;
         }`
-      );
+      ).replace('#include <normal_fragment_maps>',
+        '#include <normal_fragment_maps>\n' + HIDE_NORMAL_CG);
   };
   return m;
 }
@@ -219,8 +248,10 @@ export function createCgMembraneMaterial(sunUniform, rootTissue = false, panels 
         /* glsl */ `#include <color_fragment>
         {
           vec2 uvM = vMemUv;
+          float across = uvM.x;             // leading edge -> flank
+          float span = uvM.y;               // root -> tip
           // Existing proximal arm rows thicken into hide, not glowing cloth.
-          float tissue = ${rootTissue ? '1.0 - smoothstep(0.04, 0.22, uvM.y)' : '0.0'};
+          float tissue = ${rootTissue ? '1.0 - smoothstep(0.04, 0.22, span)' : '0.0'};
           diffuseColor.rgb *= mix(vec3(1.0), vec3(0.64, 0.34, 0.19), tissue);
           // Domain-warped vascular tree radiating across each wing membrane bay
           float warp1 = sin(uvM.x * 19.0 + uvM.y * 11.0) * 0.18
@@ -258,9 +289,16 @@ export function createCgMembraneMaterial(sunUniform, rootTissue = false, panels 
           // Every web meets two ribs, and the sheet thickens into the bone:
           // darken toward each rib so the digits sit *in* the membrane instead
           // of being drawn on top of one flat colour.
-          float panelU = fract(uvM.x * ${panels.toFixed(1)});
+          float panelU = fract(across * ${panels.toFixed(1)});
           float ribDist = min(panelU, 1.0 - panelU);
-          vRibAO = mix(0.46, 1.0, smoothstep(0.0, 0.32, ribDist));
+          // The membrane tightens into each bone. A wider, darker AO band
+          // survives the chase camera, where the finger tubes themselves are
+          // only a few pixels wide.
+          vRibAO = mix(0.36, 1.0, smoothstep(0.0, 0.38, ribDist));
+          // Broad span/value structure: root in shadow, tip catching the sky.
+          diffuseColor.rgb *= mix(0.86, 1.08, smoothstep(0.0, 0.88, span));
+          float webField = sin(span * 6.0 + across * 3.0 + 1.4);
+          diffuseColor.rgb *= 1.0 + webField * 0.045;
 
           // Pass 152: span ramps alone left the wing one flat tan fill. Deepen
           // the leading edge and let the trailing edge stay pale, so each bay
@@ -285,7 +323,7 @@ export function createCgMembraneMaterial(sunUniform, rootTissue = false, panels 
       // body-shaded at the root, thin and sunlit at the tip.
       .replace(
         '#include <opaque_fragment>',
-        'outgoingLight *= vRibAO * mix(1.0, 0.80, vVeinHalo) * mix(0.58, 1.0, smoothstep(0.0, 0.85, vMemUv.x));\n#include <opaque_fragment>'
+        'outgoingLight *= vRibAO * mix(1.0, 0.80, vVeinHalo) * mix(0.72, 1.0, smoothstep(0.0, 0.85, vMemUv.y));\n#include <opaque_fragment>'
       )
       .replace(
         '#include <emissivemap_fragment>',
