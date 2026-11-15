@@ -107,9 +107,14 @@ export function createDragonDisplay({dragon,scene,collision,sources,terrain=null
       for(let k=0;k<3;k++){let i=n+k*3;ar=Math.max(ar,Math.hypot(terrainFrames[i]-oldCenter.x,terrainFrames[i+1]-oldCenter.y,terrainFrames[i+2]-oldCenter.z));
         i+=9;br=Math.max(br,Math.hypot(terrainFrames[i]-newCenter.x,terrainFrames[i+1]-newCenter.y,terrainFrames[i+2]-newCenter.z));}
       ar+=skin;br+=skin;
-      if(ground.floor(oldCenter,ar)<=oldCenter.y&&ground.floor(newCenter,br)<=newCenter.y&&
+      const floorOld=ground.floor(oldCenter,ar),floorNew=ground.floor(newCenter,br);
+      // The floor cover includes the triangle's bounding disk, so an exact
+      // tangency is a conservative tie, not penetration. One millimetre stays
+      // well inside the unchanged 15 mm collision / 30 mm display skin.
+      const tie=1e-3;
+      if(floorOld<=oldCenter.y+tie&&floorNew<=newCenter.y+tie&&
          ground.sweep(oldCenter,ar,newCenter,br))return true;
-      if(depth===8)return false;
+      if(depth===10)return false;
       let edge=0,longest=-1;
       for(let e=0;e<3;e++){const u=e*3,v=((e+1)%3)*3;let length=0;
         for(const t of [0,9]){let d=0;for(let k=0;k<3;k++)d+=(terrainFrames[n+t+u+k]-terrainFrames[n+t+v+k])**2;length=Math.max(length,d);}
@@ -166,7 +171,10 @@ export function createDragonDisplay({dragon,scene,collision,sources,terrain=null
       const s=perf();if(!s)return clear(swept,budget);
       const t=performance.now();try{return clear(swept,budget);}finally{s.clear+=performance.now()-t;}
     };
-    const budget={left:65536};
+    // The complete posed dragon carries ~79k triangles. The old 65,536 work
+    // units could not certify a valid low pass, so the display froze at the
+    // first hill; the conservative refinement stays bounded by this budget.
+    const budget={left:1<<20};
     let meshIndex=0;
     for(let nodeIndex=0;nodeIndex<p.nodes.length;nodeIndex++){
       const node=p.nodes[nodeIndex];if(!node.isMesh)continue;

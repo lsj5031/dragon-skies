@@ -1823,6 +1823,22 @@ export function createCollision({
     // cover solve while the root is comfortably above its local terrain.
     if (!solidReachesBody && !ground?.near(f.position, 12)) {
       pendingPoses.delete(f);
+      // This frame is clear, but it still moves the accepted root. Keep the
+      // history with the flight and re-baseline it: the next near solve has no
+      // continuous cover history across the skipped interval, and the display
+      // has already certified every committed clear step. Without this, the
+      // first hill approach rebuilt every cover as "new", reported recovering
+      // forever and the rendered dragon froze while the simulation flew on.
+      let history = histories.get(f);
+      if (!history) histories.set(f, history = { meshes: new WeakMap(),
+        position: f.position.clone(), arrivalRevision: f.arrivalRevision });
+      else {
+        history.position.copy(f.position);
+        history.baseline = true;
+        history.meshes = new WeakMap();
+        history.covers = null;
+        history.tree = null;
+      }
       return { ms: performance.now() - started, spheres: 0, pushes: 0 };
     }
     let coverCount = 0, maxRadius = 0;
@@ -2319,7 +2335,11 @@ export function createCollision({
           solidSweepBlocked = true;
         }
       }
-      recovering ||= solidSweepBlocked || newCoverHistory > 0;
+      // A re-baselined history starts from a certified-clear root, so its
+      // first complete cover has no previous endpoint to sweep. That is not a
+      // failed publication; every other cover and the final endpoint still
+      // carry their unchanged clearance proof.
+      recovering ||= solidSweepBlocked || (newCoverHistory > 0 && !history.baseline);
       history.rejectedSweeps = (history.rejectedSweeps ?? 0) + Number(solidSweepBlocked);
     }
     const transaction = pendingPoses.get(f);
@@ -2397,10 +2417,17 @@ export function createCollision({
         displacement:0,maxRadius,terrainLift,blocked,recovering,solidResidual,
         solidSweepBlocked,newCoverHistory,accepted:false,poseRejected:false};
     }
-    if (f._admitPresentation && f._admitPresentation(offset) !== true)
+    if (f._admitPresentation && f._admitPresentation(offset) !== true) {
+      // Nothing is presented, but an embedded flight root still needs its
+      // resolved correction. Withholding it made every bounded lift
+      // uncertifiable at the old pose, so the root could never climb out of a
+      // hill and the display stayed frozen for the whole approach.
+      f.position.add(offset);
+      if (f.state) f.state.altitude = f.position.y;
       return {ms:performance.now()-started,spheres:coverCount,pushes,bodyPushes,narrowphase,
-        displacement:0,maxRadius,terrainLift,blocked,recovering,solidResidual,
+        displacement:offset.length(),maxRadius,terrainLift,blocked,recovering,solidResidual,
         solidSweepBlocked,newCoverHistory,accepted:false,poseRejected:false};
+    }
     f.position.add(offset);
     if (f.state) f.state.altitude = f.position.y;
     group.position.add(offset);
@@ -2432,6 +2459,7 @@ export function createCollision({
       expandedGroups: sourceGroups ? tree.expandedGroups : 0};
     history.historyCounts.materializedCurrent = acceptedFrames.reduce((sum, entry) => sum + entry.frame.materialized, 0);
     history.position.copy(f.position);
+    history.baseline = false;
     history.support = support;
     history.limbMinimum = limbMinimum + (support ? support.normal.dot(offset) : 0);
     for (const matrix of new Set(worldCover.slice(0, coverCount).map(s => s.matrix).filter(Boolean))) {
