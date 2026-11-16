@@ -2748,7 +2748,14 @@ export function createCollision({
     // Caller owns this default-off trial and its lifetime. Registration requires
     // a real posed history; arrival invalidation restores the nominal fallback.
     usePosedBodyEnvelope: f => {
-      if (!histories.has(f)) throw Error('A measured posed body is required before opting in');
+      // A clear-frame baseline keeps the root history but has no measured
+      // covers (the skip path clears them). Accepting that here makes the very
+      // next useAcceptedPoseTransaction throw, which permanently disables the
+      // display on the frame the dragon first boots over open water. Require
+      // the complete posed history this contract promises; the display already
+      // retries the opt-in on a later near-solid frame.
+      if (!histories.get(f)?.covers)
+        throw Error('A measured posed body is required before opting in');
       posedBodies.add(f); posedPositions.set(f.position, f);
       return () => {
         posedBodies.delete(f); posedPositions.delete(f.position);

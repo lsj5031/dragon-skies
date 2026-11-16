@@ -686,6 +686,7 @@ node tools/compare.mjs --time 20 --views side --upright --dist 14      # ignore 
 node tools/wingmap.mjs 0 0                                           # ASCII wing planform + tip table
 node tools/parts.mjs --time 20 --view back --only membrane,finger      # isolate a piece
 node tools/worldtest.mjs                                               # actions + map checks
+node tools/display-boot.mjs                                            # dragon display must commit at boot
 node tools/eggtest.mjs                                                 # active grab bounds, nearest/tie, no auto crossing
 node tools/egggrabtest.mjs /absolute/output/path                       # trusted G, no-G flyover, repeat/atlas/travel guards
 node tools/traveleggtest.mjs /absolute/output/path                     # real destination UI, small screens, seven cruise G grabs
