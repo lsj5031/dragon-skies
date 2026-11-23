@@ -574,6 +574,10 @@ export function buildHead(skinMat = MAT.skinHead(), hornMat = MAT.horn()) {
     }
   }
   skull.geometry.computeVertexNormals();
+  // The ridges and sockets above moved skull vertices after the tube's own
+  // sphere was computed. The display now copies this bound instead of walking
+  // the posed vertices again, so it has to be current at build.
+  skull.geometry.computeBoundingSphere();
   if (sculpt.length) {
     const sculptGeo = mergeGeometries(sculpt, false);
     for (const gg of sculpt) gg.dispose();
@@ -693,7 +697,7 @@ export function buildHead(skinMat = MAT.skinHead(), hornMat = MAT.horn()) {
     stripe: new Array(cavZ.length).fill(0.12),
   });
   const cavityState = { lastCavAngle: 0.200 };
-  const makeOralCavityUpdater = posAttr => makeCavityUpdater(posAttr, cavityInputs);
+  const makeOralCavityUpdater = (posAttr, geometry) => makeCavityUpdater(posAttr, cavityInputs, undefined, geometry);
   const mouthMesh = new THREE.Mesh(cav.geometry, createCgMouthMaterial());
   mouthMesh.name = 'mouth';
   mouthMesh.frustumCulled = false;
@@ -1569,7 +1573,7 @@ export class Dragon {
       throw new Error(`Invalid glTF head asset: degenerate bounding extent (${extent})`);
     }
 
-    let mouthPosAttr = null;
+    let mouthPosAttr = null, mouthGeometry = null;
     const newGeos = new Set();
     headGroup.traverse((obj) => {
       obj.frustumCulled = false;
@@ -1593,6 +1597,7 @@ export class Dragon {
       }
       if (obj.name === 'mouth') {
         mouthPosAttr = obj.geometry.attributes.position;
+        mouthGeometry = obj.geometry;
       }
     }
 
@@ -1616,7 +1621,7 @@ export class Dragon {
     this.jawPivot = jawPivot;
     const expectedOralVerts = 13 * 24;
     this._updateOralCavity = (mouthPosAttr && mouthPosAttr.count === expectedOralVerts && this._makeOralCavityUpdater)
-      ? this._makeOralCavityUpdater(mouthPosAttr)
+      ? this._makeOralCavityUpdater(mouthPosAttr, mouthGeometry)
       : null;
     this.headAssetStatus = 'loaded';
     this.headAssetUrl = url;
@@ -2191,7 +2196,9 @@ export class Dragon {
           return geometry;
         } });
       }
-      w.memArm.update(jw.armRibs, oa, dt);
+      // The root retraction below always recomputes normals on this geometry;
+      // skip the update's copy so the arm pays one normal pass per pose, not two.
+      w.memArm.update(jw.armRibs, oa, dt, false);
       // The innermost arm-sheet edge used to project beyond the torso as a
       // pale point below the humerus. Retract that existing edge into the
       // flank, leaving the distal arm and wrist/fan boundary untouched.
@@ -2432,7 +2439,7 @@ function cavityFrame(inputs, jawAngle) {
   return { pts, ry };
 }
 
-function makeCavityUpdater(posAttr, inputs, state = { lastCavAngle: 0.200 }) {
+function makeCavityUpdater(posAttr, inputs, state = { lastCavAngle: 0.200 }, geometry = null) {
   const { cavZ, cavRadiiX } = inputs;
   if (!posAttr || posAttr.count !== inputs.positionCount) return null;
   return (jawAngle) => {
@@ -2451,6 +2458,12 @@ function makeCavityUpdater(posAttr, inputs, state = { lastCavAngle: 0.200 }) {
     if (inputs.capStartAt >= 0) posAttr.setXYZ(inputs.capStartAt, 0, pts[0].y, cavZ[0]);
     if (inputs.capEndAt >= 0) posAttr.setXYZ(inputs.capEndAt, 0, pts.at(-1).y, cavZ.at(-1));
     posAttr.needsUpdate = true;
+    // The display copies these bounds instead of re-walking the vertices, so
+    // the writer owns keeping them current after it moves the mouth.
+    if (geometry) {
+      geometry.computeBoundingSphere();
+      if (geometry.boundingBox) geometry.computeBoundingBox();
+    }
   };
 }
 
@@ -2480,10 +2493,14 @@ function writeCommissures(cheekGeo, cheekAnchors, cheekCols, angle) {
     tissueNormal.set(lowerNormal.x, lowerNormal.y * ca - lowerNormal.z * sa, lowerNormal.y * sa + lowerNormal.z * ca);
     cheekGeo.attributes.normal.setXYZ(r * cheekCols + cheekCols - 1, tissueNormal.x, tissueNormal.y, tissueNormal.z);
   });
+  // Same contract as the cavity: the display copies these bounds, so they
+  // must be refreshed by the writer that moved the vertices.
+  cheekGeo.computeBoundingSphere();
+  if (cheekGeo.boundingBox) cheekGeo.computeBoundingBox();
 }
 
 function makeOralWriter(mouth, commissures, inputs, state) {
-  const updateCavity = makeCavityUpdater(mouth.attributes.position, inputs.cavity, state);
+  const updateCavity = makeCavityUpdater(mouth.attributes.position, inputs.cavity, state, mouth);
   return { mouth, commissures, inputs, state, update: angle => {
     updateCavity(angle);
     writeCommissures(commissures, inputs.anchors, inputs.cheekCols, angle);
@@ -2617,6 +2634,11 @@ function writeNeckStitching(geometry, head, ports, rings, sides, blendRings,
       neck.color.setXYZ(at, old.x, old.y, old.z);
     }
   }
+  // The display copies a clone slot only when source versions advance, and the
+  // renderer uses the same marks; every other posed writer already sets these.
+  neck.position.needsUpdate = true;
+  neck.normal.needsUpdate = true;
+  neck.color.needsUpdate = true;
   geometry.computeBoundingSphere();
 }
 

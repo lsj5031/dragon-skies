@@ -348,6 +348,36 @@ const camRig = {
   t: 0,
 };
 
+// The rig runs once per fixed step and used to allocate
+// a couple of dozen vectors, a quaternion and a Box3 per call, plus eight
+// corner vectors and up to a hundred temporaries in the framing retreat loop.
+// One shared scratch set for the whole rig; nothing is read after the call.
+const CAM_Q = new THREE.Quaternion();
+const CAM_OFFSET = new THREE.Vector3();
+const CAM_DESIRED = new THREE.Vector3();
+const CAM_ACC = new THREE.Vector3();
+const CAM_AHEAD = new THREE.Vector3();
+const CAM_ACC2 = new THREE.Vector3();
+const CAM_PREVIOUS = new THREE.Vector3();
+const CAM_CENTER = new THREE.Vector3();
+const CAM_START = new THREE.Vector3();
+const CAM_HORIZONTAL = new THREE.Vector3();
+const CAM_TMP = new THREE.Vector3();
+const CAM_ELEVATION = new THREE.Vector3();
+const CAM_RETREAT = new THREE.Vector3();
+const CAM_CORNER = new THREE.Vector3();
+const CAM_BOUNDS = new THREE.Box3();
+const CAM_CORNERS = Array.from({ length: 8 }, () => new THREE.Vector3());
+const CAM_FALLBACK_FOCUS = new THREE.Vector3(0, 30, 0);
+const CAM_SHADOW_FOCUS = new THREE.Vector3();
+const HEAD_Q = new THREE.Quaternion();
+const HEAD_POS = new THREE.Vector3();
+const HEAD_FWD = new THREE.Vector3();
+const HEAD_RIGHT = new THREE.Vector3();
+const HEAD_AIM = new THREE.Vector3();
+const HEAD_DESIRED = new THREE.Vector3();
+const HEAD_TMP = new THREE.Vector3();
+
 /** put the cinematic rig straight behind the dragon, no spring travel */
 function snapCamera() {
   if (!dragon) return;
@@ -398,17 +428,17 @@ function updateCamera(dt, dragon) {
     if (!head) return;
     orbit.enabled = false;
     group.updateMatrixWorld(true);
-    const gq = head.getWorldQuaternion(new THREE.Quaternion());
-    const hp = head.getWorldPosition(new THREE.Vector3());
-    const fwd = new THREE.Vector3(0, 0, 1).applyQuaternion(gq);
-    const right = new THREE.Vector3(1, 0, 0).applyQuaternion(gq);
+    const gq = head.getWorldQuaternion(HEAD_Q);
+    const hp = head.getWorldPosition(HEAD_POS);
+    const fwd = HEAD_FWD.set(0, 0, 1).applyQuaternion(gq);
+    const right = HEAD_RIGHT.set(1, 0, 0).applyQuaternion(gq);
     // aim at the middle of the skull, not the joint, or the neck takes the frame
-    const aim = hp.clone().addScaledVector(fwd, 0.45).add(new THREE.Vector3(0, 0.12, 0));
+    const aim = HEAD_AIM.copy(hp).addScaledVector(fwd, 0.45).add(HEAD_TMP.set(0, 0.12, 0));
     const sweep = Math.sin(cam.t * 0.5);
-    const desired = hp.clone()
+    const desired = HEAD_DESIRED.copy(hp)
       .addScaledVector(fwd, 4.4)
       .addScaledVector(right, sweep * 1.4)
-      .add(new THREE.Vector3(0, 1.2 + Math.cos(cam.t * 0.31) * 0.12, 0));
+      .add(HEAD_TMP.set(0, 1.2 + Math.cos(cam.t * 0.31) * 0.12, 0));
     // Rigid, not sprung: a close rig that lags a 17 m/s animal by even a
     // tenth of a second ends up behind its own subject. The head is already
     // stabilised by the rig, so following it exactly is smooth enough.
@@ -437,20 +467,21 @@ function updateCamera(dt, dragon) {
   // cinematic: hang off the dragon's shoulder, let it drift for a filmed feel.
   // The rig follows heading only, never pitch or roll, so the horizon stays put
   // however hard the animal manoeuvres.
-  const focus = dragon ? dragon.state.position : new THREE.Vector3(0, 30, 0);
+  const focus = dragon ? dragon.state.position : CAM_FALLBACK_FOCUS;
   const framing = import.meta.env.DEV && cam.framing39;
-  const previous = cam.pos.clone();
+  const previous = CAM_PREVIOUS.copy(cam.pos);
   // Spring only the composition, not the animal's world-space travel. Otherwise
   // terrain recovery or touchdown can leave both lens and aim behind the rig.
   if (cam.focus) {
-    const travel = focus.clone().sub(cam.focus);
+    const travel = CAM_TMP.copy(focus).sub(cam.focus);
     cam.pos.add(travel);
     cam.look.add(travel);
   }
   if (!cam.focus) cam.focus = focus.clone();
   else cam.focus.copy(focus);
-  const q = new THREE.Quaternion();
+  const q = CAM_Q;
   if (dragon) q.setFromAxisAngle(Y_AXIS, dragon.state.heading ?? 0);
+  else q.identity();
   const speed = dragon ? dragon.state.speed : 18;
   const fov = framing ? 46 : 35 + THREE.MathUtils.clamp(speed - 16, -3, 8) * 0.25;
   camera.fov += (fov - camera.fov) * (1 - Math.exp(-2.5 * dt));
@@ -461,34 +492,38 @@ function updateCamera(dt, dragon) {
 
   // far enough back that a 13 m wingspan fits the frame — at the old distance
   // a spread wing simply left the picture and read as a ribbon
-  const offset = framing ? new THREE.Vector3(-9, 4.5, -14) : new THREE.Vector3(
+  const offset = framing ? CAM_OFFSET.set(-9, 4.5, -14) : CAM_OFFSET.set(
     -3.9 + drift * 2.2,
     0.9 + high * 1.3,
     -Math.max(9.0 + speed * 0.28, dragon?.state.landing ? 21 : 0)
   );
   offset.applyQuaternion(q);
-  const desired = focus.clone().add(offset);
+  const desired = CAM_DESIRED.copy(focus).add(offset);
 
   // critically damped spring so the camera never snaps
   const k = 3.4, damp = 2 * Math.sqrt(k);
-  const acc = desired.clone().sub(cam.pos).multiplyScalar(k).addScaledVector(cam.vel, -damp);
+  const acc = CAM_ACC.copy(desired).sub(cam.pos).multiplyScalar(k).addScaledVector(cam.vel, -damp);
   cam.vel.addScaledVector(acc, dt);
   cam.pos.addScaledVector(cam.vel, dt);
   const camFloor = Math.max(6, map.heightAt(cam.pos.x, cam.pos.z) + 3.2);
   if (cam.pos.y < camFloor) { cam.pos.y = camFloor; cam.vel.y = Math.max(0, cam.vel.y); }
 
   const pitchBias = Math.min(0, (dragon?.state.pitch ?? 0) + 0.18) * 2.2;
-  const ahead = focus.clone().add(new THREE.Vector3(
+  const ahead = CAM_AHEAD.copy(focus).add(CAM_TMP.set(
     (dragon?.state.roll ?? 0) * 1.4, 1.6 + pitchBias, 2.4).applyQuaternion(q));
-  const acc2 = ahead.clone().sub(cam.look).multiplyScalar(9).addScaledVector(cam.lookVel, -6);
+  const acc2 = CAM_ACC2.copy(ahead).sub(cam.look).multiplyScalar(9).addScaledVector(cam.lookVel, -6);
   cam.lookVel.addScaledVector(acc2, dt);
   cam.look.addScaledVector(cam.lookVel, dt);
   // The current posed meshes, not the root or a nominal wingspan, own framing.
-  const bounds = dragon ? new THREE.Box3().setFromObject(dragon.group, true) : null;
-  const center = bounds ? bounds.getCenter(new THREE.Vector3()) : focus;
+  // Display commit already measured exactly this world box for the pose it put
+  // on screen, so read that instead of walking every posed vertex again; before
+  // the first commit, or for a hierarchy it cannot certify, measure directly.
+  const bounds = !dragon ? null
+    : (dragonDisplay?.posedBounds() ?? CAM_BOUNDS.setFromObject(dragon.group, true));
+  const center = bounds ? bounds.getCenter(CAM_CENTER) : focus;
   if (framing) {
     // Keep the animal off the travel corridor without a time-varying orbit.
-    const composition = center.clone().add(new THREE.Vector3(1.5, 0, 2.5).applyQuaternion(q));
+    const composition = CAM_TMP.copy(center).add(CAM_OFFSET.set(1.5, 0, 2.5).applyQuaternion(q));
     cam.look.sub(composition).clampLength(0, 0.45).add(composition);
   } else cam.look.sub(center).clampLength(0, 0.45).add(center);
 
@@ -513,12 +548,13 @@ function updateCamera(dt, dragon) {
     if (subjectCamera) subjectCamera.update({ group: dragon.group, bounds, target: cam.look, dt,
       roll: roll + Math.sin(cam.t * .19) * .012 });
     else {
-    const corners = [];
+    const corners = CAM_CORNERS;
+    let cornerCount = 0;
     for (const x of [bounds.min.x, bounds.max.x])
       for (const y of [bounds.min.y, bounds.max.y])
-        for (const z of [bounds.min.z, bounds.max.z]) corners.push(new THREE.Vector3(x, y, z));
-    const start = camera.position.clone();
-    const horizontal = start.clone().sub(center); horizontal.y = 0;
+        for (const z of [bounds.min.z, bounds.max.z]) corners[cornerCount++].set(x, y, z);
+    const start = CAM_START.copy(camera.position);
+    const horizontal = CAM_HORIZONTAL.copy(start).sub(center); horizontal.y = 0;
     if (horizontal.lengthSq() < 0.001) horizontal.set(0, 0, -1);
     const tanY = Math.tan(THREE.MathUtils.degToRad(camera.fov * 0.5)) * 0.88;
     const tanX = tanY * camera.aspect;
@@ -526,21 +562,21 @@ function updateCamera(dt, dragon) {
     // the viewing direction instead of accepting a lens inside its wings.
     for (const elevation of (framing ? [null] : [null, 0.5, 1, 2, 4, 16])) {
       camera.position.copy(elevation === null ? start :
-        center.clone().add(horizontal).addScaledVector(Y_AXIS, horizontal.length() * elevation));
+        CAM_ELEVATION.copy(center).add(horizontal).addScaledVector(Y_AXIS, horizontal.length() * elevation));
       camera.lookAt(cam.look);
       camera.rotateZ(roll + Math.sin(cam.t * 0.19) * 0.012);
       camera.updateMatrixWorld(true);
       let retreat = 0;
       for (const corner of corners) {
-        const p = corner.clone().applyMatrix4(camera.matrixWorldInverse);
+        const p = CAM_CORNER.copy(corner).applyMatrix4(camera.matrixWorldInverse);
         retreat = Math.max(retreat, Math.abs(p.x) / tanX + p.z,
           Math.abs(p.y) / tanY + p.z, p.z + camera.near + 0.8);
       }
-      camera.position.add(new THREE.Vector3(0, 0, retreat).applyQuaternion(camera.quaternion));
+      camera.position.add(CAM_RETREAT.set(0, 0, retreat).applyQuaternion(camera.quaternion));
       collision.clipCamera(focus, camera.position);
       camera.updateMatrixWorld(true);
       if (corners.every(corner => {
-        const p = corner.clone().project(camera);
+        const p = CAM_CORNER.copy(corner).project(camera);
         return Math.abs(p.x) <= 0.9 && Math.abs(p.y) <= 0.9 && p.z > -1 && p.z < 1;
       })) break;
     }
@@ -606,7 +642,7 @@ function step(dt) {
     // Keep the shadow frustum on the animal, not on the world origin. Bias the
     // focus downward so the ground under the wings is inside the box; moving
     // light and target together preserves the sun angle.
-    const shadowFocus = dragon.state.position.clone().addScaledVector(Y_AXIS, -40);
+    const shadowFocus = CAM_SHADOW_FOCUS.copy(dragon.state.position).addScaledVector(Y_AXIS, -40);
     sun.target.position.copy(shadowFocus);
     sun.position.copy(shadowFocus).addScaledVector(SUN_DIR, 400);
     sun.target.updateMatrixWorld();
@@ -620,7 +656,6 @@ function step(dt) {
     eggs?.update(dt);
     hud?.checkDiscovery(dragon.state.position, eggs?.collected ?? 0);
     hud?.update(dt, dragon.state.position, dragon.state.heading);
-    if(dragon.instance._displayLocked)map.updateShadow?.(dragon);
     if (probe) probe.post += performance.now() - postStart;
   } else {
     hud?.update(dt, null, 0);

@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import {ConvexGeometry} from 'three/addons/geometries/ConvexGeometry.js';
 import {createTerrainEnvelope} from '../world/collision.js';
 
 // One live Dragon/controller. Only these two detached, fixed-layout copies
@@ -22,24 +23,78 @@ export function createDragonDisplay({dragon,scene,collision,sources,terrain=null
   // node transform is unchanged; step() clears the cache, so nothing is ever
   // carried across a fixed step and the admission result is identical to the
   // uncached path.
-  let inspectKey=null,inspectValue=null;
+  let inspectValue=null;
+  // One pose identity serves both caches: a serial that advances only when the
+  // recorded matrices actually differ. The retired version answered the same
+  // yes/no question by joining every matrix element into a string — on the
+  // order of 30 KB of string garbage per fixed step, three times a step, to
+  // compare 16 floats per node. Comparing the same floats in place allocates
+  // nothing and decides identically.
+  let poseScratch=new Float64Array(0),poseStored=new Float64Array(0),poseLength=-1,poseSerial=0;
   // The presentation gate and commit ask the same certification question for
   // one fixed-step pose. Reuse a proven-clear answer; the pose is immutable
-  // between them, and any new pose or certified history misses this key.
-  let certifyKey=null,certifyOffset=null,certifyDirect=false,certifyMeshes=null;
-  function poseKey(){
-    const parts=[];
-    const walk=o=>{const m=o.matrixWorld.elements;
-      for(let i=0;i<16;i++)parts.push(m[i]);
-      for(const c of o.children)walk(c);};
-    walk(d.group);return parts.join(',');
+  // between them, and any new pose or certified history misses this serial.
+  let certifySerial=-1,certifyOffset=null,certifyDirect=false,certifyMeshes=null;
+  /** Forget the recorded pose: the next inspect() re-derives it unconditionally. */
+  function resetPose(){poseLength=-1;certifySerial=-1;}
+  function countNodes(o){let n=1;for(const c of o.children)n+=countNodes(c);return n;}
+  function writePose(o,out,at){
+    const m=o.matrixWorld.elements;
+    for(let i=0;i<16;i++)out[at+i]=m[i];
+    at+=16;
+    for(const c of o.children)at=writePose(c,out,at);
+    return at;
   }
   function inspect(){
     d.group.updateMatrixWorld(true);
-    const key=poseKey();
-    if(key===inspectKey)return inspectValue;
-    inspectKey=key;inspectValue=inspectUncached();
+    const length=countNodes(d.group)*16;
+    if(poseScratch.length<length){poseScratch=new Float64Array(length);poseStored=new Float64Array(length);poseLength=-1;}
+    writePose(d.group,poseScratch,0);
+    if(poseLength===length){
+      let same=true;
+      for(let i=0;i<length;i++)if(poseScratch[i]!==poseStored[i]){same=false;break;}
+      if(same)return inspectValue;
+    }
+    poseStored.set(poseScratch.subarray(0,length));
+    poseLength=length;poseSerial++;
+    inspectValue=inspectUncached();
     return inspectValue;
+  }
+  // Static geometry never rewrites its positions, but this used to re-walk all
+  // of it every pose — 27k of the animal's 41k vertices, the skull alone 14.8k.
+  // Cache each static position array's convex hull; every world AABB extreme of
+  // a mesh is a hull vertex, so transforming the hull yields the same box as
+  // walking the mesh, at a fraction of the cost. A geometry only qualifies after
+  // its position version is seen unchanged across poses; dynamic parts keep the
+  // exact full walk. The one-time local-AABB check below rejects a degenerate
+  // hull and leaves the full walk in use.
+  const hulls=new WeakMap();
+  const hullStats=import.meta.env.DEV?window.__hullStats={builds:0,points:0,checked:0,errors:[],hullUses:0,fullWalks:0}:null;
+  function buildHull(g,name){
+    const p=g.attributes.position;
+    // Small moving parts, notably the 312-vertex mouth, can pause between jaw
+    // updates; a hull there is built and thrown away. Their full walk is cheap.
+    if(p.count<512)return null;
+    const points=new Array(p.count);
+    for(let i=0;i<p.count;i++)points[i]=new THREE.Vector3(p.getX(i),p.getY(i),p.getZ(i));
+    let hull;
+    try{hull=new ConvexGeometry(points);}catch{return null;}
+    const a=hull.attributes.position.array,seen=new Set(),out=[];
+    for(let i=0;i<a.length;i+=3){
+      const key=`${a[i]},${a[i+1]},${a[i+2]}`;
+      if(seen.has(key))continue;
+      seen.add(key);out.push(a[i],a[i+1],a[i+2]);
+    }
+    hull.dispose();
+    if(out.length>=p.count*3)return null;
+    const local=new THREE.Box3(),hullBox=new THREE.Box3(),point=new THREE.Vector3();
+    for(const q of points)local.expandByPoint(q);
+    for(let i=0;i<out.length;i+=3)hullBox.expandByPoint(point.set(out[i],out[i+1],out[i+2]));
+    const exact=local.equals(hullBox);
+    if(hullStats){hullStats.checked++;if(!exact)hullStats.errors.push(`${name}:${p.count}->${out.length/3}`);}
+    if(!exact)return null;
+    if(hullStats){hullStats.builds++;hullStats.points+=out.length/3;}
+    return new Float32Array(out);
   }
   function inspectUncached(){
     const nodes=collect(d.group),box=new THREE.Box3(),v=new THREE.Vector3(),meshBounds=[];let scale=1,total=0;
@@ -54,7 +109,21 @@ export function createDragonDisplay({dragon,scene,collision,sources,terrain=null
       if(!unique.has(g)){unique.add(g);total+=bytes(g);}
       if(total>16*1024*1024)return null; // fixed actor-layout copy admission
       const meshBox=new THREE.Box3();
-      for(let i=0;i<p.count;i++){v.fromBufferAttribute(p,i).applyMatrix4(o.matrixWorld);if(![v.x,v.y,v.z].every(Number.isFinite))return null;box.expandByPoint(v);meshBox.expandByPoint(v);}
+      const cache=hulls.get(g);
+      const same=cache&&cache.attr===p&&cache.version===p.version;
+      let hull=same?cache.hull:undefined;
+      if(same&&hull===undefined)hull=cache.hull=buildHull(g,o.name||'(unnamed)');
+      if(hull){
+        if(hullStats)hullStats.hullUses++;
+        for(let i=0;i<hull.length;i+=3){v.set(hull[i],hull[i+1],hull[i+2]).applyMatrix4(o.matrixWorld);if(![v.x,v.y,v.z].every(Number.isFinite))return null;box.expandByPoint(v);meshBox.expandByPoint(v);}
+      }else{
+        if(hullStats)hullStats.fullWalks++;
+        for(let i=0;i<p.count;i++){v.fromBufferAttribute(p,i).applyMatrix4(o.matrixWorld);if(![v.x,v.y,v.z].every(Number.isFinite))return null;box.expandByPoint(v);meshBox.expandByPoint(v);}
+      }
+      if(!same){
+        if(cache){cache.attr=p;cache.version=p.version;cache.hull=undefined;}
+        else hulls.set(g,{attr:p,version:p.version,hull:undefined});
+      }
       meshBounds.push(meshBox);
       scale=Math.max(scale,o.matrixWorld.getMaxScaleOnAxis());
     }
@@ -152,19 +221,22 @@ export function createDragonDisplay({dragon,scene,collision,sources,terrain=null
   function certifyCore(offset=new THREE.Vector3()){
     if(!ready||d.headAssetStatus!=='procedural')return false;
     const p=inspect();if(!p)return false;
-    if(certifyKey===inspectKey&&certifyDirect===directPose&&
+    if(certifySerial===poseSerial&&certifyDirect===directPose&&
        certifyMeshes===certifiedMeshes&&certifyOffset?.equals(offset))return true;
     const rememberClear=()=>{
-      certifyKey=inspectKey;certifyDirect=directPose;certifyMeshes=certifiedMeshes;
+      certifySerial=poseSerial;certifyDirect=directPose;certifyMeshes=certifiedMeshes;
       (certifyOffset??=new THREE.Vector3()).copy(offset);
       return true;
     };
     const roots=sources.filter(Boolean);
     if(!world){
       const all=[...roots,...(terrain?[terrain]:[])];
-      world=all.map(root=>{root.updateMatrixWorld(true);return {root,box:new THREE.Box3().setFromObject(root,true),stamp:stamp(root)};});
+      // The retired record also built a precise Box3 per world root; nothing
+      // ever read it, so boot paid one full vertex scan of the terrain and the
+      // landmark batches for a box that was thrown away.
+      world=all.map(root=>({root,sig:recordWorld(root)}));
     }
-    if(world.some(w=>w.stamp!==stamp(w.root)))return false;
+    if(world.some(w=>worldChanged(w.sig,w.root)))return false;
     const clear=f._admitPresentation._clearSourceBounds;
     if(!clear)return false;
     const timedClear=(swept,budget)=>{
@@ -195,10 +267,41 @@ export function createDragonDisplay({dragon,scene,collision,sources,terrain=null
     const s=perf();if(!s)return certifyCore(offset);
     const t=performance.now();try{return certifyCore(offset);}finally{s.certify+=performance.now()-t;}
   }
-  function stamp(root){
+  // Every world root is static once boot settles, so "has the world moved
+  // since this pose was certified" is a comparison, not a document: the same
+  // nodes in the same order, their matrices, visibility, geometry identity and
+  // attribute versions, checked in place. The retired version serialised all
+  // of that to JSON three times per fixed step and threw the strings away.
+  const worldVersion=g=>g?(g.attributes.position?.version??-1)*4096+(g.index?.version??-1):0;
+  function recordWorld(root){
     root.updateMatrixWorld(true);
-    return JSON.stringify(collect(root).map(o=>[o.uuid,o.visible,...o.matrixWorld.elements,
-      o.geometry?.uuid,o.geometry?.attributes.position?.version,o.geometry?.index?.version]));
+    const nodes=collect(root),data=new Float64Array(nodes.length*18),geoms=new Array(nodes.length);
+    for(let i=0;i<nodes.length;i++){
+      const o=nodes[i],m=o.matrixWorld.elements,base=i*18;
+      for(let k=0;k<16;k++)data[base+k]=m[k];
+      data[base+16]=o.visible?1:0;
+      data[base+17]=worldVersion(o.geometry);
+      geoms[i]=o.geometry??null;
+    }
+    return {nodes,geoms,data};
+  }
+  function worldChanged(sig,root){
+    // Same forced matrix refresh the retired stamp did, so a root whose
+    // transforms were written without a flag is still caught.
+    root.updateMatrixWorld(true);
+    let i=0;
+    const walk=o=>{
+      const at=i++;
+      if(sig.nodes[at]!==o)return false;
+      const m=o.matrixWorld.elements,base=at*18,d=sig.data;
+      for(let k=0;k<16;k++)if(d[base+k]!==m[k])return false;
+      if(d[base+16]!==(o.visible?1:0))return false;
+      if(d[base+17]!==worldVersion(o.geometry))return false;
+      if(sig.geoms[at]!==(o.geometry??null))return false;
+      for(const c of o.children)if(!walk(c))return false;
+      return true;
+    };
+    return !walk(root)||i!==sig.nodes.length;
   }
   f._admitPresentation=certify;
   const protect=()=>{
@@ -221,6 +324,36 @@ export function createDragonDisplay({dragon,scene,collision,sources,terrain=null
     });
     return {group,nodes:collect(group)};
   }
+  // A source attribute's version advances whenever a posed writer marks it
+  // dirty (body tube, neck stitch, crest, membranes, arms, oral cavity,
+  // cheeks). Static meshes — teeth, claws, eyes — never advance, so after a
+  // clone slot has their arrays it can skip the copy. Skip one mesh only when
+  // its whole attribute set is unchanged: same source and target geometry,
+  // same attribute objects, same versions. A rebuilt attribute or geometry
+  // therefore still copies in full.
+  const copies=new WeakMap();
+  function copyAttributes(a,b){
+    const src=a.geometry.attributes,rec=copies.get(b);
+    if(rec&&rec.geometry===a.geometry&&rec.target===b.geometry){
+      let i=0,same=true;
+      for(const k in src){
+        const x=src[k],r=rec.attrs[i];
+        if(!r||rec.names[i]!==k||r!==x||rec.versions[i]!==x.version){same=false;break;}
+        i++;
+      }
+      if(same&&i===rec.attrs.length)return;
+    }
+    let entry=rec;
+    if(!entry){entry={geometry:a.geometry,target:b.geometry,names:[],attrs:[],versions:[]};copies.set(b,entry);}
+    else{entry.geometry=a.geometry;entry.target=b.geometry;}
+    let i=0;
+    for(const k in src){
+      const x=src[k];
+      b.geometry.attributes[k].array.set(x.array);b.geometry.attributes[k].needsUpdate=true;
+      entry.names[i]=k;entry.attrs[i]=x;entry.versions[i]=x.version;i++;
+    }
+    entry.names.length=entry.attrs.length=entry.versions.length=i;
+  }
   function commit(){
     if(!certify())return false;
     if(!slots){slots=[slot(),slot()];d._displayLocked=true;}
@@ -230,8 +363,17 @@ export function createDragonDisplay({dragon,scene,collision,sources,terrain=null
       const a=p.nodes[i],b=target.nodes[i];
       b.position.copy(a.position);b.quaternion.copy(a.quaternion);b.scale.copy(a.scale);b.visible=a.visible;
       if(!a.isMesh)continue;
-      for(const[k,x]of Object.entries(a.geometry.attributes)){b.geometry.attributes[k].array.set(x.array);b.geometry.attributes[k].needsUpdate=true;}
-      b.geometry.computeBoundingSphere();if(b.geometry.boundingBox)b.geometry.computeBoundingBox();
+      copyAttributes(a,b);
+      // Copy, do not re-walk: every posed writer refreshes its own geometry's
+      // sphere after rewriting vertices (parts.js tubes, membranes and crest,
+      // the neck stitch, the oral cavity and the cheeks). Static parts keep
+      // the sphere computed here on their first commit. The retired form
+      // re-summed every posed vertex of every mesh once per fixed step.
+      const sg=a.geometry,bg=b.geometry;
+      if(!sg.boundingSphere)sg.computeBoundingSphere();
+      if(!bg.boundingSphere)bg.boundingSphere=new THREE.Sphere();
+      bg.boundingSphere.copy(sg.boundingSphere);
+      if(bg.boundingBox){if(sg.boundingBox)bg.boundingBox.copy(sg.boundingBox);else bg.computeBoundingBox();}
     }
     target.group.updateMatrixWorld(true);
     const rejected=collision.lastEnvelope.poseRejected,state=rejected?d._displayState:d.state;
@@ -250,14 +392,22 @@ export function createDragonDisplay({dragon,scene,collision,sources,terrain=null
   // sweep. The caller has already resolved collision for this pose.
   function sync(){
     if(!slots)return false;
-    directPose=true;inspectKey=null;certifyKey=null;
+    directPose=true;resetPose();
     try{return commit();}finally{directPose=false;}
   }
   return {
     sync,
+    /**
+     * World-space bounds of the pose actually installed in the scene: the same
+     * box the chase camera used to derive a second time by walking every posed
+     * vertex again. It belongs to the last successful commit — the pose on
+     * screen — not to a pose the presentation gate just refused. Read-only, and
+     * null until the first commit.
+     */
+    posedBounds(){return certifiedBounds;},
     step(dt){
       if(failed)return false;
-      inspectKey=null;certifyKey=null;
+      resetPose();
       const s=perf();const tBegin=performance.now();
       collision.beginStep(f);
       if(s)s.begin+=performance.now()-tBegin;

@@ -13,6 +13,27 @@ const _defEdge = new THREE.Color('#a3622b');
 const _defVein = new THREE.Color('#c07f43');
 const _defDeep = new THREE.Color('#d69a55');
 
+// A part's previous sphere usually still bounds its rewritten local vertices.
+// One containment walk is cheaper than the two passes and allocation inside
+// computeBoundingSphere, and the display copies whatever sphere this leaves, so
+// it only has to be valid. Recompute when a vertex escapes or the bound is bad.
+function refreshBounds(geo) {
+  const sphere = geo.boundingSphere;
+  if (sphere) {
+    const { x, y, z } = sphere.center, r = sphere.radius;
+    if (Number.isFinite(x) && Number.isFinite(y) && Number.isFinite(z) && Number.isFinite(r)) {
+      const a = geo.attributes.position.array, r2 = r * r;
+      let i = 0;
+      for (; i < a.length; i += 3) {
+        const dx = a[i] - x, dy = a[i + 1] - y, dz = a[i + 2] - z;
+        if (dx * dx + dy * dy + dz * dz > r2) break;
+      }
+      if (i >= a.length) return;
+    }
+  }
+  geo.computeBoundingSphere();
+}
+
 function copyMembraneValue(value) {
   if (value?.clone) return value.clone();
   if (ArrayBuffer.isView(value)) return value.slice();
@@ -386,7 +407,7 @@ export class Tube {
     this.geo.attributes.color.needsUpdate = true;
     this.geo.attributes.normal.needsUpdate = true;
     this.geo.attributes.aSkin.needsUpdate = true;
-    this.geo.computeBoundingSphere();
+    refreshBounds(this.geo);
     return this;
   }
 }
@@ -491,7 +512,7 @@ export class Membrane {
    * @param {THREE.Vector3[][]} ribPoints  ribPoints[rib][span]
    * @param {object} o  { wrist, scallop, sag, billow, hinge, hingeSide, cNear, cFar, cEdge, edgeT }
    */
-  update(ribPoints, o, dt) {
+  update(ribPoints, o, dt, recomputeNormals = true) {
     const { spans, cols, totalCols, ribs } = this;
     const tmp = this._tmp;
     const dirTmp = this._dir;
@@ -730,8 +751,14 @@ export class Membrane {
     }
 
     this.geo.attributes.position.needsUpdate = true;
-    this.geo.computeVertexNormals();
-    this.geo.computeBoundingSphere();
+    // The fan sheet only needs new normals when its shape moved; one update of
+    // lag at 60 Hz is well below a visible shading step. dt <= 0 is the first
+    // frame or a forced repaint, which always recomputes.
+    if (recomputeNormals) {
+      this._normalTick = (this._normalTick ?? 0) + 1;
+      if (dt <= 0 || (this._normalTick & 1) === 0) this.geo.computeVertexNormals();
+    }
+    refreshBounds(this.geo);
   }
 }
 
@@ -858,8 +885,11 @@ export class SpikeStrip {
     }
     this.geo.attributes.position.needsUpdate = true;
     this.geo.attributes.color.needsUpdate = true;
-    this.geo.computeVertexNormals();
-    this.geo.computeBoundingSphere();
+    // Blades are rewritten every pose but their local shape changes slowly;
+    // refresh shading every other pose, one step of lag at most.
+    this._normalTick = (this._normalTick ?? 0) + 1;
+    if ((this._normalTick & 1) === 1) this.geo.computeVertexNormals();
+    refreshBounds(this.geo);
   }
 }
 
