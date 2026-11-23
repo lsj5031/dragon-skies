@@ -55,8 +55,9 @@ const bufferDpr = () => Math.min(devicePixelRatio, 2,
   Math.max(1, Math.sqrt(MAX_BUFFER_PIXELS / Math.max(1, innerWidth * innerHeight))));
 let PIXEL_RATIO = bufferDpr();
 // A 120 Hz display mixed 8.3 and 16.6 ms callbacks at 5.8 MP (75 fps average,
-// 157/240 frames at 60), which reads as judder. On a heavy buffer, render every
-// other tick so the cadence is a consistent 60.
+// 157/240 frames at 60), which reads as judder. On a heavy buffer, draw every
+// N refresh ticks so the cadence is a consistent 60; N follows the observed
+// tick below.
 let paced60 = innerWidth * innerHeight * PIXEL_RATIO * PIXEL_RATIO > 3_000_000;
 renderer.setPixelRatio(PIXEL_RATIO);
 renderer.setSize(innerWidth, innerHeight, false);
@@ -609,7 +610,11 @@ function updateCamera(dt, dragon) {
 
 // ---------------------------------------------------------------- simulation
 let simTime = 0;
-const FIXED = 1 / 120;
+const FIXED = 1 / 60;
+// Four steps covers 66.7 ms. The live loop clamps a frame to 50 ms, so it needs
+// at most three; the fourth remains headroom for direct probes. Excess time is
+// dropped instead of being carried into the next frame, so it cannot compound.
+const MAX_STEPS = 4;
 let acc = 0;
 let dragon = null;
 let dragonDisplay = null;
@@ -685,16 +690,60 @@ let paused = false;
 
 function advance(realDt) {
   // The atlas is a paused chart: do not accumulate a time debt while it is open
-  if (paused || hud?.atlasOpen) return;
-  acc += realDt;
+  if (paused || hud?.atlasOpen) return 0;
+  // Cap before stepping so time debt beyond the budget cannot survive into the
+  // next frame and create a catch-up burst.
+  acc = Math.min(acc + realDt, FIXED * MAX_STEPS);
   let n = 0;
-  while (acc >= FIXED && n < 10) { step(FIXED); acc -= FIXED; n++; }
-  if (acc > FIXED * 10) acc = 0;
+  while (acc >= FIXED && n < MAX_STEPS) { step(FIXED); acc -= FIXED; n++; }
+  return n;
 }
 
 // ---------------------------------------------------------------- loop
+// Dev-only `?perf=1`: rolling stage means as DOM text. The on-screen fps
+// counter alone cannot say whether a slow frame is simulation, posing,
+// certification or drawing, and the smoke-test browser can read text but not
+// a console. Production folds the branch away with import.meta.env.DEV.
+function createPerfReadout() {
+  const el = document.createElement('div');
+  el.id = 'perf';
+  el.setAttribute('aria-hidden', 'true');
+  el.style.cssText = 'position:fixed;right:14px;bottom:14px;z-index:6;pointer-events:none;' +
+    'user-select:none;padding:7px 10px;border-radius:7px;background:#2e263ad9;color:#fff8ec;' +
+    'font:10px/1.55 ui-monospace,Menlo,monospace;white-space:pre;';
+  document.body.append(el);
+  const STEP = ['input', 'world', 'display', 'post', 'other', 'camera'];
+  const DISPLAY = ['begin', 'update', 'flight', 'pose', 'certify', 'terrain', 'clear', 'protect', 'commit'];
+  const WINDOW = 30;
+  let n = 0, intervalSum = 0, frameSum = 0, stepsSum = 0;
+  const stepSum = Object.fromEntries(STEP.map(k => [k, 0]));
+  const displaySum = Object.fromEntries(DISPLAY.map(k => [k, 0]));
+  const mean = v => (v / n).toFixed(1);
+  return {
+    sample(intervalMs, frameMs, steps, stepStages, displayStages) {
+      intervalSum += intervalMs; frameSum += frameMs; stepsSum += steps;
+      for (const k of STEP) stepSum[k] += stepStages?.[k] ?? 0;
+      for (const k of DISPLAY) displaySum[k] += displayStages?.[k] ?? 0;
+      if (++n < WINDOW) return;
+      // One block of means per 30 drawn frames; a rolling average would hide
+      // the stall that this readout exists to find.
+      el.textContent =
+        `${mean(frameSum)} ms cpu · ${Math.round(1000 * n / Math.max(1, intervalSum))} fps · ` +
+        `${(stepsSum / n).toFixed(1)} steps\n` +
+        `step ${STEP.map(k => `${k} ${mean(stepSum[k])}`).join('  ')}\n` +
+        `disp ${DISPLAY.map(k => `${k} ${mean(displaySum[k])}`).join('  ')}`;
+      n = intervalSum = frameSum = stepsSum = 0;
+      for (const k of STEP) stepSum[k] = 0;
+      for (const k of DISPLAY) displaySum[k] = 0;
+    },
+  };
+}
+const perfOverlay = import.meta.env.DEV && params.get('perf') === '1' ? createPerfReadout() : null;
 let last = performance.now();
 let lastDraw = 0;
+// Display tick, distinct from drawn frames: on a paced 120 Hz display rAF
+// still ticks at 8.3 ms while the loop draws every 16.7.
+let lastRaf = 0;
 const drawTimes = [];
 let fpsT = 0, fpsN = 0;
 const fpsEl = document.getElementById('fps');
@@ -705,28 +754,42 @@ const syncModeLabel = () => {
 
 function frame(now) {
   requestAnimationFrame(frame);
-  if (paced60 && now - lastDraw < 15) return;
+  // Ticks per draw nearest 60 Hz, from this display's own tick: 2 on 120 Hz,
+  // 4 on 240, 1 on 90. The old fixed 15 ms gate also skipped a 90 Hz display's
+  // 11.1 ms tick, pinning it at 45 fps; 144 Hz now lands on 72 rather than 48.
+  // A duplicate or stalled tick (0 or >50 ms) falls back to drawing.
+  const tick = lastRaf ? now - lastRaf : 0;
+  lastRaf = now;
+  const pace = paced60 && tick > 0 && tick < 50
+    ? Math.max(1, Math.floor((1000 / 60) / tick + 0.05)) : 1;
+  if (pace > 1 && now - lastDraw < tick * (pace - 0.5)) return;
   lastDraw = now;
   if (import.meta.env.DEV) {
     drawTimes.push(now);
     if (drawTimes.length > 1024) drawTimes.shift();
   }
   audio.setPaused(paused || !!hud?.atlasOpen);
-  const dt = Math.min(0.05, (now - last) / 1000);
+  // The real interval, before the simulation clamp. A counter fed the clamped
+  // dt can never read below 20 fps, which is how a 20 fps plateau looked like
+  // a stable number. Only the readout changes; simulation keeps the clamp.
+  const interval = now - last;
   last = now;
+  const dt = Math.min(0.05, interval / 1000);
   // Dev-only frame probe: enough to tell a simulation stall from a render or
-  // upload stall without changing the measured loop.
+  // upload stall without changing the measured loop. `?perf=1` needs the same
+  // stage objects without the console-only frame log.
   const frameLog = import.meta.env.DEV ? window.__frameLog : null;
-  if (frameLog) {
+  const probing = !!(frameLog || perfOverlay);
+  if (probing) {
     window.__stepStages = { input: 0, world: 0, display: 0, post: 0, other: 0, camera: 0 };
     window.__displayStages = { begin: 0, update: 0, flight: 0, pose: 0, certify: 0, terrain: 0, clear: 0, protect: 0, commit: 0 };
   }
-  const frameStart = frameLog ? performance.now() : 0;
-  advance(dt);
-  const stepEnd = frameLog ? performance.now() : 0;
+  const frameStart = probing ? performance.now() : 0;
+  const steps = advance(dt);
+  const stepEnd = probing ? performance.now() : 0;
   render();
+  const frameEnd = probing ? performance.now() : 0;
   if (frameLog) {
-    const frameEnd = performance.now();
     frameLog.push({
       t: Math.round(frameEnd * 10) / 10,
       dt: Math.round(dt * 10000) / 10000,
@@ -747,8 +810,10 @@ function frame(now) {
     });
     if (frameLog.length > 30000) frameLog.shift();
   }
+  perfOverlay?.sample(interval, frameEnd - frameStart, steps,
+    window.__stepStages, window.__displayStages);
 
-  fpsT += dt; fpsN++;
+  fpsT += interval / 1000; fpsN++;
   if (fpsT > 0.5) {
     fpsEl.textContent = `${Math.round(fpsN / fpsT)} fps`;
     syncModeLabel();
@@ -1047,7 +1112,7 @@ else if (import.meta.env.DEV && dragon &&
   import.meta.hot?.dispose(() => dragonAssetTrial.dispose());
 }
 renderer.compile(scene, camera);
-step(1 / 120);
+step(FIXED);
 // the rig springs from wherever it was left; start it already behind the dragon
 snapCamera();
 if (params.get('slice') === 'coastal') tour?.start('coastal');
@@ -1079,13 +1144,13 @@ window.__teleport = (x, y, z, heading) => {
   f.perched = false;
   f.landing = null;
   collision.beginStep(f);
-  dragon.update(1 / 120);
+  dragon.update(FIXED);
   collision.lastEnvelope = collision.protectObject(dragon.instance.group, f);
   // A teleport has no continuous sweep. Commit the display at the new pose
   // before the next ordinary step, or the presentation gate will union the
   // old and new mesh bounds and spend a frame certifying the whole world.
   dragonDisplay?.sync();
-  actions?.update(1 / 120, simTime);
+  actions?.update(FIXED, simTime);
   snapCamera();
   render();
   return dragon.state.position.toArray();
@@ -1299,6 +1364,8 @@ window.__key = (key, downState = true) => {
   return { ...input?.state };
 };
 
+window.__paceState = () => ({ paced60, lastDraw, lastRaf,
+  drawTimes: drawTimes.slice(-128) });
 window.__stats = () => ({
   calls: renderer.info.render.calls,
   tris: renderer.info.render.triangles,

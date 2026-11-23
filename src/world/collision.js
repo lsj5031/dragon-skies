@@ -589,12 +589,14 @@ export function createTerrainEnvelope(mesh, cell = 12) {
  * the Jade Mountain arch stays legal because collision follows triangle
  * surfaces, not coarse boxes.
  *
- * Continuity: the simulation is fixed-step at 1/120 s, so at the 34 m/s speed
- * clamp the body advances at most ~0.28 m between collision queries — far
- * below the 3.4 m body radius and below the thinnest solid wall (0.45 m
- * crenellation caps). A sphere query at the post-integration position is
- * therefore bounds body translation between queries. `advance()` drops time
- * debt beyond 10 steps rather than integrating one oversized step. Animated
+ * Continuity: the simulation is fixed-step at 1/60 s, so at the 34 m/s speed
+ * clamp the body advances at most ~0.57 m between collision queries — still
+ * well below the 3.4 m body radius. That is larger than the thinnest solid cap
+ * (0.45 m), so the old sub-wall-width proof no longer applies at full speed;
+ * the endpoint sphere query catches ordinary contact, but thin caps have less
+ * margin. This is the accepted 60 Hz contact-fidelity trade. `advance()` caps
+ * a frame at four fixed steps and drops the excess rather than integrating one
+ * oversized step. Animated
  * terrain covers are swept between consecutive poses, including changing
  * radii and newly split patches. This bounds linear interpolation of rendered
  * vertices, not the nonlinear rig at arbitrary unsimulated animation times.
@@ -2083,7 +2085,7 @@ export function createCollision({
     };
     let terrainLift = 0, blocked = false, recovering = false;
     if (ground) {
-      const limit = 0.25; // 30m/s at the production 120Hz, also bounds recovery.
+      const limit = 0.5; // 30m/s at the production 60Hz, also bounds recovery.
       let depth = terrainDepth(offset);
       const old = previous.get(f);
       if ((depth > limit || !sweptClear(offset,depth)) && old) {
@@ -2113,7 +2115,7 @@ export function createCollision({
       recovering ||= !sweptClear(offset,0);
       if (terrainLift > 0) {
         f.verticalSpeed = Math.max(0, f.verticalSpeed);
-        if (!f.perched && !f.landing) f.pitch = Math.min(0.5, f.pitch + 0.9 / 120);
+        if (!f.perched && !f.landing) f.pitch = Math.min(0.5, f.pitch + 0.9 / 60);
       }
       if (blocked) f.speed *= 0.9;
     }

@@ -692,7 +692,7 @@ function writeAirborneControls(frame, c, g, dt, altErr) {
     // head: looks where it is going, with a slow scan
     const headAim = diving ? 0.10 - frame.pitch * 0.25 : -frame.pitch * 0.35 + wave(t * 0.12, s + 3) * 0.05;
     // A pose offset belongs in the target, not a per-step accumulation:
-    // subtracting 0.1 each 120Hz step spun a sustained breath through the neck.
+    // subtracting 0.1 each fixed step spun a sustained breath through the neck.
     g.headPitch = damp(g.headPitch, headAim - frame.fire * 0.10, 1.4, dt);
     g.headYaw = damp(g.headYaw, -frame.turnRate * 0.9 + wave(t * 0.11, s + 6) * 0.22, 0.9, dt);
     g.headRoll = damp(g.headRoll, -frame.roll * 0.35, 1.1, dt);
