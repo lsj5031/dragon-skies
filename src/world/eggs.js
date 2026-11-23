@@ -64,6 +64,9 @@ export function createEggs({ heightAt }) {
   });
 
   let t = 0;
+  // The count is read every fixed step by the HUD and by discovery, so keep it
+  // as a number instead of filtering the roster on each read.
+  let collectedCount = 0;
   function nearest(pos, eligibleOnly) {
     let best = null, distance = Infinity;
     for (const egg of eggs) {
@@ -79,13 +82,14 @@ export function createEggs({ heightAt }) {
   return {
     group,
     eggs,
-    get collected() { return eggs.filter((e) => e.collected).length; },
+    get collected() { return collectedCount; },
     get total() { return eggs.length; },
     grab(pos) {
       const target = nearest(pos, true)?.egg;
       if (!target) return null;
       target.collected = true;
       target.group.visible = false;
+      collectedCount++;
       return target;
     },
     nearby(pos) {

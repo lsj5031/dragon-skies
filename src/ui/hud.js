@@ -107,6 +107,10 @@ export function createHud({ map, regions, places, eggs, onTravel = null, onAtlas
   document.body.append(wrap);
   const toastEl = document.createElement('div');
   toastEl.id = 'toast';
+  // Discoveries and arrivals are announced once, politely: the toast is how a
+  // player learns what they just found, and it was silent to assistive tech.
+  toastEl.setAttribute('role', 'status');
+  toastEl.setAttribute('aria-live', 'polite');
   document.body.append(toastEl);
 
   // ---- the atlas: a paused, full-screen chart of the same height field
@@ -150,6 +154,7 @@ export function createHud({ map, regions, places, eggs, onTravel = null, onAtlas
   const ctx = canvas.getContext('2d');
   const eggEl = wrap.querySelector('#eggcount');
   const placeEl = wrap.querySelector('#placecount');
+  let lastEggHint = eggHint.textContent;
 
   // ---- rasterise the island once
   const base = document.createElement('canvas');
@@ -481,12 +486,19 @@ export function createHud({ map, regions, places, eggs, onTravel = null, onAtlas
       if (acc < 1 / 15) return;
       acc = 0;
       const nearby = pos ? eggs.nearby(pos) : null;
+      let hint = '';
       if (nearby) {
         const excess = Math.ceil(Math.max(0, Math.abs(nearby.heightDelta) - PICKUP_HEIGHT));
-        eggHint.textContent = `Egg ${Math.ceil(nearby.distance)}m away · ${excess
+        hint = `Egg ${Math.ceil(nearby.distance)}m away · ${excess
           ? `${nearby.heightDelta > 0 ? 'descend' : 'climb'} ${excess}m`
           : nearby.distance <= PICKUP_RADIUS ? 'G to grab' : 'height ready · move closer'}`;
-      } else eggHint.textContent = '';
+      }
+      // The hint is a live region; assigning an identical string still replaces
+      // its text node. Only touch it when the visible guidance changes.
+      if (hint !== lastEggHint) {
+        eggHint.textContent = hint;
+        lastEggHint = hint;
+      }
 
       ctx.clearRect(0, 0, PAD, PAD);
       // sea
