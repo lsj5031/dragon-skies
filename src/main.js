@@ -765,6 +765,11 @@ addEventListener('resize', () => {
   if (next !== PIXEL_RATIO) {
     PIXEL_RATIO = next;
     renderer.setPixelRatio(next);
+    // EffectComposer captures the renderer's ratio once, at construction. Left
+    // alone, every post target keeps the old ratio after a resize that changes
+    // the capped DPR, so the finish pass and the MSAA buffer sample a buffer
+    // that no longer matches the drawing buffer.
+    composer.setPixelRatio(next);
   }
   paced60 = innerWidth * innerHeight * PIXEL_RATIO * PIXEL_RATIO > 3_000_000;
   renderer.setSize(innerWidth, innerHeight, false);
