@@ -886,10 +886,17 @@ addEventListener('keyup', (e) => {
 });
 
 // ---------------------------------------------------------------- fast travel
-/** Highest landmark or rock within `radius` of (x,z), not just terrain. */
-function solidTopNear(x, z, radius = 40) {
-  let top = -Infinity;
-  const v = new THREE.Vector3();
+// Landmarks and rocks are static, but every spawn attempt and arrival used to
+// transform all ~27k of their vertices again. Bucket world-space vertices once,
+// then scan only the cells that can intersect the query square. The per-vertex
+// exact test keeps the result identical to the full walk, including the edge.
+const SOLID_GRID = 16;
+let solidVertexGrid = null;
+
+function buildSolidVertexGrid() {
+  const vertices = [];
+  const cells = new Map();
+  const point = new THREE.Vector3();
   const visit = (root) => {
     if (!root?.traverse) return;
     root.updateMatrixWorld(true);
@@ -897,13 +904,43 @@ function solidTopNear(x, z, radius = 40) {
       if (!o.isMesh || !o.geometry?.attributes?.position) return;
       const p = o.geometry.attributes.position;
       for (let i = 0; i < p.count; i++) {
-        v.fromBufferAttribute(p, i).applyMatrix4(o.matrixWorld);
-        if (Math.abs(v.x - x) <= radius && Math.abs(v.z - z) <= radius) top = Math.max(top, v.y);
+        point.fromBufferAttribute(p, i).applyMatrix4(o.matrixWorld);
+        const index = vertices.length / 3;
+        vertices.push(point.x, point.y, point.z);
+        const key = `${Math.floor(point.x / SOLID_GRID)},${Math.floor(point.z / SOLID_GRID)}`;
+        let cell = cells.get(key);
+        if (!cell) cells.set(key, cell = []);
+        cell.push(index);
       }
     });
   };
   visit(marks?.group);
   visit(rocks?.mesh);
+  return { vertices, cells };
+}
+
+/** Highest landmark or rock within `radius` of (x,z), not just terrain. */
+function solidTopNear(x, z, radius = 40) {
+  solidVertexGrid ??= buildSolidVertexGrid();
+  const { vertices, cells } = solidVertexGrid;
+  let top = -Infinity;
+  const x0 = Math.floor((x - radius) / SOLID_GRID);
+  const x1 = Math.floor((x + radius) / SOLID_GRID);
+  const z0 = Math.floor((z - radius) / SOLID_GRID);
+  const z1 = Math.floor((z + radius) / SOLID_GRID);
+  for (let gx = x0; gx <= x1; gx++) {
+    for (let gz = z0; gz <= z1; gz++) {
+      const cell = cells.get(`${gx},${gz}`);
+      if (!cell) continue;
+      for (const i of cell) {
+        const vx = vertices[i * 3], vz = vertices[i * 3 + 2];
+        if (Math.abs(vx - x) <= radius && Math.abs(vz - z) <= radius) {
+          const vy = vertices[i * 3 + 1];
+          if (vy > top) top = vy;
+        }
+      }
+    }
+  }
   return Number.isFinite(top) ? top : -Infinity;
 }
 
