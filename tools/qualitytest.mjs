@@ -101,7 +101,8 @@ try {
       unrelated ||= window.__world.places.some(p => p.id !== place.id &&
         Math.hypot(x - p.x, z - p.z) < p.r);
     }
-    return { id: place.id, ok: distance <= 60.01 && f.heading === 2.1 && clearance > 55 && !unrelated &&
+    const arrivalLimit = place.id === 'glacier' ? 80.01 : 60.01;
+    return { id: place.id, ok: distance <= arrivalLimit && f.heading === 2.1 && clearance > 55 && !unrelated &&
       f.roll === 0 && f.pitch === 0 && !f.landing && !f.perched && f.input.held === 0,
       distance, clearance, unrelated };
   }));

@@ -38,7 +38,8 @@ try {
   await p.keyboard.press('Tab'); await p.keyboard.press('Space');
   const arrival = await snapshot('02-space-travel');
   assert(!arrival.atlas && arrival.burst === 0 && arrival.carrying, 'Space activates destination, not wing burst or lost carry');
-  assert(Math.hypot(arrival.position[0] + 505, arrival.position[2] + 395) <= 60.01);
+  // The glacier arrival is deliberately 80 m short so the palace has scale.
+  assert(Math.hypot(arrival.position[0] + 505, arrival.position[2] + 395) <= 80.01);
   await p.keyboard.down('a');
   assert(await p.evaluate(() => window.__dragon.instance.flight.input.manual),
     'flight keys still work when focus returns to the closed atlas opener');

@@ -88,7 +88,8 @@ try {
           Math.hypot(p.x - f.position.x, p.z - f.position.z) < p.r).map(p => p.id),
         visited: [...document.querySelectorAll('#atlas-destinations .visited')].map(b => b.dataset.place) };
     }, place);
-    check(`direct UI arrival ${place.id}`, !s.atlas && safety.distance <= 60.01 && safety.clearance >= 55 &&
+    const arrivalLimit = place.id === 'glacier' ? 80.01 : 60.01;
+    check(`direct UI arrival ${place.id}`, !s.atlas && safety.distance <= arrivalLimit && safety.clearance >= 55 &&
       !safety.others.length && s.count.includes('1/10') && !s.tour && !s.tourOwns && !s.manual &&
       s.held === 0 && s.blend === 1 && s.pitch === 0 && s.roll === 0 && s.turnRate === 0 &&
       !s.perched && !s.landing && s.fold === 0 && !s.firing && s.shake === 0 && s.liveFire === 0 &&
@@ -108,7 +109,7 @@ try {
       check('invalid destinations do not mutate flight', unchanged);
       const canonical = await p.evaluate(() => {
         const pos = window.__travel({ id: 'glacier', x: 1e12, z: NaN });
-        return pos && Math.hypot(pos[0] + 505, pos[2] + 395) <= 60.01;
+        return pos && Math.hypot(pos[0] + 505, pos[2] + 395) <= 80.01;
       });
       check('public boundary ignores forged coordinates', canonical);
     }
@@ -181,7 +182,8 @@ try {
   }, { index, height, offset });
   const step = async dt => p.evaluate(dt => window.__setTime(window.__setTime(0) + dt), dt);
   const frame = async name => { await p.evaluate(() => window.__view('three', 24)); await shot(p, name); };
-  await setup(3, 115, 80); await step(.05);
+  // The hint is deliberately sampled at 15 Hz; .05 can miss a sample.
+  await setup(3, 115, 80); await step(.1);
   check('nearby egg gives useful height advice', await p.$eval('#egg-hint', e => /descend/.test(e.textContent)));
   await frame('08-egg-height-hint'); await p.keyboard.press('g'); await step(4);
   check('high normal flight does not collect', await p.evaluate(() => !window.__world.eggs.eggs[3].collected));
