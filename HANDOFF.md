@@ -1,6 +1,333 @@
 # Handoff — Dragon Skies
 
-_Last updated: 2026-10-30_
+_Last updated: 2026-11-24_
+
+## Next: performance and quality plan
+
+The performance and quality plan in
+[`docs/improvements-plan.md`](docs/improvements-plan.md) has no open
+implementation items. Phase 1 (the `?perf=1` stage readout and an fps counter
+that can report slower than 20 fps), Phase 0 (the commit bounds copy, one
+ground-shadow update and this note), all four Phase 2 items (2.1 amortised
+normals, 2.2 kept bounding spheres, 2.3 static-hull boxes, 2.4 version-gated
+copies), Phase 4.1 (90 Hz pacing), Phase 4.2 (solid lookup grid), Phase 4.3
+(egg-hint text), Phase 3.1 (the four-step frame budget) and Phase 3.2 (`FIXED`
+at 1/60) are in the tree; see the entries below. The remaining Phase 4 row
+(`window.__look`) is documented as intentional and left alone.
+
+## Phase 3.2, 2026-11-24
+
+- `FIXED` is now `1 / 60`; the startup step and teleport pose use it instead of
+a second hard-coded 1/120. The four-step `advance()` cap remains, and the live
+loop's 50 ms `dt` clamp asks for at most three steps. 20, 30, 60 and 120 fps
+all now run the simulation at 60 Hz.
+- Collision's per-step terrain lift limit moved from 0.25 to 0.5 and its terrain
+pitch correction from `0.9 / 120` to `0.9 / 60`, preserving the old per-second
+bounds at the larger step. The continuity comment now records the 0.57 m
+maximum travel at the 34 m/s clamp and the reduced thin-cap margin; that is the
+approved contact-fidelity trade.
+- The isolated `Dragon.advanceFixed()` / `repose()` 1/120 caller defaults were
+not changed: they are not the gameplay clock, and the existing fixed-step tests
+use them as an independent contract.
+
+Verified on 2026-11-24: `node tools/advance-budget-test.mjs` PASS — 120, 60, 30
+and 20 Hz frame cadences each produced 60 steps per simulated second; a 5 s
+stall and eight repeated 0.2 s stalls each stayed at 4 steps; no page errors.
+`node tools/qualitytest.mjs` PASS (all checks, 10 arrivals, no page errors);
+`node tools/traveleggtest.mjs` PASS; `node tools/travelcarrytest.mjs` PASS;
+`node tools/display-boot.mjs` PASS (57 meshes, display follow 0 m);
+`node tools/perf-live.mjs 120 --check` PASS (DPR 1 median 8.30 ms, DPR 2
+median 16.60 ms, 0/120 over 25 ms); `npm run build` PASS (existing large-chunk
+warning only); `git diff --check` clean.
+
+The perf readout's `sim` is **milliseconds per step**. It rose from 3.185 to
+3.662 ms at DPR 1 and from 3.225 to 3.826 ms at DPR 2 because each 60 Hz step
+now covers two old 120 Hz steps. Per simulated second that is roughly 382 to
+220 ms and 387 to 230 ms, about 41–43% less simulation CPU. These are
+same-machine separate runs, not an interleaved A/B, and the frame medians were
+unchanged because the sampled path is GPU-bound. No FPS improvement is claimed.
+
+Not verified: no throttled or slow-hardware A/B after the change. Contact
+fidelity against a high-speed thin cap was not separately probed; the comment
+records the reduced margin, and the quality/travel checks do not exercise that
+crossing. No visual capture was run. Tools that call `__advanceFrame(.1)` now
+get four 1/60 steps (66.7 ms), not four 1/120 steps (33.3 ms); only the budget
+test was updated and run. The isolated 1/120 caller tests were not rerun.
+
+## Phase 3.1, 2026-11-24
+
+- `advance()` could run up to ten 1/120 s steps in one drawn frame, so a slow
+  frame bought more simulation work and could make the next frame slow too. It
+  now caps a frame at four steps (33.3 ms) and discards excess backlog before
+  stepping, so time debt cannot survive into the next frame.
+- At 30 fps the simulation still runs at 120 Hz; at 20 fps it runs at 80 Hz.
+  `FIXED`, the per-step collision sweep, `__setTime` and deterministic tool
+  stepping are unchanged. The cap bounds simulation work, not drawing time.
+- New `tools/advance-budget-test.mjs` drives the real `advance()` path. The
+  collision comment that documented the old ten-step debt is updated.
+
+Verified on 2026-11-24: `node tools/advance-budget-test.mjs` PASS — 120 Hz tick
+1 step, 60 Hz frame 2, 30 Hz frame 4, 20 Hz clamped frame 4, 5 s stall 4, and
+eight repeated 50 ms frames all 4. `npm run build` PASS (existing large-chunk
+warning only); `node tools/display-boot.mjs` PASS (57 meshes, display follow
+0 m); `node tools/qualitytest.mjs` PASS (all checks, 10 arrivals, no page
+errors); `node tools/perf-live.mjs 120 --check` PASS (DPR 1 median 8.30 ms,
+DPR 2 median 16.60 ms, 0/120 over 25 ms). `git diff --check` clean.
+
+The 80/120 Hz cadence figures in this entry describe the pre-3.2 state; Phase
+3.2 later changed `FIXED` to 1/60 and records the current cadence above.
+
+Not verified: no slow-hardware or sustained-20-fps A/B, so no frame-time
+improvement is claimed; the live runs stayed at 60 fps or above. Existing
+capture/trial tools that call `__advanceFrame(.1)` now advance four steps
+instead of twelve and were not all rerun. No visual capture was run.
+
+## Phase 4.3, 2026-11-24
+
+- `hud.update` rebuilt the `#egg-hint` live-region string at 15 Hz even when the
+  guidance was unchanged. It now caches the last string and only assigns
+  `textContent` when the visible guidance actually changes.
+- The 15 Hz sampling, nearest-egg scan, distance rounding, height arithmetic
+  and pickup thresholds are unchanged. `role="status"` remains on the hint.
+
+Verified on 2026-11-24: a browser MutationObserver probe sent 12 identical
+100 m hints and saw 0 text mutations; moving into grab range, descending,
+climbing and leaving range each produced exactly one mutation. The observed
+strings were `Egg 30m away · G to grab`, `Egg 30m away · descend 15m`, `Egg
+30m away · climb 15m` and the empty string, with 0 page errors.
+`node tools/egggrabtest.mjs` PASS (its hint assertions cover grab and height
+states); `npm run build` PASS; `node tools/display-boot.mjs` PASS (57 meshes,
+display follow 0 m).
+
+`node tools/traveleggtest.mjs` initially failed at `direct UI arrival glacier`:
+it required an arrival within 60.01 m, while committed `HEAD`'s `travelTo()`
+deliberately arrives 80 m short of that palace. The test expectations were then
+aligned with that behavior and the height-hint assertion was given a full 15 Hz
+interval; see the travel-test entry below. A focused setup showed `Egg 80m away
+· descend 30m` after 0.05 s. No production behavior was changed.
+
+Not verified: no measurement of the DOM cost and no screen-reader pass; the
+repeated-hint probe is one headless browser run. No visual capture was run.
+
+## Travel test alignment, 2026-11-24
+
+- `tools/traveleggtest.mjs`, `tools/travelcarrytest.mjs` and
+  `tools/qualitytest.mjs` still required the glacier arrival to be within
+  60.01 m. `travelTo()` deliberately arrives 80 m short so the palace has
+  scale. Each test now allows 80.01 m for `glacier` and keeps 60.01 m for every
+  other destination.
+- `traveleggtest`'s height-hint check now advances 0.1 s instead of 0.05 s.
+  The hint is sampled at 15 Hz, so 0.05 s can end before a sample. Production is
+  unchanged.
+
+Verified on 2026-11-24: `node --check` on all three; `traveleggtest` PASS
+(including all 10 direct UI arrivals, the 80 m glacier arrival, mobile controls,
+live click, hint and all seven egg grabs); `travelcarrytest` PASS; `qualitytest`
+PASS (including all 10 arrivals and no page errors). `git diff --check` clean.
+
+Not verified: one run per suite; no repeat stress run. No production build was
+rerun because this change only edits test files.
+
+## Phase 4.2, 2026-11-24
+
+- `solidTopNear()` used to update world matrices and transform every landmark
+  and rock vertex (~27k) on every spawn attempt and every arrival. The geometry
+  is static, so the first query now buckets world-space vertices into a 16 m XZ
+  grid; later queries scan only the cells overlapping the requested square and
+  still test each vertex, so the highest-point result is unchanged.
+- The cache is built lazily on the first query, after both groups are in the
+  scene. Nothing invalidates it because those meshes never move after boot.
+
+Verified on 2026-11-24: 310 exact comparisons (10 places, 40 random map points,
+12 boundary points; radii 0, 1, 15, 40 and 80 m) matched the full walk with 0
+mismatches and 0 page errors. Cold build plus first query took 5.9 ms; 24 warm
+lookups took 0.3 ms total, versus 0.433 ms per old full walk (~10.4 ms for 24).
+All 10 real fast-travel arrivals returned and landed above the solid surface,
+with no page errors; the slowest full travel call was 6.1 ms including display
+sync and render. `node tools/display-boot.mjs` PASS (57 meshes, display follow
+0 m). `npm run build` PASS; `node tools/perf-live.mjs 120 --check` PASS: DPR 1
+median 8.30 ms, DPR 2 median 16.60 ms, 0/120 frames over 25 ms.
+
+Not verified: no frame-time A/B on boot or arrival against the old walk, and no
+slower-hardware timing; the numbers are headless runs on this Mac. The cache is
+only correct while landmark and rock geometry/transforms stay static. No visual
+capture was run.
+
+## Phase 4.1, 2026-11-23
+
+- The heavy-buffer pacer no longer uses a fixed 15 ms gate. A 90 Hz display's
+  rAF tick is 11.1 ms, so that gate skipped every other callback and held the
+  game at 45 fps. The pacer now derives ticks per draw from the observed tick:
+  2 on 120 Hz, 4 on 240, 1 on 90; 144 Hz lands on 2 ticks (72 fps, not 48). A
+  duplicate or stalled tick (0 or >50 ms) falls back to drawing.
+- The buffer threshold, camera, simulation clamp, MSAA policy and render path
+  are unchanged. Dev-only `window.__paceState` exposes the last 128 draw times
+  for a cadence check.
+
+Verified on 2026-11-23: `npm run build`; `node tools/display-boot.mjs` PASS
+(57 meshes, display tracks flight); `node tools/perf-live.mjs 120 --check`
+PASS: DPR 1 median 8.30 ms, DPR 2 median 16.50 ms, 0 frames over 25 ms.
+Synthetic rAF timestamps at a heavy buffer (1600x900, DPR 1.5, no dragon):
+120 Hz draws every 16.67 ms (60 fps), 90 Hz every 11.11 ms (90 fps), 0 page
+errors.
+
+Not verified: no physical 90 Hz or 144 Hz panel here; the 90 Hz case is a
+synthetic timestamp cadence, not a measured display. No frame-time A/B against
+the old pacer; the 90 Hz behaviour is arithmetic (11.1 ms < 15 ms) plus the
+synthetic draw log.
+
+## Phase 2.3, 2026-11-23
+
+- `inspectUncached` no longer re-walks large static geometry every pose. A
+  static position array (at least 512 vertices) caches its convex hull after its
+  version is seen unchanged; each pose transforms the hull instead. Every world
+  AABB extreme of a mesh is a hull vertex, so the per-mesh box and the union are
+  the same boxes the full walk produced.
+- Six hulls are built on the test page — skull (14,786 vertices), horns, upper
+  and lower teeth, jaw, eyes — 3,606 hull points total. Dynamic parts still walk
+  every vertex. The 312-vertex mouth is deliberately below the threshold: it
+  pauses between jaw updates, so a hull there was rebuilt and thrown away.
+- A one-time local-AABB check rejects a degenerate or no-gain hull and leaves
+  the full walk in use. Dev-only `window.__hullStats` records builds, errors,
+  hull uses and full walks.
+- Bundle cost: the main chunk grew 325.71 → 334.94 kB (gzip 112.60 → 115.49 kB)
+  by including `ConvexGeometry`/`ConvexHull` from three's addons.
+
+Verified on 2026-11-23: `npm run build`; `node tools/display-boot.mjs` PASS
+(57 meshes, 0 m display-follow error); 40 s of fixed-step flight, display follow
+0 m, no display or page errors; 6/6 hull local AABBs exactly equal the full-walk
+AABBs, 0 errors, 7,962 hull mesh-box passes vs 84,998 full walks; Node float32
+hull check: 5,000 points → 660 hull vertices, exact AABB.
+`node tools/perf-live.mjs 120 --check` PASS: DPR 1 median 8.30 ms, DPR 2 median
+16.70 ms, no frame over 25 ms. One `?q=low&perf=1` sample after the change:
+`display 6.1 ms`, `certify 2.5 ms`, `commit 0.1 ms`, 2.0 steps/frame, 60 fps.
+
+Not verified: no frame-time A/B against the previous walk; the stage sample is
+one headless run on this Mac, not the reference rig. Admission/rejection rates
+were not compared, but the boxes are identical by construction. The
+`ordered-solid-bucket-regression` local suite (162 queries) passed, then its
+host endpoint proof failed (`result.contact` undefined at line 245); it imports
+`src/world/collision.js`, which is unmodified in this tree, so the failure is
+not attributable to 2.3.
+
+## Phase 2.1, 2026-11-23
+
+- Fan membranes and the dorsal crest now refresh vertex normals every other
+  pose instead of every pose — at most one fixed step (1/60 s now) of shading lag.
+  `Membrane.update` gained a `recomputeNormals` argument and forces a compute
+  when `dt <= 0` (first frame or forced repaint); `SpikeStrip.set` alternates.
+  Bounding spheres still refresh on every pose.
+- The arm membrane no longer computes normals twice per pose. Its
+  `Membrane.update` pass is skipped because `retractArmRoot` moves the inner
+  edge and recomputes normals immediately afterwards; arm normals stay fresh
+  every pose.
+
+Verified on 2026-11-23: `npm run build`; `node tools/partstest.mjs` PASS;
+`node tools/foldtest.mjs /tmp/fold-21` PASS (0 fan/arm intersections, material
+domains and areas hold across approach, perch and takeoff);
+`node tools/display-boot.mjs` PASS (57 meshes, 0 m display-follow error).
+Headless dev page, 8 samples over 1.6 s: crest 99 normal recomputes for 198
+position updates, fan membrane 99/198, arm 198/396; max deviation from a freshly
+recomputed copy was crest 0.096°, fan 0°, arm 0°. Display follow 0 m, no page
+errors.
+
+Not verified: any frame-time improvement (measure with `?perf=1`), and no visual
+capture pass was run. The one-step normals lag is bounded numerically, not
+judged by eye; if shimmer appears on the crest in fast rolls, the alternation in
+`SpikeStrip.set` is the first switch to revert.
+
+## Phase 2.2, 2026-11-23
+
+- `parts.js` no longer recomputes a bounding sphere unconditionally on every
+  posed write. `refreshBounds()` walks the new local vertices once against the
+  existing sphere and calls `computeBoundingSphere()` only when one escapes.
+  Applied to the body/limb tubes, membranes and dorsal crest.
+- A kept sphere may be looser than a fresh one, which is harmless here: the
+  display copies it as a bound and these meshes are not frustum-culled. It still
+  contains every vertex.
+
+Verified on 2026-11-23: `npm run build`; `node tools/display-boot.mjs` PASS
+(57 meshes, 0 m display-follow error). Headless dev page at `?q=high`, 1.5 s
+window: 56 source geometries, 36 advanced their position version; 23 of those
+recomputed fewer spheres than writes (crest 0/182, leading edge 66/182), 13
+recomputed every pose (body 364/364, mouth 84/84, membranes 182/182). All 70
+displayed meshes: clone attributes and spheres equal their sources, every source
+vertex inside its sphere (0 outside), display follow 0 m, no page errors.
+
+Not verified: any frame-time improvement. The body still escapes its old sphere
+every pose, so 2.2 leaves the largest part unchanged; the crest and leading-edge
+savings are real but smaller. Measure with `?perf=1` before claiming a win.
+
+## Phase 2.4, 2026-11-23
+
+- `display.commit()` skips a clone mesh when its source geometry, every source
+  attribute object and every attribute `version` match the last copy into that
+  slot. The static skull skipped every step; teeth, claws and eyes share that
+  path. The body, neck stitch, crest, membranes, arms, oral cavity and cheeks
+  still copy, because each writer sets `needsUpdate`, which advances `version`.
+- `writeNeckStitching` was the one per-pose writer that changed positions,
+  normals and colors without marking them dirty. The unconditional copy hid
+  that from the display; it now sets all three, which the renderer also needs.
+- The first copy into each of the two clone slots is still unconditional, a
+  swapped geometry or attribute still copies the whole mesh, and a version bump
+  still copies on the next commit.
+
+Verified on 2026-11-23: `npm run build`; `node tools/display-boot.mjs` PASS
+(57 meshes, 0 m display-follow error). Headless dev page at `?q=high`: all 70
+displayed meshes' attribute arrays and bounding spheres equal their sources
+(0 mismatches) after 8 s of flight; 36 source attribute sets advanced in 1 s
+while the static skull's clone received 0 copies and the dynamic body's
+received 48 in 800 ms; bumping the skull's position version then copied it on
+the next commit. Display follow error 0 m, no page errors.
+
+Not verified: any frame-time improvement. 2.4 removes copies only for static
+meshes and unchanged attributes; that is small next to the dynamic parts, so
+measure it with `?perf=1` before claiming a win.
+
+## Perf phases 1 + 0, 2026-11-23
+
+- Display and camera no longer walk every posed vertex each fixed step: pose
+  identity is a serial over a reused `Float64Array`, world snapshots compare
+  node identity, matrices, visibility and geometry versions instead of
+  `JSON.stringify`, and the camera reads the display's committed
+  `posedBounds()` box. The unused per-root boot `Box3` is gone.
+- `?perf=1` (dev only) draws 30-frame block means as DOM text: CPU frame time,
+  real fps, steps/frame, the six step stages and the nine display stages.
+  Production folds the branch out. `#fps` now averages the real rAF interval
+  instead of the 0.05 s clamped simulation dt, so it can report below the old
+  20 fps floor; simulation still clamps.
+- `display.commit()` copies each mesh's bounding sphere from the source
+  geometry instead of summing every posed vertex again. Every posed writer
+  refreshes its geometry's sphere after writing vertices. The oral cavity and
+  cheek writers gained that refresh; the skull's ridge/socket sculpt was the
+  one static geometry left with a stale sphere and now refreshes once at build.
+  Static parts compute their source sphere once, on their first commit.
+- `step()` no longer calls `map.updateShadow()`; `render()` is the single
+  update per frame, and travel plus the dev hooks call `render()` after a pose
+  change.
+- Smaller fixes in the same tree: `composer.setPixelRatio()` on resize (the
+  composer had kept its construction-time ratio), `eggs.collected` is a counter
+  rather than a roster filter, and the toast is a `role="status"` live region.
+
+Verified on 2026-11-23: `npm run build`; `node tools/display-boot.mjs` PASS
+(57 meshes, display locked and in scene, 0 m display-follow error after
+`__setTime(30)`); real dev page in headless Chrome — all 70 displayed meshes
+have a sphere bit-identical to its source geometry's and containing every
+vertex (0 outside, worst slack 0 m), the `?perf=1` text carries all stage lines
+and is absent without the flag, and `#fps` read 12 fps after eight 80 ms
+frames. One headless sample on this Mac at `?q=low&perf=1` read `display 8.9 ms`
+(`update 5.6`, `pose 5.4`, `certify 3.0`, `commit 0.3`) at 2.4 steps/frame.
+
+Not verified: any frame-time improvement against HEAD, and no reference-rig
+A/B. The means above are relative and machine-bound. Phase 2/3 of the plan are
+untouched; Phase 3 still needs sign-off.
+
+One of four `display-boot` runs on this tree reported the display 15.25 m behind
+flight after `__setTime(30)` (mostly altitude; no display or page error). Three
+repeats reported 0 m. The simulation end state differs between runs because
+real-time frames run before the fixed advance, and the failing pose was neither
+reproduced nor diagnosed. Certification reads the source pose, not the copied
+clone bounds, so it is recorded rather than attributed to Phase 0.
 
 ## Dragon33: high-detail acquired static sculpture, research only
 
@@ -542,7 +869,7 @@ The page exposes deterministic hooks:
 - `__key(key, down)`, `__stats()`, `__bench(frames)`
 - `__three`, `__world` (includes `tour`), `__dragon`
 
-The simulation is fixed-step at 1/120 s, so `__setTime` plus `__pause` reproduces
+The simulation is fixed-step at 1/60 s, so `__setTime` plus `__pause` reproduces
 frames deterministically. Note that `__setTime` steps the simulation directly and
 ignores the atlas pause; only `advance()` respects `hud.atlasOpen`. Tests that
 inspect the paused clock read `__setTime(0)`.

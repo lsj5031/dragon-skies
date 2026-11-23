@@ -6,6 +6,9 @@ and a dragon you can fly yourself — fire, roar, land and carry things.
 
 Current working state, verification results and open issues: [`HANDOFF.md`](HANDOFF.md).
 
+Performance and quality work, with the measurements behind each item and what
+was not measured: [`docs/improvements-plan.md`](docs/improvements-plan.md).
+
 ![hero](shots/hero.png)
 
 ## Run it
@@ -723,7 +726,7 @@ take‑off, grabbing, eggs, discovery, the minimap, the bank sign, the atlas
 (including a real mouse click and the paused clock), the landmark tour and the
 wider egg pickup; it also writes reference frames to `shots/`.
 
-The simulation is deterministic and fixed‑step (1/120 s), so `--time` reproduces
+The simulation is deterministic and fixed‑step (1/60 s), so `--time` reproduces
 exactly the same frame every run — but only if the page's own rAF loop is frozen
 first. Every capture tool calls `__pause(true)` immediately after `__setTime()`.
 `__pause` no longer forces the camera into manual mode; the camera is where you
