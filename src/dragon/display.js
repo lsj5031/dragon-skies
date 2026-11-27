@@ -2,6 +2,19 @@ import * as THREE from 'three';
 import {ConvexGeometry} from 'three/addons/geometries/ConvexGeometry.js';
 import {createTerrainEnvelope} from '../world/collision.js';
 
+/**
+ * Whether a resolved collision response may be presented at all. A rejected
+ * proposal only withholds the previous displayed pose while the solve left the
+ * root unresolved. Once the terrain response has moved the root, the pose that
+ * exists is the corrected one: refusing it froze the rendered animal against
+ * every hill the flight pushed into while the simulation climbed out unseen.
+ * The caller's own terrain/solid certificate still gates the actual commit.
+ */
+export function admitsPose(response) {
+  return !(response.poseRejected || response.narrowphase?.exhausted || response.solidSweepBlocked ||
+    (!((response.displacement ?? 0) > 1e-4) && (response.recovering || response.blocked)));
+}
+
 // One live Dragon/controller. Only these two detached, fixed-layout copies
 // may be installed in the scene. No speculative producer is ever rendered.
 export function createDragonDisplay({dragon,scene,collision,sources,terrain=null}) {
@@ -423,7 +436,7 @@ export function createDragonDisplay({dragon,scene,collision,sources,terrain=null
           if(posed){protect();response=protect();}
         }
         collision.lastEnvelope=response;
-        if(response.recovering||response.blocked||response.solidSweepBlocked||response.narrowphase?.exhausted||response.accepted===false||!certify())return false;
+        if(!admitsPose(response)||!certify())return false;
         if(posed&&!transactions){collision.useAcceptedPoseTransaction(f);transactions=true;}
         const tCommit=performance.now();
         const result=commit();

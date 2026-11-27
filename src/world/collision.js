@@ -2415,8 +2415,31 @@ export function createCollision({
     // First posed history still needs explicit caller certification/admission.
     if (history.historyCounts && (!posedBodies.has(f) || history.covers?.length) &&
         (recovering || blocked || solidSweepBlocked || narrowphase.exhausted)) {
+      // Nothing is presented, but the resolved root correction still belongs to
+      // this step. Withholding it, as the admission path above already learned,
+      // let the flight keep driving the buried root deeper into the slope: the
+      // bounded lift could never catch up, the root stayed inside the hill and
+      // the display had no certifiable pose, so the dragon read as stuck on
+      // every hill it hit. Apply it, then re-baseline the cover history exactly
+      // as the settled clear-frame path does: the rejected proposal's previous
+      // endpoint was penetrating, and sweeping from it would reject every
+      // later frame. Only the ordinary endless-history contract is corrected;
+      // the posed-body trial keeps its own explicit history ownership.
+      let rootMoved = false;
+      if (!posedBodies.has(f) && offset.lengthSq() > 0) {
+        f.position.add(offset);
+        if (f.state) f.state.altitude = f.position.y;
+        group.position.add(offset);
+        group.updateMatrixWorld(true);
+        history.position.copy(f.position);
+        history.baseline = true;
+        history.meshes = new WeakMap();
+        history.covers = null;
+        history.tree = null;
+        rootMoved = true;
+      }
       return {ms:performance.now()-started,spheres:coverCount,pushes,bodyPushes,narrowphase,
-        displacement:0,maxRadius,terrainLift,blocked,recovering,solidResidual,
+        displacement:rootMoved?offset.length():0,maxRadius,terrainLift,blocked,recovering,solidResidual,
         solidSweepBlocked,newCoverHistory,accepted:false,poseRejected:false};
     }
     if (f._admitPresentation && f._admitPresentation(offset) !== true) {
