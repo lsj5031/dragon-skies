@@ -4,6 +4,10 @@ A three.js recreation of a painted dragon-over-the-ocean scene that grew into a
 small world: the map's continent, its palaces and dens, seven dragon eggs to find,
 and a dragon you can fly yourself — fire, roar, land and carry things.
 
+**Play it now: https://dragon-skies.8scms9knt8xcaev53874.workers.dev** — it runs in a desktop browser, no install. Use `W` / `S` to dive and climb, and `A` / `D` to bank.
+
+Or download the one-file build from [Releases](https://github.com/lsj5031/dragon-skies/releases): `dragon-skies.html` opens straight from disk, with no server.
+
 Current working state, verification results and open issues: [`HANDOFF.md`](HANDOFF.md).
 
 Performance and quality work, with the measurements behind each item and what
